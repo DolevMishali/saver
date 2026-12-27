@@ -47,8 +47,7 @@
     return list;
   }
 
-  // כמות סופית: { qty, method, note }
-  function quantity(item, p) {
+  function wanted(item, p) {
     const { count, size } = item;
     if (p.method === 'BY_WEIGHT') {
       if (size?.unit === 'g') return { qty: Math.max(.05, +(size.value / 1000 * (count ?? 1)).toFixed(2)), method: 'BY_WEIGHT' };
@@ -64,5 +63,19 @@
     if (size && ps && ps.unit === size.unit) return { qty: Math.max(1, Math.ceil(size.value / ps.value - .1)), method: p.method };
     return { qty: 1, method: p.method };
   }
-  Sal.matcher = { rank, quantity, packSize, key };
+  // קפיצת הכמות. qtyStep של המתאם מחייב רק בשיטת המכירה הראשית של המוצר.
+  const fixedStep = (p, method) => method === p.method && p.qtyStep > 0 ? p.qtyStep : null;
+  const step = (p, method) => fixedStep(p, method) ?? (method === 'BY_WEIGHT' ? .5 : 1);
+
+  // כמות סופית: { qty, method, note }, לפי שיטות המכירה וקפיצת הכמות של הרשת.
+  function quantity(item, p) {
+    let r = wanted(item, p);
+    if (p.sellBy?.length && !p.sellBy.includes(r.method)) {
+      const method = p.sellBy[0], weight = method === 'BY_WEIGHT';
+      r = { qty: weight ? 1 : item.count ?? 1, method, note: weight ? 'נמכר לפי משקל בלבד. בדקו את הכמות.' : 'נמכר לפי יחידות בלבד. בדקו את הכמות.' };
+    }
+    const s = fixedStep(p, r.method);
+    return s ? { ...r, qty: +(Math.max(1, Math.ceil(r.qty / s - 1e-6)) * s).toFixed(3) } : r;
+  }
+  Sal.matcher = { rank, quantity, step, packSize, key };
 })();

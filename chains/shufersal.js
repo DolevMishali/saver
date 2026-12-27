@@ -1,4 +1,4 @@
-// מתאם לשופרסל. רשת נוספת = קובץ נוסף עם אותו ממשק: id, name, search(), add().
+// מתאם לשופרסל. רשת נוספת = קובץ נוסף עם אותו ממשק: id, name, checkoutUrl, search(), add().
 (() => {
   const Sal = globalThis.Sal;
   const BASE = 'https://www.shufersal.co.il/online/he';
@@ -12,6 +12,8 @@
     unit: p.unitDescription ?? '',
     price: p.price?.value ?? null,
     method: p.sellingMethod?.code ?? 'BY_UNIT',
+    sellBy: p.sellingMethod?.code === 'BY_WEIGHT' ? ['BY_WEIGHT', 'BY_UNIT'] : [p.sellingMethod?.code ?? 'BY_UNIT'],
+    qtyStep: null, // לא נמצאה באתר קפיצת כמות מחייבת
     ppu: p.pricePerUnit?.value ?? 0,
     ppuBase: `${p.valueForComparison ?? ''} ${p.unitForComparison ?? ''}`.trim(),
     image: p.baseProductImageSmall ?? '',
@@ -42,5 +44,5 @@
     const got = parseFloat(row.dataset.entryQty);
     if (Math.abs(got - qty) > .001) throw new Error(`האתר עדכן לכמות ${got} במקום ${qty}`);
   }
-  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', search, add };
+  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', checkoutUrl: `${BASE}/cart/cartsummary`, search, add };
 })();
