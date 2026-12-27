@@ -1,0 +1,197 @@
+# סל אוטומטי: מסמך העברה ל-VS Code
+
+עודכן: 27.12.2026. הקוד עצמו נמצא ב-`sal-shufersal.zip` (תיקיית `sal/`). צריך לחלץ אותו ולפתוח את התיקייה ב-VS Code, ולשים את הקובץ הזה בתוכה.
+
+## המטרה
+
+המשתמש כותב רשימת קניות בטקסט חופשי, בוחר רשת, והסל מורכב אוטומטית באתר הרשת. בסוף הוא מקבל קישור לתשלום. הזמנה ותשלום תמיד נשארים בידיו.
+
+דוגמה: `אני רוצה פתיתים, ירקות (מלפפון עגבנייה פלפל) וחלב`
+
+## החלטות
+
+- שופרסל קודם. אחריה רמי לוי ויוחננוף, ואז רשתות נוספות.
+- תוסף כרום (Manifest V3): הקוד רץ בתוך החיבור הקיים של המשתמש לאתר, ולכן אין שרת ואין שמירת סיסמאות.
+- כל רשת היא קובץ מתאם נפרד עם אותו ממשק.
+- לא לוחצים על תשלום ולא מבצעים הזמנה מהקוד.
+
+## מצב נוכחי
+
+| נושא | מצב |
+|---|---|
+| תוסף לשופרסל, גרסה 0.1.0 | כתוב |
+| בדיקות יחידה לפענוח ולהתאמה | עוברות (`npm test`) |
+| בדיקת התוסף מקצה לקצה | עברה בכרומיום מול אתר מדומה בלבד |
+| נקודות הקצה של שופרסל | נבדקו באתר האמיתי, בסל אורח |
+| מילוי סל בחשבון מחובר | הצליח, אבל בלחיצות על כפתורי האתר ולא דרך התוסף |
+| **התוסף עצמו באתר האמיתי** | **עדיין לא נבדק** |
+| רמי לוי ויוחננוף | נחקרו בלבד, אין קוד |
+
+בניסיון עם החשבון נוספו 5 מוצרים. הסכום היה 79.85 ₪, מתוכו 35.90 ₪ דמי משלוח. לא בוצעה הזמנה.
+
+## מבנה הקוד
+
+```
+sal/
+  manifest.json          הרשאות: storage, וגישה ל-www.shufersal.co.il
+  background.js          לחיצה על הסמל: פותחת או סוגרת את הפאנל, או פותחת את האתר
+  core/text.js           נרמול עברית, גזע מילה, השוואת מילים
+  core/parser.js         טקסט חופשי -> [{query, count, size, group}]
+  core/matcher.js        דירוג תוצאות וחישוב כמות
+  chains/shufersal.js    המתאם: search(), add()
+  panel.js               הממשק (Shadow DOM, עברית, RTL)
+  test/run.mjs           בדיקות יחידה
+```
+
+כל הקבצים חולקים את האובייקט הגלובלי `Sal`, ונטענים לפי הסדר שב-`manifest.json`. אין שלב build ואין תלויות.
+
+### ממשק של מתאם רשת
+
+```js
+Sal.chains.<id> = {
+  id, name,
+  search(query, limit) -> Promise<Product[]>,
+  add(code, method, qty) -> Promise<void>   // זורק שגיאה אם המוצר לא נכנס לסל
+}
+
+Product = {
+  code, name, description, brand, unit, price,
+  method,      // BY_UNIT | BY_WEIGHT | BY_PACKAGE
+  ppu,         // מחיר ליחידת מידה
+  ppuBase,     // בסיס ההשוואה, למשל "100 גרם"
+  image, inStock, produce,
+  inCart       // כמות שכבר בסל, או null
+}
+```
+
+### התנהגות
+
+- **פענוח:** פסיקים, שורות, `ירקות (...)`, `ירקות: ...`, ו' החיבור, `2 חלב`, `חלב x3`, `חצי קילו עגבניות`, `6 קולה 1.5 ליטר`. ב-`חלב 3%` המספר אינו כמות.
+- **ירק במשקל בלי כמות:** ברירת המחדל היא 1 ק"ג. `3 פלפל` נכנס כ-3 יחידות.
+- **ביצים:** `12 ביצים` הופך למארז אחד של 12.
+- **דירוג:** חפיפת מילים, המילה הראשונה בשם, סדר האתר, העדפה למוצר במשקל, והורדה לגרסאות שלא ביקשו (חריף, אורגני, נטול לקטוז ועוד).
+- **התאמה לא ודאית:** מוצגת לא מסומנת.
+- **זיכרון:** כל מוצר שנוסף נשמר ב-`chrome.storage.local` תחת `picks:shufersal`, ומוצע ראשון בפעם הבאה.
+- **העדפת הזול:** השוואה לפי מחיר ליחידת מידה, רק בין מוצרים דומים.
+
+## שופרסל: ממצאים
+
+בסיס: `https://www.shufersal.co.il/online/he`
+
+אלה נקודות קצה פנימיות ולא API רשמי, ולכן הן עלולות להשתנות בלי הודעה.
+
+**חיפוש**
+
+```
+GET /search/results?q=<טקסט>&limit=20
+accept: application/json
+x-requested-with: XMLHttpRequest
+```
+
+מחזיר `{results, pagination, facets}`. שדות שימושיים: `code`, `name`, `price.value`, `sellingMethod.code`, `unitDescription`, `brandName`, `pricePerUnit.value`, `valueForComparison`, `unitForComparison`, `stock.stockLevelStatus.code`, `allCategoryCodes` (`A04` = פירות וירקות), `cartStatus`.
+
+**הוספה לסל**
+
+```
+POST /cart/add?cartContext[openFrom]=SEARCH&cartContext[recommendationType]=REGULAR
+content-type: application/json
+CSRFToken: <התוכן של meta[name="_csrf"]>
+
+{"productCodePost":"P_46","productCode":"P_46","sellingMethod":"BY_WEIGHT",
+ "qty":1,"frontQuantity":1,"comment":"","affiliateCode":""}
+```
+
+- מחזיר HTML של הסל. מאמתים לפי `[data-entry-qty]` ו-`data-product-code`.
+- **הכמות נקבעת ולא מתווספת.** הוספה של 2 למוצר שכבר בסל נותנת 2.
+- מוצר במשקל אפשר להוסיף גם ב-`BY_UNIT`.
+- מחיר של `BY_PACKAGE` מוצג לק"ג, ולכן אינו נכלל בסכום המשוער.
+
+**פעולות נוספות**
+
+- קריאת הסל: `GET /cart/load`
+- הסרה: `POST /cart/update?entryNumber=<n>&qty=0`, בפורמט `application/x-www-form-urlencoded`, עם `quantity=0` ו-`CSRFToken` בגוף. לקרוא את הסל מחדש לפני כל הסרה, כדי לא להסתמך על `entryNumber` ישן.
+- **קישור לתשלום:** `https://www.shufersal.co.il/online/he/cart/cartsummary`. עובד רק בדפדפן שמחובר לאותו חשבון.
+
+## רמי לוי: ממצאים להמשך
+
+**חיפוש**
+
+```
+POST https://www.rami-levy.co.il/api/catalog?
+{"q":"מלפפון","store":"331","aggs":0}
+```
+
+- מחזיר `data[]` עם `id`, `name`, `price.price`, `prop`, `multiplication` (קפיצת כמות), `group.name`, `gs.Net_Content`, `gs.BrandName`, `images`, `available_in`.
+- `prop.sw_shakil === 1` מסמן מוצר במשקל.
+- 331 הוא חנות ברירת המחדל באתר.
+
+**הוספה לסל**
+
+- הסל מנוהל ב-Vuex ונשמר ב-`localStorage.ramilevy`, תחת `cart.items`.
+- ההוספה שנבדקה: `window.$nuxt.$store.commit('cart/updateItem', {...product, amount: 2})`
+- `amount` הוא הכמות הסופית.
+- אחרי כל הוספה לחכות ש-`state.cart.loadingCart` יחזור ל-`false`, כי עדכון חדש מבטל את הקודם.
+- content script רגיל לא רואה את `$nuxt`. צריך סקריפט עם `"world": "MAIN"` וגשר הודעות ביניהם.
+
+**פתוח**
+
+- `פלפל` מחזיר קודם פלפל שחור. כנראה צריך העדפה לקבוצת `ירקות` או חיפוש שני.
+- `פלפל` עם `amount: 1.5` נשמר כ-2, כי המוצר נמכר ביחידות.
+- לא נבדקו: כתובת התמונות, קישור התשלום, חשבון מחובר.
+
+## יוחננוף: ממצאים להמשך
+
+האתר בנוי על Magento GraphQL: `https://api.yochananof.co.il/graphql`. אין introspection.
+
+**חיפוש**
+
+```graphql
+query($s: String) {
+  products(search: $s, pageSize: 20) {
+    items {
+      sku name brand item_unit by_kilo stock_status
+      categories { name }
+      small_image { url }
+      baseprice_product_amount baseprice_product_unit
+      baseprice_reference_amount baseprice_reference_price baseprice_reference_unit
+      stock_item_config { min_sale_qty max_sale_qty qty_increments }
+      price_range { minimum_price { final_price { value } } }
+    }
+  }
+}
+```
+
+`by_kilo` שווה 1 למוצר במשקל. קפיצת הכמות נמצאת ב-`qty_increments`.
+
+**הוספה לסל**
+
+```graphql
+mutation($c: String!, $i: [CartItemInput!]!) {
+  addProductsToCart(cartId: $c, cartItems: $i) {
+    cart { items { uid quantity product { sku name } } }
+    user_errors { code message }
+  }
+}
+```
+
+- פריט: `{sku: "695", quantity: 1.5}`. נבדק בסל אורח, עם `cartId` מתוך `localStorage.cartId`.
+- לפי קוד האתר, מוצר שכבר בסל מתעדכן דרך `updateCartItems` עם `cart_item_uid`. לא נבדק.
+- משתמש מחובר: האתר שולח `Authorization: Bearer <token>` ו-`Store: <storeId>`. לא נמצא היכן נשמר הטוקן ואיך מתקבל הסל של משתמש מחובר.
+- קישור התשלום לא נבדק.
+
+## הצעדים הבאים
+
+1. לטעון את התוסף ב-`chrome://extensions` (מצב מפתח, טעינת unpacked) ולבדוק אותו באתר שופרסל עם חשבון מחובר ורשימה קצרה.
+2. להוסיף למסך הסיום קישור לדף התשלום `cartsummary`. כרגע יש שם רק "הצג את הסל", שמרענן את הדף.
+3. לתקן התאמות שגויות שיתגלו, ולהוסיף לכל אחת בדיקה ב-`test/run.mjs`.
+4. להוסיף בחירת רשת בממשק. כרגע `panel.js` מקובע ל-`Sal.chains.shufersal`, ו-`background.js` ו-`manifest.json` מכירים רק את שופרסל.
+5. להוסיף לממשק המתאם קפיצת כמות ותמיכה במכירה לפי יחידות. שתיהן שונות בין הרשתות.
+6. לכתוב את המתאמים לרמי לוי וליוחננוף.
+
+## ניקיון שנשאר
+
+בדפדפן המובנה של אפליקציית Claude נשארו פריטי בדיקה בסלי אורח: ברמי לוי (חלב ופלפל שחור) וביוחננוף (1.5 ק"ג מלפפון). כדאי לרוקן אותם לפני התחברות לחשבון שם.
+
+## הודעת פתיחה לצ'אט ב-VS Code
+
+> קרא את HANDOFF.md ואת הקוד בתיקייה. זה תוסף כרום שממלא סל קניות מרשימה. התחל מצעדים 1 ו-2: עזור לי לבדוק את התוסף באתר שופרסל האמיתי, והוסף קישור לדף התשלום במסך הסיום. אל תבצע הזמנה או תשלום. אחר כך נמשיך לרמי לוי וליוחננוף.

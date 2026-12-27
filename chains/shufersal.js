@@ -1,0 +1,46 @@
+// מתאם לשופרסל. רשת נוספת = קובץ נוסף עם אותו ממשק: id, name, search(), add().
+(() => {
+  const Sal = globalThis.Sal;
+  const BASE = 'https://www.shufersal.co.il/online/he';
+  const csrf = () => document.querySelector('meta[name="_csrf"]')?.content ?? '';
+
+  const map = (p) => ({
+    code: p.code,
+    name: p.name ?? '',
+    description: p.description ?? '',
+    brand: p.brandName ?? '',
+    unit: p.unitDescription ?? '',
+    price: p.price?.value ?? null,
+    method: p.sellingMethod?.code ?? 'BY_UNIT',
+    ppu: p.pricePerUnit?.value ?? 0,
+    ppuBase: `${p.valueForComparison ?? ''} ${p.unitForComparison ?? ''}`.trim(),
+    image: p.baseProductImageSmall ?? '',
+    inStock: p.stock?.stockLevelStatus?.code !== 'outOfStock',
+    produce: (p.allCategoryCodes ?? []).includes('A04'),
+    inCart: p.cartStatus?.inCart ? p.cartStatus.qty : null
+  });
+
+  async function search(query, limit = 20) {
+    const r = await fetch(`${BASE}/search/results?${new URLSearchParams({ q: query, limit })}`, {
+      credentials: 'include', headers: { accept: 'application/json', 'x-requested-with': 'XMLHttpRequest' }
+    });
+    if (!r.ok) throw new Error(`החיפוש נכשל (${r.status})`);
+    return ((await r.json()).results ?? []).map(map);
+  }
+
+  // האתר קובע את הכמות (לא מוסיף עליה) ומחזיר את הסל המעודכן; מאמתים מולו.
+  async function add(code, method, qty) {
+    const r = await fetch(`${BASE}/cart/add?${new URLSearchParams({ 'cartContext[openFrom]': 'SEARCH', 'cartContext[recommendationType]': 'REGULAR' })}`, {
+      method: 'POST', credentials: 'include',
+      headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest', CSRFToken: csrf() },
+      body: JSON.stringify({ productCodePost: code, productCode: code, sellingMethod: method, qty, frontQuantity: qty, comment: '', affiliateCode: '' })
+    });
+    if (!r.ok) throw new Error(r.status === 403 ? 'פג תוקף החיבור. רעננו את הדף ונסו שוב' : `האתר החזיר שגיאה ${r.status}`);
+    const cart = new DOMParser().parseFromString(await r.text(), 'text/html');
+    const row = [...cart.querySelectorAll('[data-entry-qty]')].find((e) => e.dataset.productCode === code);
+    if (!row) throw new Error('האתר לא הוסיף את המוצר');
+    const got = parseFloat(row.dataset.entryQty);
+    if (Math.abs(got - qty) > .001) throw new Error(`האתר עדכן לכמות ${got} במקום ${qty}`);
+  }
+  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', search, add };
+})();

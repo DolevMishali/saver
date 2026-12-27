@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "סל אוטומטי",
+  "version": "0.1.0",
+  "description": "מדביקים רשימת קניות, בודקים את ההצעה, והסל מתמלא באתר הרשת.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://www.shufersal.co.il/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "סל אוטומטי" },
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "content_scripts": [{
+    "matches": ["https://www.shufersal.co.il/online/*"],
+    "js": ["core/text.js", "core/parser.js", "core/matcher.js", "chains/shufersal.js", "panel.js"],
+    "run_at": "document_idle"
+  }]
+}
