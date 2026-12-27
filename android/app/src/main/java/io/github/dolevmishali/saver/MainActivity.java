@@ -70,6 +70,7 @@ public class MainActivity extends Activity {
             return in;
         });
         ui = web();
+        ui.setBackgroundColor(GREEN); // no white flash between the system splash and ours
         userAgent = ui.getSettings().getUserAgentString();
         shared = sharedText(getIntent());
         shopHolder = new FrameLayout(this);

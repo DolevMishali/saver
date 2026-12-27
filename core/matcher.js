@@ -4,9 +4,14 @@
   const { words, stem, same, key } = Sal.text;
   // גרסאות מיוחדות: יורדות בדירוג אם לא ביקשו אותן במפורש.
   const SPECIAL = ['חריף', 'אורגני', 'אורגנית', 'בייבי', 'נטול', 'ללא', 'דל', 'מועשר', 'סויה', 'שקדים', 'טבעוני', 'לח', 'תחליב', 'סבון', 'חומץ', 'מיובש', 'קפוא', 'קפואים', 'בטעם', 'ממרח', 'רוטב', 'אבקת', 'מיני', 'צילי', 'שוקו', 'לתינוק', 'לכלב', 'לחתול', 'עיזים', 'כבשים'].map(stem);
-  const FILLER = new Set(['מארז', 'חבילת', 'ארוז', 'ארוזה', 'ארוזות', 'ארוזים', 'טרי', 'טריה', 'טרייה', 'טריות', 'רמי', 'לוי', 'רמילוי', 'מהדרין', 'בד"צ', 'קרטון', 'שומן'].map(stem));
+  const FILLER = new Set(['פרוסות', 'פרוסה', 'פרוס', 'מארז', 'חבילת', 'ארוז', 'ארוזה', 'ארוזות', 'ארוזים', 'טרי', 'טריה', 'טרייה', 'טריות', 'רמי', 'לוי', 'רמילוי', 'מהדרין', 'בד"צ', 'קרטון', 'שומן'].map(stem));
   // שם של ירק או פרי לבדו: הכוונה לטרי, לא לתבלין או לשימורים.
   const PRODUCE = new Set(['מלפפון', 'עגבנייה', 'פלפל', 'בצל', 'גזר', 'לימון', 'תפוח אדמה', 'תפוח', 'תפוח עץ', 'בננה', 'חסה', 'כרוב', 'חציל', 'קישוא', 'בטטה', 'שום', 'תפוז', 'אבוקדו', 'פטרוזיליה', 'כוסברה', 'שמיר', 'נענע', 'פטריות', 'סלרי', 'ברוקולי', 'כרובית', 'דלעת', 'סלק', 'פלפל אדום', 'פלפל ירוק', 'פלפל צהוב'].map(key));
+
+  const isProduce = (item, p) => p.produce || PRODUCE.has(key(item.query));
+  const MEAT = /עוף|בשר|בקר|הודו|סלמון|דג|פילה|שניצל|כבש|טחון|סטייק|פרגית/;
+  // כמה קונים בדרך כלל מדבר שנמכר במשקל, כשלא כתבו כמות (בק"ג)
+  const usual = (item, p) => isProduce(item, p) ? 1 : !/מעושן|פסטרמה|נקניק/.test(p.name) && MEAT.test(p.name) ? (/עוף|פרגית/.test(p.name) ? 1 : .5) : .2;
 
   function packSize(desc) {
     const m = String(desc ?? '').replace(/[״“”]/g, '"').match(/(\d+(?:\.\d+)?)\s*(ק"ג|קג|גרם|גר|ליטר|מ"ל|מל)/);
@@ -27,7 +32,7 @@
     if (!extra.length && hit === 1) s += 22;
     if (qRaw.every((t) => nRaw.includes(t))) s += 4;
     s -= extra.filter((w) => SPECIAL.includes(w)).length * 9;
-    if (p.method === 'BY_WEIGHT') s += item.size?.unit === 'g' ? 14 : 8;
+    if (p.method === 'BY_WEIGHT') s += item.size?.unit === 'g' ? 14 : isProduce(item, p) || MEAT.test(p.name) ? 8 : -8;
     if (p.produce && (/ירק|פיר/.test(item.group ?? '') || PRODUCE.has(key(item.query)))) s += 20;
     if (item.size && p.method === 'BY_UNIT') {
       const ps = packSize(p.unit);
@@ -35,7 +40,7 @@
     }
     if (!p.inStock) s -= 100;
     if (remembered === p.code) s += 200;
-    return { score: s, sure: hit === 1 && head && p.inStock };
+    return { score: s, fit: hit === 1, sure: hit === 1 && head && p.inStock };
   }
 
   function rank(item, products, { cheap = false, remembered = null } = {}) {
@@ -54,7 +59,8 @@
     if (p.method === 'BY_WEIGHT') {
       if (size?.unit === 'g') return { qty: Math.max(.05, +(size.value / 1000 * (count ?? 1)).toFixed(2)), method: 'BY_WEIGHT' };
       if (count) return { qty: count, method: 'BY_UNIT' };
-      return { qty: 1, method: 'BY_WEIGHT' };
+      const qty = usual(item, p);
+      return qty === 1 ? { qty, method: 'BY_WEIGHT' } : { qty, method: 'BY_WEIGHT', note: 'לא כתבתם כמות, אז בחרתי כמות רגילה. אפשר לשנות.' };
     }
     if (count) {
       const n = packUnits(p.unit);
@@ -67,17 +73,25 @@
   }
   // קפיצת הכמות. qtyStep של המתאם מחייב רק בשיטת המכירה הראשית של המוצר.
   const fixedStep = (p, method) => method === p.method && p.qtyStep > 0 ? p.qtyStep : null;
-  const step = (p, method) => fixedStep(p, method) ?? (method === 'BY_WEIGHT' ? .5 : 1);
+  // קפיצה בכפתורי הפלוס והמינוס: חצי קילו בירקות, 100 גרם במעדנייה, ותמיד כפולה של קפיצת הרשת
+  const step = (p, method) => {
+    const fixed = fixedStep(p, method); if (method !== 'BY_WEIGHT') return fixed ?? 1;
+    const want = p.produce || p.produce == null ? .5 : .1; return fixed ? +(Math.ceil(want / fixed - 1e-6) * fixed).toFixed(3) : want;
+  };
+  // כמויות מוצעות למוצר במשקל, בק"ג
+  const portions = (p) => { const s = fixedStep(p, 'BY_WEIGHT') ?? .1; return [.1, .2, .3, .5, 1].filter((k) => Math.abs(k / s - Math.round(k / s)) < 1e-6); };
+  // אריזה שנשקלת ("כ-200 גרם", מחיר לק"ג): מחיר משוער ליחידה
+  const packPrice = (p) => { const s = p.method === 'BY_PACKAGE' && p.price != null ? packSize(p.unit) : null; return s?.unit === 'g' ? +(p.price * s.value / 1000).toFixed(2) : null; };
 
   // כמות סופית: { qty, method, note }, לפי שיטות המכירה וקפיצת הכמות של הרשת.
   function quantity(item, p) {
     let r = wanted(item, p);
     if (p.sellBy?.length && !p.sellBy.includes(r.method)) {
       const method = p.sellBy[0], weight = method === 'BY_WEIGHT';
-      r = { qty: weight ? (item.count ?? 5) * .2 : item.count ?? 1, method, note: weight ? 'נמכר לפי משקל. חישבתי 200 גרם ליחידה.' : 'נמכר לפי יחידות בלבד. בדקו את הכמות.' };
+      r = { qty: weight ? item.count ? item.count * .2 : usual(item, p) : item.count ?? 1, method, note: weight ? 'נמכר לפי משקל. חישבתי 200 גרם ליחידה.' : 'נמכר לפי יחידות בלבד. בדקו את הכמות.' };
     }
     const s = fixedStep(p, r.method);
     return s ? { ...r, qty: +(Math.max(1, Math.ceil(r.qty / s - 1e-6)) * s).toFixed(3) } : r;
   }
-  Sal.matcher = { rank, quantity, step, packSize, key };
+  Sal.matcher = { rank, quantity, step, portions, packPrice, packSize, key };
 })();

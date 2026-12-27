@@ -1,1 +1,12 @@
-<resources><string name="app_name">סל אוטומטי</string></resources>
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Saver</string>
+    <color name="green">#12523b</color>
+    <style name="Saver" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/splash</item>
+        <item name="android:colorPrimary">@color/green</item>
+        <item name="android:colorAccent">@color/green</item>
+        <item name="android:statusBarColor">@color/green</item>
+        <item name="android:navigationBarColor">@color/green</item>
+    </style>
+</resources>

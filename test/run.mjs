@@ -49,7 +49,20 @@ assert.equal(quantity(parse('700 גרם מלפפון')[0], kg({ qtyStep: null, s
 assert.equal(quantity(parse('3 מלפפון')[0], kg({ qtyStep: .5, sellBy: two })).qty, 3);
 assert.equal(quantity(parse('3 מלפפון')[0], kg({ sellBy: ['BY_WEIGHT'] })).method, 'BY_WEIGHT');
 assert.equal(quantity(parse('5 פלפל')[0], u({ qtyStep: 2, sellBy: ['BY_UNIT'] })).qty, 6);
-assert.deepEqual([step(kg({}), 'BY_WEIGHT'), step(kg({ qtyStep: .1 }), 'BY_WEIGHT'), step(kg({ qtyStep: .1 }), 'BY_UNIT')], [.5, .1, 1]);
+assert.deepEqual([step(kg({ produce: true }), 'BY_WEIGHT'), step(kg({ produce: true, qtyStep: .1 }), 'BY_WEIGHT'), step(kg({ qtyStep: .1 }), 'BY_WEIGHT'), step(kg({ qtyStep: .1 }), 'BY_UNIT')], [.5, .5, .1, 1]);
+
+// גבינה במשקל: לא קילו ב-86 ש"ח. נתונים אמיתיים משופרסל
+const { portions, packPrice } = globalThis.Sal.matcher;
+const loose = P('w', 'גבינה צהובה 15% נעם', 86, 'BY_WEIGHT', 'מחיר לפי משקל', { qtyStep: .1, sellBy: two }), sliced = P('v', 'פרוסות גבינה צהובה 15%', 21.9, 'BY_UNIT', '200 גרם');
+const cheese = parse('גבינה צהובה 15 אחוז')[0];
+assert.equal(rank(cheese, [loose, sliced])[0].code, 'v');
+assert.equal(quantity(cheese, loose).qty, .2);
+assert.equal(quantity(parse('300 גרם גבינה צהובה')[0], loose).qty, .3);
+assert.equal(quantity(parse('חזה עוף')[0], P('c', 'חזה עוף טרי', 39.9, 'BY_WEIGHT', '')).qty, 1);
+assert.equal(quantity(parse('מלפפון')[0], kg({ produce: true })).qty, 1);
+assert.deepEqual([portions(loose), portions(kg({ qtyStep: .5 }))], [[.1, .2, .3, .5, 1], [.5, 1]]);
+assert.deepEqual([packPrice(P('k', 'נעם פרוס', 86, 'BY_PACKAGE', 'כ- 200 גרם')), packPrice(P('k', 'עוף', 40, 'BY_PACKAGE', '')), packPrice(milk)], [17.2, null, null]);
+assert.equal(globalThis.Sal.clarify.alias('גמבות'), 'פלפל אדום'); assert.equal(globalThis.Sal.clarify.alias('במבה'), null);
 
 // סכומים והשוואה
 const { total, compare } = globalThis.Sal.basket;

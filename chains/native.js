@@ -44,8 +44,9 @@ return globalThis.Sal.chains[${JSON.stringify(id)}]})(),out:{}});s.chain[${JSON.
     const loggedIn = () => call('loggedIn');
     async function login(done) {
       if (shown) return;
-      N.load(id, loginUrl); show(id, `כניסה לחשבון ${name}`);
+      N.load(id, loginUrl ?? origin + home); show(id, `כניסה לחשבון ${name}`);
       await wait(1500);
+      if (!loginUrl) await call('askLogin').catch(() => {});
       while (shown === id) {
         try { const w = await where(); if (shown && w.on && w.ready && !w.login && await loggedIn()) { if (shown) { shown = null; N.hide(); } break; } } catch { /* הדף באמצע טעינה */ }
         await wait(1200);
@@ -56,7 +57,7 @@ return globalThis.Sal.chains[${JSON.stringify(id)}]})(),out:{}});s.chain[${JSON.
     async function openCheckout() {
       const guest = !needsLogin && !(await loggedIn().catch(() => false));
       N.load(id, guest ? origin + home : checkoutUrl); show(id, `הסל שלך ב${name}`);
-      if (guest) { await wait(1200); await call('askLogin').catch(() => {}); }
+      if (guest) { await wait(1200); await call('askLogin', true).catch(() => {}); }
     }
     return { id, name, needsLogin, checkoutUrl, openCheckout, login, loggedIn, search: (...a) => call('search', ...a), add: (...a) => call('add', ...a) };
   }

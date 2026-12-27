@@ -14,7 +14,7 @@
     price: p.price?.value ?? null,
     method: p.sellingMethod?.code ?? 'BY_UNIT',
     sellBy: p.sellingMethod?.code === 'BY_WEIGHT' ? ['BY_WEIGHT', 'BY_UNIT'] : [p.sellingMethod?.code ?? 'BY_UNIT'],
-    qtyStep: null, // לא נמצאה באתר קפיצת כמות מחייבת
+    qtyStep: p.sellingMethod?.code === 'BY_WEIGHT' && p.weightIncrement > 0 ? p.weightIncrement / 1000 : null,   // האתר מוסר בגרמים
     ppu: p.pricePerUnit?.value ?? 0,
     ppuBase: `${p.valueForComparison ?? ''} ${p.unitForComparison ?? ''}`.trim(),
     image: p.baseProductImageSmall ?? '',

@@ -44,8 +44,9 @@
     if (got == null) throw new Error('האתר לא הוסיף את המוצר');
     if (Math.abs(got - qty) > .001) throw new Error(`האתר עדכן לכמות ${got} במקום ${qty}`);
   }
-  const loggedIn = async () => !!(await shop()).state.authuser?.user;
-  // אותו חלון כניסה שהאתר פותח מכפתור הסל. אחריו האתר ממשיך לבד לדף התשלום.
-  const askLogin = async () => { await shop(); window.$nuxt.$root.$emit('OpenLoginModal', { name: 'dashboard-checkout' }); };
+  // המשתמש נטען רגע אחרי הדף, ולכן ממתינים לפני שקובעים שאין חיבור
+  const loggedIn = async () => { const s = await shop(); for (let i = 0; i < 12; i++) { if (s.state.authuser?.user) return true; await wait(250); } return false; };
+  // חלון הכניסה של האתר. עם checkout, האתר ממשיך אחריו לבד לדף התשלום.
+  const askLogin = async (checkout) => { await shop(); window.$nuxt.$root.$emit('OpenLoginModal', ...(checkout ? [{ name: 'dashboard-checkout' }] : [])); };
   (Sal.chains ??= {}).ramilevy = { id: 'ramilevy', name: 'רמי לוי', search, add, loggedIn, askLogin };
 })();

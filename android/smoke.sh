@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# On an emulator: first screen, then a shared recipe link that must reach the app and get an answer.
-# Stores and recipe sites may refuse a data-centre address, so what they answered is reported, not judged.
+# On an emulator: first screen, choosing a store asks to sign in, and a shared link reaches the app.
+# It does not depend on the stores, which may refuse a data-centre address.
 mkdir -p smoke
 app=io.github.dolevmishali.saver
 look() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb pull /sdcard/ui.xml smoke/ui.xml >/dev/null 2>&1; }
@@ -12,13 +12,17 @@ finish() {
   [ -n "$crash" ] && echo "::error::crash: $crash" && exit 1
   echo "::$1::$2 On screen: $(words)"; [ "$1" = notice ]; exit $?
 }
-adb install app-debug.apk
+adb install Saver.apk
 adb shell am start -W -n $app/.MainActivity
 until_seen 'ברוכים הבאים' 25 || finish error 'no welcome screen.'
-b=$(tr '>' '\n' < smoke/ui.xml | grep 'בואו נתחיל' | grep -o 'bounds="[^"]*"' | head -1 | grep -o '[0-9]\+' | tr '\n' ' ')
-set -- $b
-adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
-until_seen 'מה קונים' 10 || finish error 'start button did nothing.'
-adb shell am start -W -a android.intent.action.SEND -t text/plain -n $app/.MainActivity --es android.intent.extra.TEXT 'https://www.10dakot.co.il/recipe/%d7%9e%d7%a8%d7%a7-%d7%a9%d7%a2%d7%95%d7%a2%d7%99%d7%aa/'
-until_seen 'הורידו את הסימון|לא הצלחתי לפתוח|לא מצאתי כאן' 40 || finish error 'shared recipe got no answer.'
-finish notice 'App, share and bridge work.'
+tap() {
+  look; set -- $(tr '>' '\n' < smoke/ui.xml | grep "$1" | grep -o 'bounds="[^"]*"' | tail -1 | grep -o '[0-9]\+' | tr '\n' ' ')
+  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+}
+tap 'text="רמי לוי"'
+until_seen 'דורשת התחברות' 20 || finish error 'choosing a store did not ask to sign in.'
+adb exec-out screencap -p > smoke/login.png
+tap 'לא עכשיו'
+adb shell am start -W -a android.intent.action.SEND -t text/plain -n $app/.MainActivity --es android.intent.extra.TEXT 'https://www.10dakot.co.il/recipe/test/'
+until_seen 'בחרו לפחות רשת' 15 || finish error 'shared link did not reach the app.'
+finish notice 'App, sign-in question and share work.'

@@ -12,6 +12,10 @@
 
   const ask = (query) => RULES.find((r) => r.key === key(query)) ?? null;
 
+  // מילים שאנשים כותבים והחנויות לא מכירות
+  const ALIAS = Object.fromEntries([['גמבה', 'פלפל אדום'], ['תפוד', 'תפוח אדמה'], ['תפודים', 'תפוח אדמה'], ['נס קפה', 'קפה נמס'], ['שמנת להקצפה', 'שמנת מתוקה'], ['מלפפון חמוץ', 'מלפפון במלח']].map(([a, b]) => [key(a), b]));
+  const alias = (query) => ALIAS[key(query)] ?? null;
+
   // זיכרון: מפתח הפריט -> { code, query }. גרסה 0.1.0 שמרה רק מחרוזת של קוד.
   function recall(mem, query) {
     const v = mem?.[key(query)];
@@ -19,5 +23,5 @@
     return typeof v === 'string' ? { code: v, query } : { code: v.code ?? null, query: v.query || query };
   }
   const remember = (mem, query, code, search = query) => { mem[key(query)] = { code: code ?? null, query: search }; return mem; };
-  Sal.clarify = { ask, recall, remember };
+  Sal.clarify = { ask, alias, recall, remember };
 })();
