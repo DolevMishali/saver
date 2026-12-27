@@ -1,6 +1,7 @@
 (() => {
   const Sal = globalThis.Sal;
   if (document.getElementById('sal-auto')) return;
+  const app = !!Sal.app;   // דף אפליקציה מלא, לעומת פאנל בתוך אתר הרשת
   const chain = Sal.chains.shufersal, { parse } = Sal.parser, { rank, quantity, step } = Sal.matcher;
   const { ask, recall, remember } = Sal.clarify, { compare } = Sal.basket;
 
@@ -68,7 +69,7 @@
   .warn{font-size:var(--t1);color:#7d4300;font-weight:600} .bad{color:#a3201a;font-size:var(--t2)} .ok{color:var(--green);font-weight:700}
   .ask{margin-top:12px;padding:12px;border-radius:14px;background:var(--mint)} .ask p{font-weight:700;margin-bottom:8px} .chips{display:flex;flex-wrap:wrap;gap:8px}
   .chips button{min-height:44px;padding:6px 16px;border:1.5px solid var(--green);border-radius:22px;background:#fff;color:var(--green);font-weight:600;text-align:right;transition:background .15s}
-  .chips button:hover:not(:disabled){background:#d2e6da} .chips button[aria-pressed=true]{background:var(--green);color:#fff}
+  .chips button:hover:not(:disabled,[aria-pressed=true]){background:#d2e6da} .chips button[aria-pressed=true]{background:var(--green);color:#fff}
   .ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:12px} .step{display:flex;align-items:center;border:1px solid var(--edge);border-radius:14px}
   .step button{border:0;background:none;width:var(--tap);height:var(--tap);font-size:calc(24px*var(--fs));line-height:1;color:var(--green);border-radius:13px} .step button:hover{background:var(--mint)} .step b{min-width:4.4em;text-align:center}
   .alts{margin-top:10px;border:1px solid var(--line);border-radius:14px;max-height:calc(300px*var(--fs));overflow:auto}
@@ -76,16 +77,21 @@
   .alts button:hover,.alts button[aria-pressed=true]{background:var(--mint)} .alts img{width:44px;height:44px} .alts .p{font-weight:700;white-space:nowrap} .alts :focus-visible{outline-offset:-3px}
   .sum{display:flex;justify-content:space-between;flex-wrap:wrap;gap:0 12px;font-weight:700;font-size:var(--t3)} .sum.best{color:var(--green)} .small{font-size:var(--t1);color:var(--soft);margin:2px 0 10px}
   .done{font-size:var(--t4);font-weight:700}
-  @keyframes slide{from{transform:translateX(40px);opacity:0}} @keyframes rise{from{transform:translateY(8px);opacity:0}} @keyframes pulse{50%{opacity:.35}}
+  .panel.app{inset:0;width:auto;box-shadow:none;animation:none} .app .top,.app .sizes,.app main>*,.app footer>*{width:100%;max-width:calc(680px*var(--fs));margin-left:auto;margin-right:auto} .app main>textarea,.app main>.link{display:block} .app main>.link{text-align:right} .app .x{display:none}
+  .login{background:#fff;border:2px solid var(--green);border-radius:18px;padding:18px;margin-bottom:20px} .login .big{font-size:var(--t4)} .login p{margin-bottom:12px} .state{color:var(--green);font-weight:700;margin-bottom:16px}
+  .load{text-align:center;padding:28px 12px 24px} .load .big{font-size:var(--t4);margin:18px 0 4px} .load .now{color:var(--soft);min-height:1.5em;overflow-wrap:anywhere}
+  .ring{width:72px;height:72px;margin:0 auto;border:7px solid #cfe0d6;border-top-color:var(--green);border-radius:50%;animation:spin .9s linear infinite}
+  .bar{height:12px;margin-top:16px;border-radius:6px;background:#cfe0d6;overflow:hidden} .bar i{display:block;height:100%;width:0;border-radius:6px;background:var(--green);transition:width .3s}
+  @keyframes spin{to{transform:rotate(1turn)}} @keyframes slide{from{transform:translateX(40px);opacity:0}} @keyframes rise{from{transform:translateY(8px);opacity:0}} @keyframes pulse{50%{opacity:.35}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}`;
 
   const main = h('main'), footer = h('footer');
   const title = h('h2', { tabIndex: -1 }, 'סל אוטומטי');
   const sizes = ['רגיל', 'גדול', 'גדול מאוד'].map((name, i) => h('button', { onclick: () => { resize(i); store.set('size', i); } }, name));
-  const panel = h('section', { className: 'panel', hidden: true, role: 'dialog', 'aria-label': 'סל אוטומטי', 'data-size': '0' },
+  const panel = h('section', { className: app ? 'panel app' : 'panel', hidden: !app, role: app ? 'main' : 'dialog', 'aria-label': 'סל אוטומטי', 'data-size': '0' },
     h('header', {}, h('div', { className: 'top' }, title, h('button', { className: 'x', 'aria-label': 'סגירה', onclick: () => toggle(false) }, '×')),
       h('div', { className: 'sizes', role: 'group', 'aria-label': 'גודל הכתב' }, sizes)), main, footer);
-  const tab = h('button', { className: 'tab', onclick: () => toggle(true) }, 'סל אוטומטי');
+  const tab = h('button', { className: 'tab', hidden: app, onclick: () => toggle(true) }, 'סל אוטומטי');
   root.append(h('style', {}, CSS), tab, panel);
   document.documentElement.append(host);
   function resize(i) { panel.dataset.size = i; sizes.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j))); }
@@ -94,6 +100,7 @@
   // קיצורי המקלדת של האתר לא צריכים לתפוס הקלדה בפאנל
   for (const t of ['keydown', 'keyup', 'keypress']) host.addEventListener(t, (e) => { if (e.key !== 'Escape') e.stopPropagation(); else if (t === 'keydown' && !panel.hidden) toggle(false); });
   function toggle(on = panel.hidden) {
+    if (app) return;
     panel.hidden = !on; tab.hidden = on;
     if (on) title.focus({ preventScroll: true }); else { stopVoice(); tab.focus({ preventScroll: true }); }
   }
@@ -101,6 +108,14 @@
     stopVoice(); main.replaceChildren(...m); footer.replaceChildren(...f); main.scrollTop = 0;
     if (!panel.hidden && document.activeElement === document.body) title.focus({ preventScroll: true });   // הכפתור שנלחץ נעלם עם המסך הקודם
   };
+
+  // לואדר: גלגל, כותרת, מה קורה עכשיו ופס התקדמות
+  function loader(heading) {
+    const now = h('p', { className: 'now' }), fillBar = h('i'), bar = h('div', { className: 'bar', role: 'progressbar', 'aria-label': heading, 'aria-valuemin': '0', 'aria-valuemax': '100' }, fillBar);
+    const el = h('div', { className: 'load' }, h('div', { className: 'ring' }), h('p', { className: 'big' }, heading), now, bar);
+    const set = (done, all, label) => { const p = Math.round(done / all * 100); fillBar.style.width = p + '%'; bar.setAttribute('aria-valuenow', String(p)); now.textContent = label; };
+    set(0, 1, ''); return { el, set };
+  }
 
   // ---- קלט קולי ----
   let voice = null;
@@ -162,7 +177,25 @@
     } catch (e) { return { item, search: item.query, options: [], pick: null, on: false, error: e.message }; }
   }
 
-  async function compose() {
+  // באפליקציה: קודם נכנסים לחשבון, בדף של הרשת עצמה. כאן לא מבקשים ולא רואים סיסמה.
+  let gate = null, checking = false;
+  async function checkLogin() {
+    if (!gate || checking) return;
+    const g = gate, box = g.box; checking = true;
+    let inside = false, error = null;
+    try { inside = await chain.loggedIn(); } catch (e) { error = e.message; }
+    checking = false;
+    if (g !== gate) { checkLogin(); return; }
+    if (g.busy) return;
+    g.go.disabled = !inside;
+    box.replaceChildren(inside ? h('p', { className: 'state' }, `✓ מחוברים לחשבון ב${chain.name}`)
+      : h('div', { className: 'login' }, h('p', { className: 'big' }, error ? 'לא הצלחתי לבדוק את החיבור' : `קודם נכנסים לחשבון ב${chain.name}`),
+        h('p', {}, error ?? `הכניסה היא בדף של ${chain.name}. הסיסמה לא עוברת דרך האפליקציה ולא נשמרת בה.`),
+        error ? h('button', { className: 'go', onclick: checkLogin }, 'נסו שוב') : h('button', { className: 'go', onclick: () => chain.login(checkLogin) }, `כניסה לחשבון ${chain.name}`)));
+  }
+  if (app) document.addEventListener('visibilitychange', () => { if (!document.hidden) checkLogin(); });
+
+  async function compose(notice) {
     const chosen = (await store.get('chains')) ?? [chain.id];
     const boxes = Sal.registry.map((c) => [c, h('input', { type: 'checkbox', checked: c.ready && chosen.includes(c.id), disabled: !c.ready })]);
     const ta = h('textarea', { id: 'l', value: (await store.get('list')) ?? '', placeholder: 'פתיתים\n2 חלב 3%\nירקות (מלפפון, עגבנייה, פלפל)' });
@@ -174,20 +207,25 @@
       const items = parse(ta.value), ids = boxes.filter(([, b]) => b.checked).map(([c]) => c.id);
       if (!ids.length) { msg.textContent = 'בחרו לפחות רשת אחת.'; return; }
       if (!items.length) { msg.textContent = 'כתבו לפחות מוצר אחד.'; ta.focus(); return; }
-      go.disabled = true; cheapest = cheap.checked;
+      go.disabled = true; if (gate) gate.busy = true; cheapest = cheap.checked;
       await store.set('list', ta.value); await store.set('cheap', cheapest); await store.set('chains', ids);
-      let done = 0; const tick = () => { go.textContent = `מחפש… ${done}/${items.length}`; }; tick();
+      const load = loader(`מחפש ב${chain.name}…`);
+      let done = 0; const tick = () => load.set(done, items.length, `${done} מתוך ${items.length} מוצרים`); tick();
+      view([load.el], []);
       mem = (await store.get(MEM)) ?? {};
       const out = Array(items.length), queue = items.entries();
       await Promise.all([1, 2, 3].map(async () => { for (const [i, item] of queue) { out[i] = await lookup(item); done++; tick(); } }));
-      rows = merge(out); review();
+      gate = null; rows = merge(out); review();
     }
-    view([
+    const box = h('div', { role: 'status' }, h('p', { className: 'hint' }, `בודק חיבור ל${chain.name}…`));
+    if (typeof notice === 'string') msg.textContent = notice;
+    view([app && box,
       h('fieldset', {}, h('legend', {}, 'איפה קונים?'), h('div', { className: 'chains' },
         boxes.map(([c, b]) => h('label', { className: c.ready ? 'ready' : '' }, b, c.name, !c.ready && h('small', {}, '(בקרוב)'))))),
       h('label', { className: 'big', htmlFor: 'l' }, 'מה קונים?'), ta, ...voiceInput(ta),
       h('p', { className: 'hint' }, 'שורה לכל מוצר, או מופרד בפסיקים. אפשר לכתוב כמות: "2 חלב", "חצי קילו עגבניות".'),
-      h('label', { className: 'opt' }, cheap, 'להעדיף את הזול ביותר לפי מחיר ליחידת מידה')], [msg, go]);
+      h('label', { className: 'opt' }, cheap, 'להעדיף את הזול ביותר לפי מחיר ליחידת מידה')].filter(Boolean), [msg, go]);
+    if (app) { go.disabled = true; gate = { box, go }; checkLogin(); }
   }
 
   // אותו מוצר פעמיים ברשימה: מאחדים, כי האתר דורס כמות קודמת.
@@ -293,9 +331,16 @@
   // ---- מסך 3: הוספה לסל וסיום ----
   async function fill() {
     const todo = rows.filter((r) => r.on && r.pick), list = h('ul'), foot = h('div', { role: 'status' });
-    view([list], [foot]); let ok = 0;
+    const load = loader(`ממלא את הסל ב${chain.name}…`);
+    view([load.el, list], [foot]); let ok = 0;
+    if (app) {   // גם מרענן את האסימון של האתר לפני ההוספה
+      load.set(0, 1, 'בודק חיבור לחשבון…');
+      try { if (!(await chain.loggedIn())) return compose('החיבור לחשבון נותק. היכנסו שוב ונסו שנית.'); }
+      catch (e) { load.el.remove(); foot.replaceChildren(h('p', { className: 'bad' }, e.message), h('button', { className: 'go', onclick: review }, 'חזרה לרשימה')); return; }
+    }
     for (const [i, r] of todo.entries()) {
-      foot.textContent = `מוסיף ${i + 1} מתוך ${todo.length}…`;
+      load.set(i, todo.length, `${i + 1} מתוך ${todo.length}: ${r.pick.name}`);
+      foot.textContent = `מוסיף ${i + 1} מתוך ${todo.length}. אפשר לעבור ללשונית אחרת, אבל לא לסגור את זו.`;
       const st = h('span', { className: 'meta' }, 'מוסיף…');
       list.append(h('li', { className: 'row' }, h('div', { className: 'name' }, r.pick.name), h('div', { className: 'meta' }, amount(r)), st));
       st.scrollIntoView({ block: 'nearest' });
@@ -305,15 +350,15 @@
         await save(r);
       } catch (e) { st.className = 'bad'; st.textContent = e.message; }
     }
+    load.el.remove();
     // הקישור רק מוביל לדף הסיכום. התוסף לא לוחץ שם על כלום: הזמנה ותשלום הם של המשתמש בלבד.
     foot.replaceChildren(...[h('p', { className: 'done' }, `${ok} מתוך ${todo.length} מוצרים נכנסו לסל`),
       h('p', { className: 'small' }, 'את ההזמנה והתשלום משלימים באתר. בפעם הבאה אציע קודם את המוצרים שבחרתם.'),
-      ok > 0 && chain.checkoutUrl && h('a', { className: 'go', href: chain.checkoutUrl }, 'מעבר לתשלום באתר'),
-      h('button', { className: 'go alt', onclick: () => location.reload() }, 'הצג את הסל'),
+      ok > 0 && chain.checkoutUrl && h('a', { className: 'go', href: chain.checkoutUrl, target: app ? '_blank' : null }, 'מעבר לתשלום באתר'),
+      !app && h('button', { className: 'go alt', onclick: () => location.reload() }, 'הצג את הסל'),
       h('button', { className: 'link', onclick: compose }, 'רשימה חדשה')].filter(Boolean));
   }
 
-  globalThis.chrome?.runtime?.onMessage?.addListener((m) => { if (m === 'sal:toggle') toggle(); });
   compose();
   if (location.hash === '#sal') toggle(true);
 })();

@@ -2,7 +2,8 @@
 (() => {
   const Sal = globalThis.Sal;
   const BASE = 'https://www.shufersal.co.il/online/he';
-  const csrf = () => document.querySelector('meta[name="_csrf"]')?.content ?? '';
+  let fresh = null;   // אסימון מהבדיקה האחרונה: הוא מתחלף בהתחברות, והדף הפתוח עלול להיות ישן
+  const csrf = () => fresh ?? document.querySelector('meta[name="_csrf"]')?.content ?? '';
 
   const map = (p) => ({
     code: p.code,
@@ -44,5 +45,12 @@
     const got = parseFloat(row.dataset.entryQty);
     if (Math.abs(got - qty) > .001) throw new Error(`האתר עדכן לכמות ${got} במקום ${qty}`);
   }
-  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', checkoutUrl: `${BASE}/cart/cartsummary`, search, add };
+  // דף החשבון מפנה לדף ההתחברות כשאין חיבור.
+  async function loggedIn() {
+    const r = await fetch(`${BASE}/my-account`, { credentials: 'include', cache: 'no-store' });
+    if (!r.ok) throw new Error(`בדיקת החיבור נכשלה (${r.status})`);
+    fresh = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('meta[name="_csrf"]')?.content || null;
+    return !new URL(r.url).pathname.includes('/login');
+  }
+  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', checkoutUrl: `${BASE}/cart/cartsummary`, search, add, loggedIn };
 })();
