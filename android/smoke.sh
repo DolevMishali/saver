@@ -16,8 +16,23 @@ adb install Saver.apk
 adb shell am start -W -n $app/.MainActivity
 until_seen 'ברוכים הבאים' 25 || finish error 'no welcome screen.'
 tap() {
-  look; set -- $(tr '>' '\n' < smoke/ui.xml | grep "$1" | grep -o 'bounds="[^"]*"' | tail -1 | grep -o '[0-9]\+' | tr '\n' ' ')
-  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+  # several nodes can carry the same text (a label and its container); tap the smallest one
+  look; set -- $(python3 - "$1" <<'PY'
+import re, sys
+want = sys.argv[1].removeprefix('text=').strip('"')
+best = None
+for node in open('smoke/ui.xml', encoding='utf-8').read().split('>'):
+    text = re.search(r'text="([^"]*)"', node)
+    bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+    if not bounds or not text or want not in text.group(1):
+        continue
+    x1, y1, x2, y2 = map(int, bounds.groups())
+    area = (x2 - x1) * (y2 - y1)
+    if area > 0 and (best is None or area < best[0]):
+        best = (area, (x1 + x2) // 2, (y1 + y2) // 2)
+print(best[1], best[2]) if best else sys.exit(1)
+PY
+  ) && adb shell input tap "$1" "$2"
 }
 tap 'text="רמי לוי"'
 until_seen 'דורשת התחברות' 20 || finish error 'choosing a store did not ask to sign in.'

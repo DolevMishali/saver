@@ -490,7 +490,9 @@
   }
   // מחזיר true אם המשתמש מחובר לרשת בסוף התהליך
   async function ensureInside(id) {
-    if (await (inside[id] ?? checkInside(id))) return true;
+    // לא מחכים לאתר איטי: אם לא אושר חיבור תוך 8 שניות, שואלים מיד (הבדיקה ממשיכה ברקע)
+    const known = await Promise.race([inside[id] ?? checkInside(id), new Promise((r) => setTimeout(() => r(null), 8000))]);
+    if (known) return true;
     return new Promise((done) => loginSheet(id, { title: `כניסה ל${chain(id).name}`, text: 'בחירה ברשת זו דורשת התחברות למשתמש האישי. תרצו להמשיך?', strong: 'מיד אחרי הכניסה חוזרים לכאן.', yes: 'כן, להתחברות', no: 'לא עכשיו', done }));
   }
 
