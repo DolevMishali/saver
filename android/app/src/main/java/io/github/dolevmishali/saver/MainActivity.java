@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -46,10 +48,10 @@ public class MainActivity extends Activity {
     private static final String APP = "https://app.saver.invalid/";
     private static final Map<String, String> SITES = Map.of("shufersal", "https://www.shufersal.co.il/", "ramilevy", "https://www.rami-levy.co.il/");
     private static final int MAX_PAGE = 4_000_000;
-    private static final int GREEN = Color.rgb(18, 82, 59);
+    private static final int SUN = Color.rgb(255, 233, 74), INK = Color.rgb(43, 15, 58);
     private final Map<String, WebView> shops = new HashMap<>();
     private WebView ui;
-    private FrameLayout shopHolder;
+    private FrameLayout root, shopHolder;
     private String userAgent, shared;
     private LinearLayout shopPane;
     private TextView title;
@@ -58,8 +60,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(GREEN);
+        root = new FrameLayout(this);
+        paintEdges();
         root.setOnApplyWindowInsetsListener((v, in) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
@@ -70,7 +72,7 @@ public class MainActivity extends Activity {
             return in;
         });
         ui = web();
-        ui.setBackgroundColor(GREEN); // no white flash between the system splash and ours
+        ui.setBackgroundColor(SUN); // no white flash between the system splash and ours
         userAgent = ui.getSettings().getUserAgentString();
         shared = sharedText(getIntent());
         shopHolder = new FrameLayout(this);
@@ -163,23 +165,44 @@ public class MainActivity extends Activity {
 
     private View bar() {
         LinearLayout bar = new LinearLayout(this);
-        bar.setBackgroundColor(GREEN);
+        bar.setBackgroundColor(INK);
+        bar.setPadding(dp(16), dp(10), dp(16), dp(12));
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         Button back = new Button(this);
-        back.setText("חזרה לאפליקציה");
+        back.setText("חזרה לרשימה");
         back.setAllCaps(false);
         back.setTextSize(17);
-        back.setTextColor(Color.WHITE);
-        back.setBackgroundColor(Color.TRANSPARENT);
+        back.setTextColor(INK);
+        back.setTypeface(Typeface.DEFAULT_BOLD);
+        back.setPadding(dp(18), 0, dp(18), 0);
+        GradientDrawable pill = new GradientDrawable();
+        pill.setColor(SUN);
+        pill.setCornerRadius(dp(16));
+        back.setBackground(pill);
+        back.setStateListAnimator(null);
         back.setOnClickListener(v -> closeShop());
         title = new TextView(this);
         title.setTextColor(Color.WHITE);
         title.setTextSize(17);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setGravity(Gravity.CENTER);
-        bar.addView(back);
+        bar.addView(back, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         return bar;
+    }
+
+    private int dp(int n) {
+        return Math.round(n * getResources().getDisplayMetrics().density);
+    }
+
+    /** Colours behind the system bars: yellow above our screen, purple below it and around a store. */
+    @SuppressWarnings("deprecation")
+    private void paintEdges() {
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, shopShown ? new int[] {INK, INK} : new int[] {SUN, SUN, INK, INK}));
+        getWindow().getDecorView().setSystemUiVisibility(shopShown ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        getWindow().setStatusBarColor(shopShown ? INK : SUN);
+        getWindow().setNavigationBarColor(INK);
     }
 
     private void open(Uri uri) {
@@ -192,6 +215,7 @@ public class MainActivity extends Activity {
 
     private void hideShop() {
         shopShown = false;
+        paintEdges();
         ui.bringToFront();
         ui.requestFocus();
         CookieManager.getInstance().flush();
@@ -285,6 +309,7 @@ public class MainActivity extends Activity {
             if (!SITES.containsKey(shop)) return;
             runOnUiThread(() -> {
                 shopShown = true;
+                paintEdges();
                 title.setText(text);
                 shop(shop).bringToFront();
                 shopPane.bringToFront();

@@ -64,7 +64,8 @@
     }
     if (count) {
       const n = packUnits(p.unit);
-      if (!size && n >= 6 && count >= n) return { qty: Math.ceil(count / n), method: p.method, note: `${count} יחידות באריזות של ${n}` };
+      // "6 ביצים" הן יחידות ולא תבניות. במתכון (item.units) זה נכון גם ל-2 ביצים.
+      if (!size && n > 1 && (item.units || (n >= 6 && count >= 5))) return { qty: Math.ceil(count / n), method: p.method, note: `${count} יחידות באריזות של ${n}` };
       return { qty: count, method: p.method };
     }
     const ps = packSize(p.unit);

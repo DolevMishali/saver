@@ -1,16 +1,17 @@
 {
   "manifest_version": 3,
   "name": "Saver",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "מדביקים רשימת קניות, בודקים את ההצעה, והסל מתמלא באתר הרשת.",
   "permissions": ["storage"],
   "host_permissions": ["https://www.shufersal.co.il/*"],
   "background": { "service_worker": "background.js" },
+  "web_accessible_resources": [{ "resources": ["brand/fonts/*.woff2"], "matches": ["https://www.shufersal.co.il/*"] }],
   "action": { "default_title": "Saver" },
   "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
   "content_scripts": [{
     "matches": ["https://www.shufersal.co.il/online/*"],
-    "js": ["core/text.js", "core/parser.js", "core/matcher.js", "core/clarify.js", "core/basket.js", "chains/registry.js", "chains/shufersal.js", "worker.js", "panel.js"],
+    "js": ["core/text.js", "core/parser.js", "core/matcher.js", "core/clarify.js", "core/basket.js", "core/art.js", "chains/registry.js", "chains/shufersal.js", "worker.js", "panel.js"],
     "run_at": "document_idle"
   }]
 }

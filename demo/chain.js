@@ -1,4 +1,4 @@
-// רשת מדומה להדגמה: אותו ממשק כמו chains/shufersal.js, בלי שום פנייה לאתר אמיתי.
+// שתי חנויות מדומות להדגמה: אותו ממשק כמו chains/native.js, בלי שום פנייה לאתר אמיתי.
 (() => {
   const Sal = globalThis.Sal, { words, stem, same } = Sal.text;
   const svg = (body) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60">${body}</svg>`);
@@ -27,33 +27,26 @@
     ['שמן זית', 39.9, '750 מ"ל', 'bottle', '#7d8c2c'], ['שמן קנולה', 11.9, '1 ליטר', 'bottle', '#e2b93a'], ['קולה', 8.5, '1.5 ליטר', 'bottle', '#5a2b22'], ['מים מינרלים', 12.9, '6 יחידות', 'bottle', '#6fb3dc'],
     ['חזה עוף טרי', 39.9, '', 'bag', '#e3a08f', K], ['בשר בקר טחון', 54.9, '', 'bag', '#a8372f', K], ['נייר טואלט', 34.9, '32 יחידות', 'bag', '#a9b9d6'], ['סבון כלים', 9.9, '750 מ"ל', 'bottle', '#3fa07a']
   ];
-  const cart = new Map(), listeners = [];
-  const products = LIST.map(([name, price, unit, art, color, method = U, out], i) => {
-    const s = Sal.matcher.packSize(unit);
-    return { code: 'D_' + i, name, description: '', brand: '', unit, price, method, sellBy: method === W ? [W, U] : [method], qtyStep: null,
-      ppu: s ? +(price / s.value * (s.unit === 'ml' ? 1000 : 100)).toFixed(2) : 0, ppuBase: s ? (s.unit === 'ml' ? 'ליטר' : '100 גרם') : '',
-      image: ART[art](color), inStock: !out, produce: method === W };
-  });
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function search(query) {
-    await wait(180 + Math.random() * 200);
-    const q = words(query).map(stem);
-    const hits = products.map((p) => { const n = words(p.name).map(stem); return [p, q.filter((t) => n.some((w) => same(t, w))).length]; }).filter(([, c]) => c);
-    const max = Math.max(0, ...hits.map(([, c]) => c));
-    return hits.filter(([, c]) => c === max).map(([p]) => ({ ...p, inCart: cart.get(p.code)?.qty ?? null }));
+  // rate: יחס המחירים לעומת הרשימה. gone: מוצר שאין ברשת הזו.
+  function shop(id, name, needsLogin, rate, gone) {
+    let inside = false;
+    const products = LIST.filter(([n]) => n !== gone).map(([title, base, unit, art, color, method = U, out], i) => ({ code: `${id}_${i}`, name: title, description: '', brand: '', unit, price: +(base * (1 + rate * ((i % 5) - 1))).toFixed(1), method,
+      sellBy: method === W ? [W, U] : [method], qtyStep: null, ppu: 0, ppuBase: '', image: ART[art](color), inStock: !out, produce: method === W, inCart: null }));
+    return { id, name, needsLogin, checkoutUrl: '#',
+      async loggedIn() { await wait(300); return inside; },
+      login(done) { setTimeout(() => { inside = true; done(); }, 1200); },   // בהדגמה אין דף כניסה: מחקים כניסה מוצלחת
+      openCheckout() { Sal.demo.note(`כאן נפתח דף התשלום של ${name}. באפליקציה עצמה מזמינים ומשלמים שם, ואפשר לחזור לרשימה בכל רגע.`); },
+      async search(query) {
+        await wait(180 + Math.random() * 250);
+        const q = words(query).map(stem), hits = products.map((p) => { const n = words(p.name).map(stem); return [p, q.filter((x) => n.some((w) => same(x, w))).length]; }).filter(([, c]) => c), max = Math.max(0, ...hits.map(([, c]) => c));
+        return hits.filter(([, c]) => c === max).map(([p]) => ({ ...p }));
+      },
+      async add(code) { await wait(750); if (!products.find((p) => p.code === code)?.inStock) throw new Error('המוצר אזל מהמלאי'); } };
   }
-  async function add(code, method, qty) {
-    await wait(380);
-    const p = products.find((x) => x.code === code);
-    if (!p.inStock) throw new Error('המוצר אזל מהמלאי');
-    cart.set(code, { pick: p, method, qty, on: true }); listeners.forEach((f) => f());
-  }
-  Sal.chains.shufersal = { id: 'shufersal', name: 'שופרסל', checkoutUrl: '#checkout', search, add };
-  // אחסון של הדף במקום chrome.storage
-  const mem = {};
-  Sal.fakeChrome = { storage: { local: {
-    get: async (k) => { try { const v = localStorage.getItem('sal:' + k); if (v != null) return { [k]: JSON.parse(v) }; } catch { /* אין אחסון */ } return { [k]: mem[k] }; },
-    set: async (o) => { Object.assign(mem, o); try { for (const k in o) localStorage.setItem('sal:' + k, JSON.stringify(o[k])); } catch { /* אין אחסון */ } }
-  } } };
-  Sal.demo = { cart, listeners, showCart() {} };
+  Sal.chains.shufersal = shop('shufersal', 'שופרסל', true, .02, 'חומוס');
+  Sal.chains.ramilevy = shop('ramilevy', 'רמי לוי', false, -.04, 'שמנת לבישול 15%');
+  Sal.fetchPage = async () => { await wait(500); return `<script type="application/ld+json">${JSON.stringify({ '@type': 'Recipe', name: 'שקשוקה', recipeIngredient: ['4 עגבניות', '6 ביצים L', '1 פלפל אדום', '1 בצל', '3 כפות שמן זית', 'כפית מלח'] })}</script>`; };
+  Sal.shared = () => null; Sal.app = Sal.native = true;
+  Sal.demo = { note(text) { const e = document.getElementById('note'); e.firstElementChild.textContent = text; e.hidden = false; e.querySelector('button').focus(); } };
 })();

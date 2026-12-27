@@ -1,61 +1,10 @@
 <title>Saver, הדגמה</title>
-<meta name="claude:search" content="Hebrew right-to-left demo of a grocery list app that turns a free-text shopping list into a filled cart. Type or pick a sample list, review matched products, answer quick questions such as milk fat percentage, and watch items land on a paper receipt. Sample products and prices, no real store is contacted. Shopping list, cart filler, browser extension preview.">
-<meta name="claude:viewport-fit-sides" content="cover">
-<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#ffc857,#0d2f23);--ink:light-dark(#17231d,#f3f5f1);--btn:light-dark(#12523b,#ffc857);--on:light-dark(#fff,#17231d)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{background:var(--bg);color:var(--ink);font:17px/1.55 Rubik,"Segoe UI",Arial,sans-serif;overflow-x:clip}
-#page{direction:rtl;padding-block:clamp(24px,5vh,56px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
-#in{max-width:620px;margin-inline:auto}
-h1{font-size:clamp(34px,5vw,52px);font-weight:800;line-height:1.05;margin:0 0 10px}
-p{margin:0 0 14px;max-width:60ch}
-button{font:inherit;cursor:pointer}:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
-#open{width:100%;min-height:56px;border:0;border-radius:14px;background:var(--btn);color:var(--on);font-weight:700;font-size:19px;margin-bottom:16px}
-#ex{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 26px}
-#ex button{min-height:44px;padding:8px 16px;border:2px solid var(--ink);border-radius:12px;background:none;color:var(--ink);font-weight:500}
-#ex button:hover{background:var(--ink);color:var(--bg)}
-#paper{background:#fffdf8;color:#17231d;padding:26px 24px 40px;filter:drop-shadow(0 6px 0 #0002);clip-path:polygon(0 0,100% 0,100% calc(100% - 12px),95% 100%,90% calc(100% - 12px),85% 100%,80% calc(100% - 12px),75% 100%,70% calc(100% - 12px),65% 100%,60% calc(100% - 12px),55% 100%,50% calc(100% - 12px),45% 100%,40% calc(100% - 12px),35% 100%,30% calc(100% - 12px),25% 100%,20% calc(100% - 12px),15% 100%,10% calc(100% - 12px),5% 100%,0 calc(100% - 12px))}
-h2{font-size:24px;line-height:1.2;margin:0 0 12px}
-#cart{list-style:none;padding:0;margin:0}#cart li{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px dashed #a9b3ad}
-#cart img{width:42px;height:42px;flex:none}#cart b{flex:1;font-weight:500}#cart small{display:block;font-size:14px;color:#4c5a52;font-weight:400}#cart span{white-space:nowrap;font-weight:500}
-#sum{display:flex;justify-content:space-between;font-size:22px;font-weight:700;margin:14px 0 4px}
-#paper p{font-size:15px;color:#4c5a52;margin:0}#clear{min-height:44px;border:0;background:none;padding:0;color:#12523b;text-decoration:underline;font-weight:500}
-#note{background:#12523b;color:#fff;padding:14px 18px;border-radius:12px;margin-bottom:16px}
-#foot{font-size:15px;margin-top:20px}
+<style>/*FONTS*/
+:root{color-scheme:light}html,body{height:100%}body{margin:0;background:#ffe94a;overflow:hidden}
+#note{position:fixed;inset:0;z-index:2147483600;display:grid;place-content:center;justify-items:center;gap:20px;padding:32px;direction:rtl;text-align:center;background:#2b0f3a;color:#fff;font:600 20px/1.4 Assistant,Arial,sans-serif}#note[hidden]{display:none}
+#note p{margin:0;max-width:30ch}#note button{min-height:52px;padding:0 24px;border:0;border-radius:16px;background:#ffe94a;color:#2b0f3a;font:inherit;font-weight:800;cursor:pointer}#note button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#tag{position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:2147483500;padding:1px 12px 2px;border-radius:0 0 10px 10px;background:#2b0f3a;color:#fff;font:600 13px/1.5 Assistant,Arial,sans-serif;direction:rtl;white-space:nowrap;pointer-events:none}
 </style>
-<div id="page"><div id="in">
-<h1>Saver</h1>
-<p>כותבים רשימת קניות, בודקים את ההצעה, והסל מתמלא.</p>
-<button id="open">פתיחת האפליקציה</button>
-<div>רשימות לדוגמה:</div>
-<div id="ex"></div>
-<div id="note" role="status" hidden>כאן התוסף האמיתי פותח את דף הסיכום של שופרסל. את ההזמנה והתשלום עושים שם לבד.</div>
-<section id="paper"><h2>הסל לדוגמה</h2><ul id="cart"></ul><div id="empty"><p>הסל ריק. מוצרים שתוסיפו באפליקציה יופיעו כאן.</p></div>
-<div id="full" hidden><div id="sum"><span>סכום משוער</span><span id="total"></span></div><p id="un"></p><button id="clear">ריקון הסל</button></div></section>
-<p id="foot">זו הדגמה: המוצרים והמחירים מומצאים, ואין חיבור לשופרסל. יש בה כ-50 מוצרי יסוד. ההכתבה הקולית לא פועלת כאן, רק בתוסף.</p>
-</div></div>
+<div id="tag">הדגמה: מוצרים ומחירים מומצאים</div>
+<div id="note" role="dialog" aria-label="דף התשלום" hidden><p></p><button onclick="this.parentNode.hidden=true;Sal.back?.()">חזרה לרשימה</button></div>
 <script>/*APP*/</script>
-<script>{
-const Sal=globalThis.Sal,$=(i)=>document.getElementById(i),R=$('sal-auto').shadowRoot,panel=R.querySelector('.panel'),cart=Sal.demo.cart;
-const wide=()=>innerWidth>=900,ils=(n)=>n.toFixed(2)+' ₪';
-const open=()=>{if(panel.hidden)R.querySelector('.tab').click()},close=()=>{if(!panel.hidden)R.querySelector('.x').click()};
-const EX=[['קנייה שבועית','2 חלב\nביצים\nלחם אחיד\nקוטג\'\nירקות (מלפפון, עגבנייה, פלפל אדום)\nחזה עוף'],['סלט','חצי קילו עגבניות\nקילו מלפפונים\n3 פלפל\nבצל\nלימון\nשמן זית'],['פסטה ברוטב שמנת','2 פסטה\nשמנת\nחמאה\nגבינה']];
-const setList=async(t)=>{await Sal.fakeChrome.storage.local.set({list:t});const a=R.querySelector('textarea');
-  if(a)a.value=t;else [...R.querySelectorAll('.link,.go')].find(b=>/חזרה לעריכת|הוספת עוד/.test(b.textContent))?.click();open()};
-EX.forEach(([n,t])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>setList(t);$('ex').append(b)});
-const draw=()=>{const rows=[...cart.values()],t=Sal.basket.total(rows);$('cart').replaceChildren(...rows.map(r=>{
-  const li=document.createElement('li'),im=new Image(),b=document.createElement('b'),s=document.createElement('small'),v=document.createElement('span');
-  im.src=r.pick.image;im.alt='';b.textContent=r.pick.name;s.textContent=r.qty+(r.method==='BY_WEIGHT'?' ק"ג':" יח'");b.append(s);
-  v.textContent=r.pick.method==='BY_UNIT'||r.method==='BY_WEIGHT'?ils(r.pick.price*r.qty):'לפי שקילה';li.append(im,b,v);return li}));
-  $('empty').hidden=!!rows.length;$('full').hidden=!rows.length;$('total').textContent=ils(t.sum);$('un').textContent=t.unpriced?'לא כולל מוצרים שמחירם נקבע בשקילה.':''};
-R.querySelector('.tab').style.display='none';
-Sal.demo.listeners.push(draw);draw();
-const fit=()=>{$('page').style.marginRight=wide()&&!panel.hidden?panel.offsetWidth+'px':'';$('open').hidden=!panel.hidden};
-new ResizeObserver(fit).observe(panel);new MutationObserver(fit).observe(panel,{attributes:true});addEventListener('resize',fit);
-Sal.demo.showCart=()=>{if(!wide())close();$('paper').scrollIntoView({block:'center'})};
-$('clear').onclick=()=>{cart.clear();$('note').hidden=true;draw()};$('open').onclick=open;
-R.addEventListener('click',e=>{if(e.target.closest?.('a[href="#checkout"]')){e.preventDefault();$('note').hidden=false;if(!wide())close();$('note').scrollIntoView({block:'center'})}});
-Sal.fakeChrome.storage.local.get('list').then(async({list})=>{if(!list)await setList(EX[0][1]);wide()?open():close();fit()});
-}</script>

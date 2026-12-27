@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import '../core/text.js'; import '../core/parser.js'; import '../core/matcher.js';
-import '../core/clarify.js'; import '../core/basket.js'; import '../chains/registry.js'; import '../core/recipe.js';
+import '../core/clarify.js'; import '../core/basket.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
 const cases = [
@@ -94,4 +94,15 @@ const { uneven } = globalThis.Sal.basket;
 assert.deepEqual(uneven([[sized('חלב', '1 ליטר')], [sized('חלב', '2 ליטר')]]), ['חלב']);
 assert.deepEqual(uneven([[sized('חלב', '1 ליטר')], [sized('חלב', '1000 מ"ל')]]), []);
 assert.deepEqual(uneven([[sized('חלב', '1 ליטר')]]), []);
+// 300 גרם במשקל מול אריזה של 200 גרם: לא אותה כמות
+const bulk = (qty) => ({ item: { query: 'גבינה' }, pick: kg({}), on: true, qty, method: 'BY_WEIGHT' });
+assert.deepEqual(uneven([[bulk(.3)], [sized('גבינה', '200 גרם')]]), ['גבינה']);
+assert.deepEqual(uneven([[bulk(.2)], [sized('גבינה', '200 גרם')]]), []);
+// ציורים: "שמנת" היא לא "שמן", ולכל מוצר יש ציור ורקע
+const { art } = globalThis.Sal;
+assert.notEqual(art('שמן זית').svg, art('שמנת מתוקה').svg); assert.equal(art('רסק עגבניות').svg, art('רסק').svg);
+assert.match(art('משהו אחר').bg, /^#[0-9a-f]{6}$/);
+// ביצים: יחידות, לא תבניות
+const dozen = P('e', 'ביצים L', 14, 'BY_UNIT', '12 יחידות'), eggsOf = (t, more) => quantity({ ...parse(t)[0], ...more }, dozen).qty;
+assert.deepEqual([eggsOf('6 ביצים'), eggsOf('18 ביצים'), eggsOf('2 ביצים'), eggsOf('2 ביצים', { units: true }), eggsOf('13 ביצים', { units: true })], [1, 2, 2, 1, 2]);
 console.log('ok');

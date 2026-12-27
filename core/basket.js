@@ -26,7 +26,7 @@
   // פריטים שבהם גודל האריזה (או מספר היחידות בה) שונה בין הרשתות: המחירים שלהם לא בני השוואה.
   function uneven(lists) {
     const seen = new Map(), out = new Set();
-    const amount = (r) => { const s = Sal.matcher.packSize(r.pick.unit), n = String(r.pick.unit).match(/(\d+)\s*יחידות/); return s ? s.value * r.qty + s.unit : n ? n[1] * r.qty + 'u' : null; };
+    const amount = (r) => { if (r.method === 'BY_WEIGHT') return Math.round(r.qty * 1000) + 'g'; const s = Sal.matcher.packSize(r.pick.unit), n = String(r.pick.unit).match(/(\d+)\s*יחידות/); return s ? s.value * r.qty + s.unit : n ? n[1] * r.qty + 'u' : null; };
     for (const rows of lists) for (const r of rows) {
       if (!r.on || !r.pick) continue;
       const a = amount(r), q = r.item.query; if (!a) continue;
