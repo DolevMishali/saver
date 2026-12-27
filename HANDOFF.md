@@ -43,6 +43,8 @@ saver/
   core/basket.js         סכום משוער והשוואה בין רשתות
   chains/registry.js     הרשתות שמוצגות בממשק. רשת פעילה כשהמתאם שלה נטען
   app.html               דף האפליקציה
+  chains/native.js       באפליקציית הטלפון: מפעיל את המתאם בחלון דפדפן פנימי
+  android/               wrapper לאנדרואיד: שני WebView, בלי תלויות. ה-APK נבנה ב-GitHub Actions
   chains/remote.js       בדף האפליקציה: מעביר כל פעולה ללשונית של הרשת ומנהל כניסה
   worker.js              בלשונית הרשת: מבצע את הפעולות עם החיבור של המשתמש
   chains/shufersal.js    המתאם: search(), add()

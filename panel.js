@@ -130,6 +130,7 @@
   };
   const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
   function voiceInput(ta) {
+    if (Sal.native) return [h('p', { className: 'hint' }, 'אפשר גם להקריא: לוחצים על המיקרופון שבמקלדת.')];
     const Rec = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
     const text = h('span'), heard = h('p', { className: 'heard', role: 'status' });
     const btn = h('button', { className: 'mic', onclick: () => (voice ? stopVoice() : start()) });
@@ -196,6 +197,7 @@
   if (app) document.addEventListener('visibilitychange', () => { if (!document.hidden) checkLogin(); });
 
   async function compose(notice) {
+    Sal.back = null;
     const chosen = (await store.get('chains')) ?? [chain.id];
     const boxes = Sal.registry.map((c) => [c, h('input', { type: 'checkbox', checked: c.ready && chosen.includes(c.id), disabled: !c.ready })]);
     const ta = h('textarea', { id: 'l', value: (await store.get('list')) ?? '', placeholder: 'פתיתים\n2 חלב 3%\nירקות (מלפפון, עגבנייה, פלפל)' });
@@ -249,6 +251,7 @@
   const twinOf = (r) => r.pick && rows.find((o) => o !== r && o.on && o.pick?.code === r.pick.code);
 
   function review() {
+    Sal.back = () => { compose(); return true; };
     const list = h('ul'), foot = h('div'), draws = [];
     const total = () => {
       const on = rows.filter((r) => r.on), busy = rows.some((r) => r.busy), baskets = compare([{ id: chain.id, name: chain.name, rows }]);
@@ -330,6 +333,7 @@
 
   // ---- מסך 3: הוספה לסל וסיום ----
   async function fill() {
+    Sal.back = null;
     const todo = rows.filter((r) => r.on && r.pick), list = h('ul'), foot = h('div', { role: 'status' });
     const load = loader(`ממלא את הסל ב${chain.name}…`);
     view([load.el, list], [foot]); let ok = 0;
@@ -340,7 +344,7 @@
     }
     for (const [i, r] of todo.entries()) {
       load.set(i, todo.length, `${i + 1} מתוך ${todo.length}: ${r.pick.name}`);
-      foot.textContent = `מוסיף ${i + 1} מתוך ${todo.length}. אפשר לעבור ללשונית אחרת, אבל לא לסגור את זו.`;
+      foot.textContent = `מוסיף ${i + 1} מתוך ${todo.length}. ${Sal.native ? 'השאירו את האפליקציה פתוחה.' : 'אפשר לעבור ללשונית אחרת, אבל לא לסגור את זו.'}`;
       const st = h('span', { className: 'meta' }, 'מוסיף…');
       list.append(h('li', { className: 'row' }, h('div', { className: 'name' }, r.pick.name), h('div', { className: 'meta' }, amount(r)), st));
       st.scrollIntoView({ block: 'nearest' });
@@ -354,7 +358,8 @@
     // הקישור רק מוביל לדף הסיכום. התוסף לא לוחץ שם על כלום: הזמנה ותשלום הם של המשתמש בלבד.
     foot.replaceChildren(...[h('p', { className: 'done' }, `${ok} מתוך ${todo.length} מוצרים נכנסו לסל`),
       h('p', { className: 'small' }, 'את ההזמנה והתשלום משלימים באתר. בפעם הבאה אציע קודם את המוצרים שבחרתם.'),
-      ok > 0 && chain.checkoutUrl && h('a', { className: 'go', href: chain.checkoutUrl, target: app ? '_blank' : null }, 'מעבר לתשלום באתר'),
+      ok > 0 && chain.openCheckout && h('button', { className: 'go', onclick: chain.openCheckout }, 'מעבר לתשלום באתר'),
+      ok > 0 && !chain.openCheckout && chain.checkoutUrl && h('a', { className: 'go', href: chain.checkoutUrl, target: app ? '_blank' : null }, 'מעבר לתשלום באתר'),
       !app && h('button', { className: 'go alt', onclick: () => location.reload() }, 'הצג את הסל'),
       h('button', { className: 'link', onclick: compose }, 'רשימה חדשה')].filter(Boolean));
   }
