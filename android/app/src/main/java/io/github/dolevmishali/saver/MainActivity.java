@@ -26,14 +26,31 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.URL;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.json.JSONException;
+import org.json.JSONObject;
 
-/** Two WebViews: ours (list, products, loader) and the store's site, shown only for sign-in and checkout. */
+/** Our screen (list, products, loader) above one WebView per store. A store is shown only for sign-in and checkout. */
 public class MainActivity extends Activity {
     private static final String APP = "https://app.saver.invalid/";
-    private static final String SHOP = "https://www.shufersal.co.il/online/";
+    private static final Map<String, String> SITES = Map.of("shufersal", "https://www.shufersal.co.il/", "ramilevy", "https://www.rami-levy.co.il/");
+    private static final int MAX_PAGE = 4_000_000;
     private static final int GREEN = Color.rgb(18, 82, 59);
-    private WebView ui, shop;
+    private final Map<String, WebView> shops = new HashMap<>();
+    private WebView ui;
+    private FrameLayout shopHolder;
+    private String userAgent, shared;
     private LinearLayout shopPane;
     private TextView title;
     private boolean shopShown;
@@ -52,33 +69,19 @@ public class MainActivity extends Activity {
             }
             return in;
         });
-        shop = web();
         ui = web();
+        userAgent = ui.getSettings().getUserAgentString();
+        shared = sharedText(getIntent());
+        shopHolder = new FrameLayout(this);
         shopPane = new LinearLayout(this);
         shopPane.setOrientation(LinearLayout.VERTICAL);
         shopPane.addView(bar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        shopPane.addView(shop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        // The store stays laid out underneath our screen, so it keeps working in the background.
+        shopPane.addView(shopHolder, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        // Stores stay laid out underneath our screen, so they keep working in the background.
         root.addView(shopPane);
         root.addView(ui);
         setContentView(root);
 
-        CookieManager.getInstance().setAcceptThirdPartyCookies(shop, true); // payment frames
-        shop.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                String s = r.getUrl().getScheme();
-                if ("https".equals(s) || "http".equals(s)) return false;
-                if (shopShown && ("tel".equals(s) || "mailto".equals(s))) open(r.getUrl());
-                return true;
-            }
-
-            @Override
-            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-                recreate();
-                return true;
-            }
-        });
         ui.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -106,6 +109,45 @@ public class MainActivity extends Activity {
         ui.loadUrl(APP);
     }
 
+    private WebView shop(String id) {
+        WebView known = shops.get(id);
+        if (known != null) return known;
+        WebView shop = web();
+        CookieManager.getInstance().setAcceptThirdPartyCookies(shop, true); // payment frames
+        shop.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                String s = r.getUrl().getScheme();
+                if ("https".equals(s) || "http".equals(s)) return false;
+                if (shopShown && ("tel".equals(s) || "mailto".equals(s))) open(r.getUrl());
+                return true;
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                recreate();
+                return true;
+            }
+        });
+        shops.put(id, shop);
+        shopHolder.addView(shop, 0);
+        return shop;
+    }
+
+    private static String sharedText(Intent i) {
+        return i != null && Intent.ACTION_SEND.equals(i.getAction()) ? i.getStringExtra(Intent.EXTRA_TEXT) : null;
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        String text = sharedText(i);
+        if (text == null) return;
+        shared = text;
+        if (shopShown) closeShop();
+        ui.evaluateJavascript("__saverShared()", null);
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private WebView web() {
         WebView w = new WebView(this);
@@ -124,7 +166,7 @@ public class MainActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         Button back = new Button(this);
-        back.setText("חזרה לרשימה");
+        back.setText("חזרה לאפליקציה");
         back.setAllCaps(false);
         back.setTextSize(17);
         back.setTextColor(Color.WHITE);
@@ -156,7 +198,7 @@ public class MainActivity extends Activity {
 
     private void closeShop() {
         hideShop();
-        ui.evaluateJavascript("__saverClosed();document.dispatchEvent(new Event('visibilitychange'))", null);
+        ui.evaluateJavascript("__saverClosed()", null);
     }
 
     @Override
@@ -174,34 +216,108 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         ui.destroy();
-        shop.destroy();
+        for (WebView w : shops.values()) w.destroy();
         super.onDestroy();
     }
 
+    /** Downloads a recipe page the user asked for. Public https addresses only. */
+    private String download(String address) throws IOException {
+        URL url = new URL(address.replaceFirst("(?i)^http:", "https:"));
+        for (int hop = 0; hop < 6; hop++) {
+            if (!"https".equalsIgnoreCase(url.getProtocol())) throw new IOException("not https");
+            for (InetAddress a : InetAddress.getAllByName(url.getHost())) {
+                if (a.isLoopbackAddress() || a.isSiteLocalAddress() || a.isLinkLocalAddress() || a.isAnyLocalAddress()) throw new IOException("private address");
+            }
+            HttpURLConnection c = (HttpURLConnection) url.openConnection();
+            try {
+                c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(12000);
+                c.setReadTimeout(12000);
+                c.setRequestProperty("User-Agent", userAgent);
+                c.setRequestProperty("Accept", "text/html");
+                c.setRequestProperty("Accept-Language", "he-IL,he;q=0.9,en;q=0.7");
+                int code = c.getResponseCode();
+                String next = c.getHeaderField("Location");
+                if (code >= 300 && code < 400 && next != null) {
+                    url = new URL(url, next.replaceFirst("(?i)^http:", "https:"));
+                    continue;
+                }
+                if (code != 200) throw new IOException("status " + code);
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                try (InputStream in = c.getInputStream()) {
+                    byte[] buf = new byte[16384];
+                    for (int n; (n = in.read(buf)) > 0 && out.size() < MAX_PAGE; ) out.write(buf, 0, n);
+                }
+                return new String(out.toByteArray(), charset(c.getContentType(), out.toByteArray()));
+            } finally {
+                c.disconnect();
+            }
+        }
+        throw new IOException("too many redirects");
+    }
+
+    private static Charset charset(String type, byte[] page) {
+        String start = new String(page, 0, Math.min(page.length, 2048), StandardCharsets.ISO_8859_1);
+        Matcher m = Pattern.compile("(?i)charset=[\"']?([\\w-]+)").matcher(type + " " + start);
+        try {
+            return m.find() ? Charset.forName(m.group(1)) : StandardCharsets.UTF_8;
+        } catch (IllegalArgumentException e) {
+            return StandardCharsets.UTF_8;
+        }
+    }
+
+    /** Reachable only from our own screen, which never leaves its address. */
     private class Bridge {
         @JavascriptInterface
-        public void eval(int id, String js) {
-            runOnUiThread(() -> shop.evaluateJavascript(js, r -> ui.evaluateJavascript("__saver(" + id + "," + r + ")", null)));
+        public void eval(String shop, int id, String js) {
+            if (SITES.containsKey(shop)) runOnUiThread(() -> shop(shop).evaluateJavascript(js, r -> ui.evaluateJavascript("__saver(" + id + "," + r + ")", null)));
         }
 
         @JavascriptInterface
-        public void load(String url) {
-            if (url.startsWith(SHOP)) runOnUiThread(() -> shop.loadUrl(url));
+        public void load(String shop, String url) {
+            String site = SITES.get(shop);
+            if (site != null && url.startsWith(site)) runOnUiThread(() -> shop(shop).loadUrl(url));
         }
 
         @JavascriptInterface
-        public void show(String text) {
+        public void show(String shop, String text) {
+            if (!SITES.containsKey(shop)) return;
             runOnUiThread(() -> {
                 shopShown = true;
                 title.setText(text);
+                shop(shop).bringToFront();
                 shopPane.bringToFront();
-                shop.requestFocus();
+                shop(shop).requestFocus();
             });
         }
 
         @JavascriptInterface
         public void hide() {
             runOnUiThread(MainActivity.this::hideShop);
+        }
+
+        @JavascriptInterface
+        public void fetchPage(int id, String url) {
+            new Thread(() -> {
+                JSONObject r = new JSONObject();
+                try {
+                    try {
+                        r.put("html", download(url));
+                    } catch (IOException | RuntimeException e) {
+                        r.put("error", String.valueOf(e.getMessage()));
+                    }
+                } catch (JSONException e) {
+                    throw new IllegalStateException(e);
+                }
+                runOnUiThread(() -> ui.evaluateJavascript("__saver(" + id + "," + r + ")", null));
+            }).start();
+        }
+
+        @JavascriptInterface
+        public String shared() {
+            String s = shared;
+            shared = null;
+            return s;
         }
     }
 }

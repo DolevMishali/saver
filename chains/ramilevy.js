@@ -1,0 +1,51 @@
+// מתאם לרמי לוי. רץ בתוך הדף של האתר עצמו (צריך את $nuxt), ולכן פעיל רק באפליקציית הטלפון.
+(() => {
+  const Sal = globalThis.Sal, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const raw = new Map();                         // המוצר המלא, כפי שהסל של האתר דורש
+  const asked = { get: (c) => { try { return sessionStorage.getItem('saver:' + c); } catch { return null; } }, set: (c, q) => { try { sessionStorage.setItem('saver:' + c, q); } catch { /* מלא */ } } };
+  async function shop() {
+    for (let i = 0; i < 80; i++) { if (window.$nuxt?.$store?.state?.cart) return window.$nuxt.$store; await wait(200); }
+    throw new Error('אתר רמי לוי לא נטען');
+  }
+  const inCart = (s, code) => Object.values(s.state.cart.items ?? {}).find((i) => String(i.id) === code);
+
+  function map(p, s, storeId) {
+    const kilo = p.prop?.by_kilo === 1, each = p.prop?.by_kilo_content > 0;
+    // נמכר ביחידות אבל נשקל: המחיר לק"ג, ולכן מחוץ לסכום המשוער
+    const method = !kilo ? 'BY_UNIT' : each ? 'BY_PACKAGE' : 'BY_WEIGHT';
+    const unit = p.gs?.Net_Content?.text ?? '', price = p.price?.price ?? null, n = parseFloat(unit);
+    const [mul, base] = /ליטר/.test(unit) ? [1, 'ליטר'] : /מ"?ל/.test(unit) ? [1000, 'ליטר'] : /ק"?ג/.test(unit) ? [.1, '100 גרם'] : /גרם/.test(unit) ? [100, '100 גרם'] : [0, ''];
+    return {
+      code: String(p.id), name: p.name ?? '', description: '', brand: p.gs?.BrandName ?? '', unit, price, method,
+      sellBy: [method], qtyStep: p.multiplication > 0 ? p.multiplication : null,
+      ppu: method === 'BY_UNIT' && n > 0 && mul && price ? +(price / n * mul).toFixed(2) : 0, ppuBase: base,
+      image: p.images?.small ? 'https://img.rami-levy.co.il' + p.images.small : '',
+      inStock: !p.available_in || p.available_in.includes(storeId),
+      produce: ['ירקות', 'פירות'].includes(p.group?.name),
+      inCart: inCart(s, String(p.id))?.amount ?? null
+    };
+  }
+  async function search(q) {
+    const s = await shop(), store = s.getters['cart/getStoreId'] ?? 331;
+    const r = await fetch('/api/catalog?', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q, store: String(store), aggs: 0 }) });
+    if (!r.ok) throw new Error(`החיפוש נכשל (${r.status})`);
+    return ((await r.json()).data ?? []).map((p) => { raw.set(String(p.id), p); asked.set(p.id, q); return map(p, s, +store); });
+  }
+  // amount הוא הכמות הסופית. עדכון חדש מבטל עדכון שעוד לא נשמר, ולכן מחכים לסיום.
+  async function add(code, method, qty) {
+    const s = await shop();
+    if (!raw.has(code) && asked.get(code)) await search(asked.get(code));
+    if (!raw.has(code)) throw new Error('המוצר לא נמצא. חפשו שוב');
+    const settle = async () => { await wait(250); for (let i = 0; s.state.cart.loadingCart; i++) { if (i > 80) throw new Error('האתר לא ענה בזמן'); await wait(150); } };
+    await settle();
+    s.commit('cart/updateItem', { ...JSON.parse(JSON.stringify(raw.get(code))), amount: qty });
+    await settle();
+    const got = inCart(s, code)?.amount;
+    if (got == null) throw new Error('האתר לא הוסיף את המוצר');
+    if (Math.abs(got - qty) > .001) throw new Error(`האתר עדכן לכמות ${got} במקום ${qty}`);
+  }
+  const loggedIn = async () => !!(await shop()).state.authuser?.user;
+  // אותו חלון כניסה שהאתר פותח מכפתור הסל. אחריו האתר ממשיך לבד לדף התשלום.
+  const askLogin = async () => { await shop(); window.$nuxt.$root.$emit('OpenLoginModal', { name: 'dashboard-checkout' }); };
+  (Sal.chains ??= {}).ramilevy = { id: 'ramilevy', name: 'רמי לוי', search, add, loggedIn, askLogin };
+})();

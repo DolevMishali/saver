@@ -4,7 +4,9 @@
   const { words, stem, same, key } = Sal.text;
   // גרסאות מיוחדות: יורדות בדירוג אם לא ביקשו אותן במפורש.
   const SPECIAL = ['חריף', 'אורגני', 'אורגנית', 'בייבי', 'נטול', 'ללא', 'דל', 'מועשר', 'סויה', 'שקדים', 'טבעוני', 'לח', 'תחליב', 'סבון', 'חומץ', 'מיובש', 'קפוא', 'קפואים', 'בטעם', 'ממרח', 'רוטב', 'אבקת', 'מיני', 'צילי', 'שוקו', 'לתינוק', 'לכלב', 'לחתול', 'עיזים', 'כבשים'].map(stem);
-  const FILLER = new Set(['מארז', 'חבילת', 'ארוז', 'ארוזה', 'ארוזות', 'ארוזים', 'טרי', 'טריה', 'טרייה', 'טריות'].map(stem));
+  const FILLER = new Set(['מארז', 'חבילת', 'ארוז', 'ארוזה', 'ארוזות', 'ארוזים', 'טרי', 'טריה', 'טרייה', 'טריות', 'רמי', 'לוי', 'רמילוי', 'מהדרין', 'בד"צ', 'קרטון', 'שומן'].map(stem));
+  // שם של ירק או פרי לבדו: הכוונה לטרי, לא לתבלין או לשימורים.
+  const PRODUCE = new Set(['מלפפון', 'עגבנייה', 'פלפל', 'בצל', 'גזר', 'לימון', 'תפוח אדמה', 'תפוח', 'תפוח עץ', 'בננה', 'חסה', 'כרוב', 'חציל', 'קישוא', 'בטטה', 'שום', 'תפוז', 'אבוקדו', 'פטרוזיליה', 'כוסברה', 'שמיר', 'נענע', 'פטריות', 'סלרי', 'ברוקולי', 'כרובית', 'דלעת', 'סלק', 'פלפל אדום', 'פלפל ירוק', 'פלפל צהוב'].map(key));
 
   function packSize(desc) {
     const m = String(desc ?? '').replace(/[״“”]/g, '"').match(/(\d+(?:\.\d+)?)\s*(ק"ג|קג|גרם|גר|ליטר|מ"ל|מל)/);
@@ -26,7 +28,7 @@
     if (qRaw.every((t) => nRaw.includes(t))) s += 4;
     s -= extra.filter((w) => SPECIAL.includes(w)).length * 9;
     if (p.method === 'BY_WEIGHT') s += item.size?.unit === 'g' ? 14 : 8;
-    if (item.group && /ירק|פיר/.test(item.group) && p.produce) s += 20;
+    if (p.produce && (/ירק|פיר/.test(item.group ?? '') || PRODUCE.has(key(item.query)))) s += 20;
     if (item.size && p.method === 'BY_UNIT') {
       const ps = packSize(p.unit);
       if (ps && ps.unit === item.size.unit) s += ps.value === item.size.value ? 14 : item.size.value % ps.value === 0 ? 7 : 0;
@@ -72,7 +74,7 @@
     let r = wanted(item, p);
     if (p.sellBy?.length && !p.sellBy.includes(r.method)) {
       const method = p.sellBy[0], weight = method === 'BY_WEIGHT';
-      r = { qty: weight ? 1 : item.count ?? 1, method, note: weight ? 'נמכר לפי משקל בלבד. בדקו את הכמות.' : 'נמכר לפי יחידות בלבד. בדקו את הכמות.' };
+      r = { qty: weight ? (item.count ?? 5) * .2 : item.count ?? 1, method, note: weight ? 'נמכר לפי משקל. חישבתי 200 גרם ליחידה.' : 'נמכר לפי יחידות בלבד. בדקו את הכמות.' };
     }
     const s = fixedStep(p, r.method);
     return s ? { ...r, qty: +(Math.max(1, Math.ceil(r.qty / s - 1e-6)) * s).toFixed(3) } : r;

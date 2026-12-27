@@ -23,5 +23,16 @@
     const min = full.length > 1 ? Math.min(...full.map((b) => b.sum)) : null;
     return list.map((b) => ({ ...b, diff: min != null && b.complete ? +(b.sum - min).toFixed(2) : null }));
   }
-  Sal.basket = { total, compare };
+  // פריטים שבהם גודל האריזה (או מספר היחידות בה) שונה בין הרשתות: המחירים שלהם לא בני השוואה.
+  function uneven(lists) {
+    const seen = new Map(), out = new Set();
+    const amount = (r) => { const s = Sal.matcher.packSize(r.pick.unit), n = String(r.pick.unit).match(/(\d+)\s*יחידות/); return s ? s.value * r.qty + s.unit : n ? n[1] * r.qty + 'u' : null; };
+    for (const rows of lists) for (const r of rows) {
+      if (!r.on || !r.pick) continue;
+      const a = amount(r), q = r.item.query; if (!a) continue;
+      if (seen.has(q) && seen.get(q) !== a) out.add(q); else seen.set(q, a);
+    }
+    return [...out];
+  }
+  Sal.basket = { total, compare, uneven };
 })();

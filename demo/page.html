@@ -43,7 +43,7 @@ const wide=()=>innerWidth>=900,ils=(n)=>n.toFixed(2)+' ₪';
 const open=()=>{if(panel.hidden)R.querySelector('.tab').click()},close=()=>{if(!panel.hidden)R.querySelector('.x').click()};
 const EX=[['קנייה שבועית','2 חלב\nביצים\nלחם אחיד\nקוטג\'\nירקות (מלפפון, עגבנייה, פלפל אדום)\nחזה עוף'],['סלט','חצי קילו עגבניות\nקילו מלפפונים\n3 פלפל\nבצל\nלימון\nשמן זית'],['פסטה ברוטב שמנת','2 פסטה\nשמנת\nחמאה\nגבינה']];
 const setList=async(t)=>{await Sal.fakeChrome.storage.local.set({list:t});const a=R.querySelector('textarea');
-  if(a)a.value=t;else [...R.querySelectorAll('.link')].find(b=>/חזרה לעריכת|רשימה חדשה/.test(b.textContent))?.click();open()};
+  if(a)a.value=t;else [...R.querySelectorAll('.link,.go')].find(b=>/חזרה לעריכת|הוספת עוד/.test(b.textContent))?.click();open()};
 EX.forEach(([n,t])=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>setList(t);$('ex').append(b)});
 const draw=()=>{const rows=[...cart.values()],t=Sal.basket.total(rows);$('cart').replaceChildren(...rows.map(r=>{
   const li=document.createElement('li'),im=new Image(),b=document.createElement('b'),s=document.createElement('small'),v=document.createElement('span');

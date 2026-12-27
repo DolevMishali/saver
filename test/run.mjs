@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import '../core/text.js'; import '../core/parser.js'; import '../core/matcher.js';
-import '../core/clarify.js'; import '../core/basket.js'; import '../chains/registry.js';
+import '../core/clarify.js'; import '../core/basket.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
 const cases = [
@@ -60,4 +60,25 @@ assert.deepEqual(total([row(milk, 2), row(kg({}), 1.5), row(pack, 1), row(kg({})
 assert.equal(compare([{ id: 'a', name: 'a', rows: [row(milk, 1)] }])[0].diff, null);
 assert.deepEqual(compare([{ id: 'a', name: 'a', rows: [row(milk, 1)] }, { id: 'b', name: 'b', rows: [row(milk, 2)] }, { id: 'c', name: 'c', rows: [row(null, 1, null, false)] }]).map((b) => b.diff), [0, 7, null]);
 assert.equal(globalThis.Sal.registry.length, 6); assert.ok(globalThis.Sal.registry.every((c) => !c.ready));
+// מתכונים: שורות אמיתיות מאתרי מתכונים
+const { ingredients, link } = globalThis.Sal.recipe, ing = (...l) => ingredients(l).map((i) => i.line);
+assert.deepEqual(ing('2 כוסות שעועית לבנה מבושלת (מופשרת משקית קפואה)', '2 בצלים בינוניים קצוצים', '4 עגבניות גדולות מגורדות', '5 שיני שום קצוצות', 'גזר חתוך לפרוסות (לא חובה)', '2 כפות גדושות רסק עגבניות', '4-5 כוסות מים רותחים- לפי הסמיכות הרצויה'),
+  ['שעועית לבנה מבושלת', '2 בצל', '4 עגבניות', 'שום', 'גזר', 'רסק עגבניות']);
+assert.deepEqual(ing('תבנית עגולה 20', 'תחתית הבצק:', 'כוס ושליש קמח לבן', 'רבע כוס שמן', 'חלמון ביצה (הצהוב)', '3-6 כפות מים קרים', 'חצי בצל בינוני קצוץ', 'חצי סלסלת פטריות טריות קצוצות', 'חצי כף קמח לבן'),
+  ['קמח לבן', 'שמן', 'ביצים', 'בצל', 'פטריות']);
+assert.deepEqual(ing('3-4 כפות שמן זית, חצי כפית מלח, קמצוץ פלפל שחור', '1 ק"ג שניצל עוף טרי פרוס דק', '4 ביצים L', '1/2 לימון בינוני', 'בצל, קצוץ דק', '500 גרם פסטה', '250מ"ל שמנת מתוקה', 'חמאה או מרגרינה'),
+  ['שמן זית', 'מלח', 'פלפל שחור', '1 ק"ג שניצל עוף', '4 ביצים L', 'לימון', 'בצל', '500 גרם פסטה', '250 מ"ל שמנת מתוקה', 'חמאה']);
+assert.deepEqual(ing('2 כפות עלי פטרוזיליה קצוצים', '3 תפוחי אדמה', '2 חלמונים', '*ניתן להוסיף גם פפריקה חריפה', 'מיץ מ-1 לימון'), ['פטרוזיליה', '3 תפוח אדמה', 'ביצים', 'לימון']);
+assert.deepEqual(ingredients(['כפית מלח', '2 בצלים']).map((i) => i.home), [true, false]);
+assert.equal(link('תראו https://a.co.il/x?y=1 טעים'), 'https://a.co.il/x?y=1'); assert.equal(link('2 בצלים'), null);
+// פלפל לבדו הוא הירק, ופלפל שחור הוא התבלין
+const spice = [P('s', 'פלפל שחור טחון 50גר שקית', 7, 'BY_UNIT', '50 גרם'), P('r', 'פלפל אדום', 5.9, 'BY_WEIGHT', '', { produce: true })];
+assert.equal(rank(parse('פלפל')[0], spice)[0].code, 'r'); assert.equal(rank(parse('פלפל שחור')[0], spice)[0].code, 's');
+assert.equal(quantity(parse('3 מלפפון')[0], kg({ sellBy: ['BY_WEIGHT'], qtyStep: .5 })).qty, 1);
+// גדלי אריזה שונים בין רשתות: אין "הזול ביותר"
+const sized = (q, unit) => ({ item: { query: q }, pick: P('x', q, 7, 'BY_UNIT', unit), on: true, qty: 1, method: 'BY_UNIT' });
+const { uneven } = globalThis.Sal.basket;
+assert.deepEqual(uneven([[sized('חלב', '1 ליטר')], [sized('חלב', '2 ליטר')]]), ['חלב']);
+assert.deepEqual(uneven([[sized('חלב', '1 ליטר')], [sized('חלב', '1000 מ"ל')]]), []);
+assert.deepEqual(uneven([[sized('חלב', '1 ליטר')]]), []);
 console.log('ok');

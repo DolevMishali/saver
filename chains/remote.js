@@ -32,7 +32,7 @@
       };
       chrome.tabs.onUpdated.addListener(seen); chrome.tabs.onRemoved.addListener(gone);
     }
-    return { id, name, checkoutUrl, login, search: (...a) => call('search', ...a), add: (...a) => call('add', ...a), loggedIn: () => call('loggedIn') };
+    return { id, name, needsLogin: true, checkoutUrl, login, search: (...a) => call('search', ...a), add: (...a) => call('add', ...a), loggedIn: () => call('loggedIn') };
   }
   const S = 'https://www.shufersal.co.il/online/he';
   Sal.chains.shufersal = remote({ id: 'shufersal', name: 'שופרסל', home: `${S}/`, match: 'https://www.shufersal.co.il/online/*', loginUrl: `${S}/login`, checkoutUrl: `${S}/cart/cartsummary` });

@@ -1,29 +1,31 @@
-// באפליקציית הטלפון: אותו ממשק של מתאם, והפעולות רצות בחלון דפדפן פנימי של אתר הרשת.
-// SaverNative (MainActivity.java) נותן רק: eval, load, show, hide. SHOP_JS הוא קוד המתאם, נכנס בזמן הבנייה.
+// באפליקציית הטלפון: אותו ממשק של מתאם, והפעולות רצות בחלון דפדפן פנימי של אתר הרשת, אחד לכל רשת.
+// SaverNative (MainActivity.java) נותן: eval, load, show, hide, fetchPage, shared. SHOP_JS הוא קוד המתאמים, נכנס בזמן הבנייה.
 (() => {
   const Sal = globalThis.Sal, N = globalThis.SaverNative, wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const pending = new Map(); let seq = 0, shown = false;
+  const pending = new Map(); let seq = 0, shown = null;
   globalThis.__saver = (id, value) => { pending.get(id)?.(value); pending.delete(id); };
-  globalThis.__saverClosed = () => { shown = false; };
+  globalThis.__saverClosed = () => { shown = null; };
   globalThis.__saverBack = () => !!Sal.back?.();
-  const run = (js) => new Promise((done, fail) => {
-    const id = ++seq; pending.set(id, done); N.eval(id, js);
-    setTimeout(() => { if (pending.delete(id)) fail(new Error('אין תשובה מהאתר')); }, 10000);
+  const ask = (send, ms = 10000) => new Promise((done, fail) => {
+    const id = ++seq; pending.set(id, done); send(id);
+    setTimeout(() => { if (pending.delete(id)) fail(new Error('אין תשובה מהאתר')); }, ms);
   });
-  function native({ id, name, origin, path, loginUrl, checkoutUrl }) {
-    const where = async () => { const [o, p, s] = String(await run("location.origin+'\\n'+location.pathname+'\\n'+document.readyState")).split('\n'); return { on: o === origin && p.startsWith(path), login: p.includes('/login'), ready: s !== 'loading' }; };
+  const show = (id, title) => { shown = id; N.show(id, title); };
+  function native({ id, name, origin, home, loginUrl, checkoutUrl, needsLogin }) {
+    const run = (js) => ask((n) => N.eval(id, n, js));
+    const where = async () => { const [o, p, s] = String(await run("location.origin+'\\n'+location.pathname+'\\n'+document.readyState")).split('\n'); return { on: o === origin && p.startsWith(home), login: p.includes('/login'), ready: s !== 'loading' }; };
     let opening = null;
     async function open() {
       let w = await where().catch(() => ({}));
-      if (!w.on) N.load(origin + path);
+      if (!w.on) N.load(id, origin + home);
       for (let i = 0; i < 150; i++) { if (w.on && w.ready) return; await wait(200); w = await where().catch(() => ({})); }
       throw new Error(`אתר ${name} לא נטען. בדקו את החיבור לאינטרנט ונסו שוב.`);
     }
     const ready = () => (opening ??= open().finally(() => { opening = null; }));
     async function once(method, args) {
       await ready();
-      const key = `${Date.now()}_${++seq}`, K = JSON.stringify(key);
-      await run(`(()=>{const s=window.__sal??=({chain:(()=>{const globalThis={Sal:{}};${SHOP_JS}
+      const K = JSON.stringify(`${Date.now()}_${++seq}`);
+      await run(`(()=>{const s=window.__sal??=({chain:(()=>{const globalThis={Sal:{}};${SHOP_JS[id]}
 return globalThis.Sal.chains[${JSON.stringify(id)}]})(),out:{}});s.chain[${JSON.stringify(method)}](...${JSON.stringify(args)}).then(value=>{s.out[${K}]={ok:true,value}},e=>{s.out[${K}]={ok:false,error:e.message}})})()`);
       for (let i = 0; i < 250; i++) {
         await wait(120);
@@ -42,19 +44,27 @@ return globalThis.Sal.chains[${JSON.stringify(id)}]})(),out:{}});s.chain[${JSON.
     const loggedIn = () => call('loggedIn');
     async function login(done) {
       if (shown) return;
-      shown = true; N.load(loginUrl); N.show(`כניסה לחשבון ${name}`);
+      N.load(id, loginUrl); show(id, `כניסה לחשבון ${name}`);
       await wait(1500);
-      while (shown) {
-        try { const w = await where(); if (shown && w.on && w.ready && !w.login && await loggedIn()) { if (shown) { shown = false; N.hide(); } break; } } catch { /* הדף באמצע טעינה */ }
+      while (shown === id) {
+        try { const w = await where(); if (shown && w.on && w.ready && !w.login && await loggedIn()) { if (shown) { shown = null; N.hide(); } break; } } catch { /* הדף באמצע טעינה */ }
         await wait(1200);
       }
       done();
     }
-    // פותח את דף הסיכום מול המשתמש. מכאן והלאה רק המשתמש פועל.
-    const openCheckout = () => { shown = true; N.load(checkoutUrl); N.show(`הסל שלך ב${name}`); };
-    return { id, name, checkoutUrl, openCheckout, login, loggedIn, search: (...a) => call('search', ...a), add: (...a) => call('add', ...a) };
+    // פותח את דף התשלום מול המשתמש. מכאן והלאה רק המשתמש פועל, ואפשר לחזור לאפליקציה בכל רגע.
+    async function openCheckout() {
+      const guest = !needsLogin && !(await loggedIn().catch(() => false));
+      N.load(id, guest ? origin + home : checkoutUrl); show(id, `הסל שלך ב${name}`);
+      if (guest) { await wait(1200); await call('askLogin').catch(() => {}); }
+    }
+    return { id, name, needsLogin, checkoutUrl, openCheckout, login, loggedIn, search: (...a) => call('search', ...a), add: (...a) => call('add', ...a) };
   }
-  const S = 'https://www.shufersal.co.il';
-  Sal.chains.shufersal = native({ id: 'shufersal', name: 'שופרסל', origin: S, path: '/online/', loginUrl: `${S}/online/he/login`, checkoutUrl: `${S}/online/he/cart/cartsummary` });
+  const S = 'https://www.shufersal.co.il', R = 'https://www.rami-levy.co.il';
+  Sal.chains.shufersal = native({ id: 'shufersal', name: 'שופרסל', origin: S, home: '/online/', needsLogin: true, loginUrl: `${S}/online/he/login`, checkoutUrl: `${S}/online/he/cart/cartsummary` });
+  // סל אורח ברמי לוי נשמר ומתמזג לחשבון בכניסה, ולכן נכנסים רק בתשלום
+  Sal.chains.ramilevy = native({ id: 'ramilevy', name: 'רמי לוי', origin: R, home: '/he', needsLogin: false, checkoutUrl: `${R}/he/dashboard/checkout` });
+  Sal.fetchPage = async (url) => { const r = await ask((n) => N.fetchPage(n, url), 30000); if (r?.error || !r?.html) throw new Error('לא הצלחתי לפתוח את הקישור. בדקו אותו, או הדביקו כאן את רשימת המרכיבים.'); return r.html; };
+  Sal.shared = () => N.shared() || null;
   Sal.app = Sal.native = true;
 })();
