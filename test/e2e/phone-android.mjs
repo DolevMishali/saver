@@ -59,7 +59,7 @@ export async function boot(apk) {
     back: async () => { sh('input keyevent BACK'); await sleep(500); },
     share: async (text) => { sh(`am start -W -a android.intent.action.SEND -t text/plain -n ${PKG}/.MainActivity --es android.intent.extra.TEXT ${q(text)}`); await sleep(500); },
     say: async () => { await sleep(1500); },   // המשפט נאמר על ידי שירות הדיבור המדומה (fakes/src/Speech.java)
-    denyMic: async () => { sh(`pm revoke ${PKG} android.permission.RECORD_AUDIO`); sh(`pm set-permission-flags ${PKG} android.permission.RECORD_AUDIO user-fixed`); await sleep(1500); await attach(); },
+    denyMic: async () => { await sleep(6000); /* כמו ב-kill: אנדרואיד סוגר את האפליקציה כשמבטלים הרשאה */ sh(`pm revoke ${PKG} android.permission.RECORD_AUDIO`); sh(`pm set-permission-flags ${PKG} android.permission.RECORD_AUDIO user-fixed`); await sleep(1500); await attach(); },
     small: async (on) => { sh(on ? 'wm size 720x1280; wm density 320' : 'wm size reset; wm density reset'); await sleep(2500); },
     // בוחרים בגלריה של אנדרואיד את התמונה שהאפליקציה המדומה ציירה
     takePhoto: async (h) => { await h.click('גלריה'); for (let i = 0; i < 30; i++) { await sleep(1000); if (await tap(/content-desc="[^"]*(?:Photo|photo|Media)[^"]*taken[^"]*"|content-desc="Photo[^"]*"/)) break; } await sleep(1500); await tap(/text="(?:Add|Done|Select)[^"]*"/); },
@@ -68,9 +68,9 @@ export async function boot(apk) {
       const said = adb('install', '-r', '-g', apk).split('\n').at(-1); if (!/Success/.test(said)) throw new Error('ההתקנה מעל 0.9.2 נכשלה: ' + said); net.log.length = 0; await p.start();
     }),
     shot: async (name) => { await sleep(500); const r = spawnSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 }); writeFileSync(join(shots, name + '.png'), r.stdout); },
-    why: () => { const died = sh(`pidof ${PKG}`) ? '' : 'האפליקציה לא רצה. ', exits = sh(`dumpsys activity exit-info ${PKG}`); console.log('     ' + died + sh(`dumpsys activity exit-info ${PKG} | grep -E 'reason=|description=|status=' | head -6; logcat -d | grep -E 'ActivityManager: (Killing|Process) .*saver|lowmemorykiller.*saver|libc    : Fatal|Force finishing.*saver' | tail -6; cmd appops get ${FAKE} RECORD_AUDIO`).replace(/\n/g, '\n     ')); const n = exits.split('DEPENDENCY DIED').length, more = n > falls; falls = n; return more; },
+    why: () => { const died = sh(`pidof ${PKG}`) ? '' : 'האפליקציה לא רצה. ', exits = sh(`dumpsys activity exit-info ${PKG}`); console.log('     ' + died + sh(`dumpsys activity exit-info ${PKG} | grep -E 'reason=|description=|status=' | head -6; logcat -d | grep -E 'ActivityManager: (Killing|Process) .*saver|lowmemorykiller.*saver|libc    : Fatal|Force finishing.*saver' | tail -6; cmd appops get ${FAKE} RECORD_AUDIO; dumpsys activity services ${FAKE} | grep -E 'ServiceRecord|isForeground|foregroundServiceType|WhileInUse' | head -8; logcat -d -b crash | grep -A6 fakes | head -12`).replace(/\n/g, '\n     ')); const n = exits.split('DEPENDENCY DIED').length, more = n > falls; falls = n; return more; },
     close: async () => { const crash = adb('logcat', '-d', '-b', 'crash').split('\n').filter((l) => l.includes(PKG)); if (crash.length) { console.log('     קריסה:', crash.slice(0, 4).join('\n     ')); adb('logcat', '-b', 'crash', '-c'); } }
   };
   p.tap = tap; p.sh = sh;
-  return { fresh: async () => { net.reset(); ui = null; pages.clear(); sh(`am force-stop ${PKG}; pm clear ${PKG}; pm grant ${PKG} android.permission.RECORD_AUDIO`); await sleep(1000); await p.start(); return p; }, close: async () => { server?.close(); server?.closeAllConnections?.(); } };
+  return { fresh: async () => { net.reset(); ui = null; pages.clear(); sh(`am force-stop ${PKG}; pm clear ${PKG}; pm grant ${PKG} android.permission.RECORD_AUDIO; am start-foreground-service -n ${FAKE}/.Keep`); await sleep(1000); await p.start(); return p; }, close: async () => { server?.close(); server?.closeAllConnections?.(); } };
 }
