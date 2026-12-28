@@ -70,7 +70,7 @@
   const brandsIn = (rows) => { const out = []; for (const r of rows) for (const o of [r?.pick, ...(r?.options ?? [])]) { const b = o && tokens(o.brand); if (b?.length && !out.some((x) => x.join() === b.join())) out.push(b); } return out.sort((a, b) => b.length - a.length); };
 
   // מילים שהופכות את המוצר למוצר אחר. מילה כזו בצד אחד בלבד אומרת שלא משווים.
-  const KIND = set('חום חומה כהה דמררה גולדן מלא מלאה כוסמין כוסמת שיפון דורום תופח סוכרלוז ממתיק אורגני אורגנית טבעוני טבעונית סויה שקדים שיבולת עיזים עזים כבשים צאן בופלו נטול ללא מופחת דיאט זירו לייט מעושן מעושנת חריף חריפה קפוא קפואה קפואים מיובש מיובשים כבוש אבקה אבקת טבליות קפסולות נוזל נוזלי נוזלית סטיק תרסיס מילוי רפיל לח לחים מיני בייבי בטעם וניל שוקולד תות בננה מנגו אפרסק לימון תפוז פטל דובדבן אוכמניות אננס קוקוס קרמל אגוז אגוזים בוטנים פיסטוק דבש מנטה גריל פיצה בצל שום פלפל זיתים זעתר שמיר פטריות קינמון ברביקיו חמוץ מתוק חמאה עגבניות חלפיניו ברקת בסמטי יסמין פרסי סושי עגול שמן מים קוסקוס אטריות שוקו מוקה עדין חזק סנסיטיב הלבנה צבעוני שחור קטן גדול XL מגה צנצנת חופש אומגה שלם טחון עצם טואלט');
+  const KIND = set('חום חומה כהה דמררה גולדן מלא מלאה כוסמין כוסמת שיפון דורום תופח סוכרלוז ממתיק אורגני אורגנית טבעוני טבעונית סויה שקדים שיבולת עיזים עזים כבשים צאן בופלו נטול ללא מופחת דיאט זירו לייט מעושן מעושנת חריף חריפה קפוא קפואה קפואים מיובש מיובשים כבוש אבקה אבקת טבליות קפסולות נוזל נוזלי נוזלית סטיק תרסיס מילוי רפיל לח לחים מיני בייבי בטעם וניל שוקולד תות בננה מנגו אפרסק לימון תפוז פטל דובדבן אוכמניות אננס קוקוס קרמל אגוז אגוזים בוטנים פיסטוק דבש מנטה גריל פיצה בצל שום פלפל זיתים זעתר שמיר פטריות קינמון ברביקיו חמוץ מתוק חמאה עגבניות חלפיניו ברקת בסמטי יסמין פרסי סושי עגול שמן מים קוסקוס אטריות שוקו מוקה עדין חזק סנסיטיב הלבנה צבעוני שחור קטן גדול XL מגה צנצנת חופש אומגה שלם טחון עצם טואלט כפול');
   const PLAIN = set('ללא'), FIRM = set('אומגה חופש אורגני אורגנית');   // גם כשהמילה היא חלק משם החברה
   const LEVEL = /(?:מידה|שלב|מספר|מס'?|גודל)\s*([\d.]+\+?|[SMLX]{1,3}(?![A-Z]))/i;
   const layers = (t) => (/תלת|3\s*שכב|שלוש שכב/.test(t) ? 3 : /דו[ -]?שכב|2\s*שכב/.test(t) ? 2 : /4\s*שכב|ארבע שכב/.test(t) ? 4 : null);
@@ -95,7 +95,13 @@
     const d = sizeOf(a), e = sizeOf(b), k = shared([d, e]); if (!k) return null;
     if (d.m && e.m && k === 'pcs' && !near(d.m / d.pcs, e.m / e.pcs, .15)) return null;   // 18 גלילי ענק הם לא 18 גלילים רגילים
     const t = d[k] / e[k]; if (near(t, 1)) return { tier, times: 1 };
-    const n = Math.round(t); return n >= 2 && n <= 4 && near(t, n) ? { tier, times: n } : null;
+    // 2 של 500 גרם מול קילו: רק באותה חברה, וכשהמחיר של שתיהן יחד לא רחוק. אחרת מכפילים קנייה בשביל השוואה.
+    const n = Math.round(t); return tier === 'brand' && n >= 2 && n <= 4 && near(t, n) && !(b.price * n > a.price * 1.5) ? { tier, times: n } : null;
+  }
+  // כשאין אותו גודל: כמה רחוקים הגדלים. 30 גלילים ליד 32 ולא ליד 10. null כשזה מוצר אחר או שאין מידה משותפת.
+  function apart(a, b, query, known) {
+    if (a.method !== b.method || a.method !== 'BY_UNIT' || clash(traits(a, query, brandOf(a, known)), traits(b, query, brandOf(b, known)))) return null;
+    const d = sizeOf(a), e = sizeOf(b), k = shared([d, e]); return k ? Math.abs(Math.log2(d[k] / e[k])) : null;
   }
 
   // ---- שורות של פריט אחד, לפי רשת, כמו שהן עכשיו ----
@@ -150,11 +156,12 @@
     cand.forEach((list, at) => { for (const a of list ?? []) {
       if (any && !fits(a)) continue; if (held && !mine(rows[at])) continue;   // יש בחירה של המשתמש: משווים אליה
       const row = rows.map((r, i) => { if (!cand[i]) return null; if (i === at) return { pick: a, times: 1, tier: 'same', loss: lose(i, a, 1) };
-        let top = null; for (const o of cand[i]) { const x = relate(a, o, query, known); if (!x || (x.times > 1 && mine(r))) continue; const loss = lose(i, o, x.times) + (x.times > 1 ? 6 : 0), v = TIER[x.tier] * 100 - (x.times > 1 ? 150 : 0) - loss; if (!top || v > top.v) top = { pick: o, times: x.times, tier: x.tier, loss, v }; } return top; });
-      const got = row.filter(Boolean), v = got.length * 1000 + got.filter((x) => x.times === 1).length * 200 + got.reduce((s, x) => s + TIER[x.tier] * 12 - x.loss, 0);
-      if (got.length > 1 && (!best || v > best.v)) best = { v, row, anchor: a };
+        let top = null; for (const o of cand[i]) { const x = relate(a, o, query, known); if (!x || (x.times > 1 && mine(r))) continue; const loss = lose(i, o, x.times) + (x.times > 1 ? 6 : 0), v = TIER[x.tier] * 100 - (x.times > 1 ? 150 : 0) - loss; if (!top || v > top.v) top = { pick: o, times: x.times, tier: x.tier, loss, v }; }
+        if (!top) for (const o of cand[i]) { const far = apart(a, o, query, known); if (far == null) continue; const loss = lose(i, o, 1), v = -40 * far - loss; if (!top || v > top.v) top = { pick: o, times: 1, tier: null, loss, v, far }; } return top; });
+      const got = row.filter((x) => x?.tier), close = row.filter((x) => x && !x.tier), v = close.reduce((s, x) => s + 100 - 40 * Math.min(2, x.far) - x.loss, 0) + got.length * 1000 + got.filter((x) => x.times === 1).length * 200 + got.reduce((s, x) => s + TIER[x.tier] * 12 - x.loss, 0);
+      if (got.length + close.length > 1 && (!best || v > best.v)) best = { v, row, anchor: a };
     } });
-    return best && { row: best.row, anchor: best.anchor, full: best.row.every((x, i) => x || !cand[i]), anchorBrand: brandOf(best.anchor, known).length > 0, other: best.row.map((x, i) => (x?.tier === 'size' && !mine(rows[i]) ? i : -1)).filter((i) => i >= 0), lacks: best.row.map((x, i) => (!x && cand[i] ? i : -1)).filter((i) => i >= 0) };
+    return best && { row: best.row, anchor: best.anchor, full: best.row.every((x, i) => x?.tier || !cand[i]), anchorBrand: brandOf(best.anchor, known).length > 0, other: best.row.map((x, i) => (x?.tier === 'size' && !mine(rows[i]) ? i : -1)).filter((i) => i >= 0), lacks: best.row.map((x, i) => (!x?.tier && cand[i] ? i : -1)).filter((i) => i >= 0) };
   }
   // הרשתות שבהן אין בתוצאות אריזה בגודל שהמשתמש כתב
   const without = (rows, want) => rows.map((r, i) => (r?.pick && !closed(r) && !mine(r) && !r.options.some((o) => o.inStock && o.sure && near(sizeOf(o)[want.unit] ?? 0, want.value)) ? i : -1)).filter((i) => i >= 0);

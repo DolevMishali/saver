@@ -498,6 +498,9 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   assert.ok(plan.full); assert.deepEqual(plan.row.map((x) => [x.pick.brand, x.pick.price]), [['סוגת', 4.9], ['סוגת', 4.9], ['סוגת', 4.9]]);
   const mine = L.plan([r('סוכר', [p('סוכר לבן', 'רמי לוי', '1 ק"ג', 4.5)], { chosen: true }), rows[0]]); assert.equal(mine.row[0].pick.brand, 'רמי לוי'); assert.equal(mine.row[1].tier, 'size');   // בחירה של המשתמש לא זזה
   assert.equal(L.plan([r('פסטה', [p('פסטה', 'ברילה', '1 ק"ג', 9)]), r('פסטה', [p('פסטה', 'ברילה', '500 גרם', 5)])]).row[1].times, 2);
+  // שמות וגדלים כמו שנראו באתרים: 30 גלילים מול 32, ולא מול 10, ובלי להכפיל קנייה רק כדי להשוות
+  const wc = L.plan([r('נייר טואלט', [p('נייר טואלט 30 גלילים', '', '', 32.9), p("נייר טואלט 16 יח'", '', '', 35.4)]), r('נייר טואלט', [p('נייר טואלט הוסטס', 'הוסטס', '10 גלילים', 25.9), p('נייר טואלט 2 שכבות', 'קרפור', '32 גלילים', 31.9)])]); assert.deepEqual(wc.row.map((x) => [x.pick.price, x.times]), [[32.9, 1], [31.9, 1]]); assert.equal(wc.full, false);
+  assert.equal(of('נייר טואלט', p('נייר טואלט 24 גלילים', '', '', 30), p('נייר טואלט כפול 24 גלילים', '', '', 48)), 'other');
   const [w] = parse('נייר טואלט 24 גלילים'); assert.deepEqual([w.query, w.size.value, w.size.unit], ['נייר טואלט', 24, 'pcs']);
   const roll = (n) => p('נייר טואלט', 'לילי', `${n} גלילים`, n), pick = L.plan([r('נייר טואלט', [roll(32), roll(24)]), r('נייר טואלט', [roll(24), roll(32)])], w.size); assert.deepEqual(pick.row.map((x) => x.pick.price), [24, 24]); assert.deepEqual(L.without([r('נ', [roll(32)]), r('נ', [roll(24)])], w.size), [0]);
   // מה שנמצא רק בשם פשוט יותר מחכה לאישור: לא מותאם לרשת אחרת, לא "כן" בשורה, ולא בהכרזה
