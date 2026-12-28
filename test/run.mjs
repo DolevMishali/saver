@@ -258,6 +258,7 @@ assert.deepEqual(V.dropLast(talk('חלב ולחם', 'במבה וביסלי')).ro
 assert.ok(V.split('חלב פלוניקס')[0].why.length); assert.equal(V.split('חלב פלוניקס לחם', { known: V.vocabulary(['פלוניקס']) }).map(said).join(), 'חלב,פלוניקס,לחם');
 assert.ok(V.extend([], { text: 'חלב', seg: 1, unclear: true })[0].why.length); assert.deepEqual(['', '   ', 'אה', 'זהו תודה'].flatMap((x) => V.split(x)), []);
 assert.deepEqual(V.split('two milk, bread and 1.5 kg tomatoes', { lang: 'en-US' }).map(said), ['2 milk', 'bread', '1500g tomatoes']);
+assert.deepEqual(V.split('\u202bחלב\u202c 😀 יוגורט 0% תות').map(said), ['חלב', 'יוגורט 0% תות']); assert.ok(V.split('constructor toString')[0].why.length);   // סימני כיוון, אימוג'י, ומילים שהן גם שמות של JavaScript
 // הלולאה מול שירות הדיבור, עם שעון מדומה
 function studio() {
   const s = { t: 0, jobs: [], log: [], got: [], turns: [] }, tick = (ms) => { const end = s.t + ms; for (;;) { const j = s.jobs.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!j) break; s.jobs.splice(s.jobs.indexOf(j), 1); s.t = Math.max(s.t, j.at); j.f(); } s.t = end; };

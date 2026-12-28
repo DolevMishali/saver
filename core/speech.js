@@ -4,9 +4,9 @@
 // why ריק אומר שהפירוק ברור. אחרת השורה מסומנת, והמשתמש מתקן לפני שמשהו מחופש.
 (() => {
   const Sal = globalThis.Sal, { clean, stem } = Sal.text, { parse, unitOf, isContainer } = Sal.parser, W = Sal.words;
-  const UNITS = { 'אחד': 1, 'אחת': 1, 'שני': 2, 'שתי': 2, 'שניים': 2, 'שנים': 2, 'שתיים': 2, 'שתים': 2, 'זוג': 2, 'שלוש': 3, 'שלושה': 3, 'שלושת': 3, 'ארבע': 4, 'ארבעה': 4, 'חמש': 5, 'חמישה': 5, 'חמשה': 5, 'שש': 6, 'שישה': 6, 'ששה': 6, 'שבע': 7, 'שבעה': 7, 'שמונה': 8, 'תשע': 9, 'תשעה': 9, 'עשר': 10, 'עשרה': 10, 'תריסר': 12 };
-  const TENS = { 'עשרים': 20, 'שלושים': 30, 'ארבעים': 40, 'חמישים': 50, 'שישים': 60, 'שבעים': 70, 'שמונים': 80, 'תשעים': 90 };
-  const PART = { 'חצי': .5, 'רבע': .25 };
+  const UNITS = { __proto__: null, 'אחד': 1, 'אחת': 1, 'שני': 2, 'שתי': 2, 'שניים': 2, 'שנים': 2, 'שתיים': 2, 'שתים': 2, 'זוג': 2, 'שלוש': 3, 'שלושה': 3, 'שלושת': 3, 'ארבע': 4, 'ארבעה': 4, 'חמש': 5, 'חמישה': 5, 'חמשה': 5, 'שש': 6, 'שישה': 6, 'ששה': 6, 'שבע': 7, 'שבעה': 7, 'שמונה': 8, 'תשע': 9, 'תשעה': 9, 'עשר': 10, 'עשרה': 10, 'תריסר': 12 };
+  const TENS = { __proto__: null, 'עשרים': 20, 'שלושים': 30, 'ארבעים': 40, 'חמישים': 50, 'שישים': 60, 'שבעים': 70, 'שמונים': 80, 'תשעים': 90 };
+  const PART = { __proto__: null, 'חצי': .5, 'רבע': .25 };
   const PLACE = /^(?:שני|שתי|שלושת|זוג)$/;   // "שתי חלות": הצורה הזו באה תמיד לפני המוצר
   const PACK = [[/^שישי(?:יה|ה|ות|יות|ית|יית)$/, 'שישיית'], [/^רביעי(?:יה|ה|ות|יות|ית|יית)$/, 'רביעיית'], [/^שמיני(?:יה|יות|יית)$/, 'שמיניית']];
   const PERCENT = /^(?:אחוז|אחוזים|%)$/, INDEX = /^\d+(?:\.\d+)?%$/;
@@ -16,7 +16,7 @@
   const FILL = new RegExp(`(^|\\s|\\|)(?:${FILLER.join('|')})(?=\\s|\\||$)`, 'g'), SOFT = /^(?:כמה|קצת|של|אז|טוב|כן|יש|בערך|איזה|איזו)$/;
 
   function normal(text) {
-    let s = clean(text).replace(/½/g, ' חצי ').replace(/¼/g, ' רבע ').replace(/(\d),(\d)/g, '$1.$2').replace(/([\u05D0-\u05EA])[-–־]([\u05D0-\u05EA])/g, '$1 $2').replace(/(\d)\s*%/g, '$1% ')
+    let s = clean(String(text ?? '').replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]|\p{Extended_Pictographic}/gu, '')).replace(/½/g, ' חצי ').replace(/¼/g, ' רבע ').replace(/(\d),(\d)/g, '$1.$2').replace(/([\u05D0-\u05EA])[-–־]([\u05D0-\u05EA])/g, '$1 $2').replace(/(\d)\s*%/g, '$1% ')
       .replace(/(\d)(?=(?:ק"ג|קג|גרם|גר|ליטר|מ"ל|מל)(?:\s|$))/g, '$1 ').replace(/[,;،!?:\n]|\.(?!\d)/g, ' | ').replace(/[()[\]*•]/g, ' ').replace(/\s+/g, ' ');
     for (let was; was !== s;) { was = s; s = s.replace(FILL, '$1|'); }
     return s.split('|').map((x) => x.trim()).filter(Boolean);
@@ -69,7 +69,7 @@
   // מוצר שמתחיל ב-i: { words, next, odd (מילים לא מוכרות), cuts, more (צבע נוסף של אותו מוצר), open }
   function product(ts, i, known) {
     const size = phrase(ts, i, known), out = [bare(ts[i]), ...ts.slice(i + 1, i + Math.max(1, size))], first = stem(out[0]);
-    const odd = !size && !W.HEADS.has(first) && !W.MODS.has(first) && !W.ALWAYS.has(first) ? [out[0]] : [], cuts = [];
+    const odd = !size && !W.HEADS.has(first) && !W.ALWAYS.has(first) && !W.AFTER[first] ? [out[0]] : [], cuts = [];
     let j = i + out.length, link = false, more = null;
     for (; j < ts.length; j++) {
       const raw = ts[j], k = stem(raw), last = stem(out.at(-1)), q = amount(ts, j);
@@ -77,7 +77,7 @@
       if (link) { out.push(q?.count && !q.holder ? String(q.count) : raw); if (q?.count && !q.holder) j = q.next - 1; link = false; continue; }
       if (q) break;
       const base = /^[במל]/.test(out.at(-1)) ? stem(out.at(-1).slice(1)) : last, bound = out.length === 1 && W.ALWAYS.has(last);   // "בשמן זית"
-      const after = W.AFTER[last]?.has(k) || W.AFTER[base]?.has(k) || (out.length > 1 && out.slice(1).every((w) => W.MODS.has(stem(w))) && W.AFTER[first]?.has(k));
+      const after = W.AFTER[last]?.has(k) || W.AFTER[base]?.has(k) || (out.length > 1 && out.slice(1).every((w) => INDEX.test(w) || W.MODS.has(stem(w))) && W.AFTER[first]?.has(k));
       if (bound && bare(raw) === raw) { const p = phrase(ts, j, known); out.push(...ts.slice(j, j + Math.max(1, p))); j += Math.max(1, p) - 1; continue; }
       if (W.LINKS.has(k)) { out.push(raw); link = true; continue; }
       if (after && !(phrase(ts, j, known) > 1 && !W.AFTER[last]?.has(k))) { out.push(raw); continue; }
@@ -141,7 +141,7 @@
   }
 
   // אנגלית: הפסקה, פסיק, and ומספר מפרידים. אין כאן אוצר מילים, ולכן כל השורות נבדקות.
-  const EN = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12 };
+  const EN = { __proto__: null, a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12 };
   const english = (text) => clean(text).toLowerCase().replace(/\b([a-z]+)\b/g, (w) => EN[w] ?? w).split(/[,;!?]|\.(?!\d)|\band\b|\s(?=\d+(?:\.\d+)?\s)/).map(clean).filter(Boolean).flatMap((t) => parse(t.replace(/\b(?:kilos?|kilograms?)\b/g, 'kg').replace(/\bof\b/g, ' ')).map((item) => ({ said: t, item, why: [{ kind: 'lang' }], cuts: [], open: false })));
 
   function split(text, { lang = 'he-IL', known = null } = {}) { return lang.startsWith('he') ? normal(text).flatMap((c) => chunk(c, known)) : english(text); }
