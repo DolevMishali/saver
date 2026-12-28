@@ -11,7 +11,7 @@
   "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
   "content_scripts": [{
     "matches": ["https://www.shufersal.co.il/online/*"],
-    "js": ["core/text.js", "core/log.js", "core/parser.js", "core/matcher.js", "core/barcode.js", "core/clarify.js", "core/basket.js", "core/review.js", "core/align.js", "core/words.js", "core/speech.js", "core/recorder.js", "core/art.js", "core/version.js", "chains/registry.js", "chains/page.js", "chains/shufersal.js", "worker.js", "ui/style.js", "ui/dom.js", "ui/review.js", "ui/settings.js", "ui/voice.js", "ui/report.js", "panel.js"],
+    "js": ["core/text.js", "core/log.js", "core/parser.js", "core/matcher.js", "core/barcode.js", "core/clarify.js", "core/basket.js", "core/review.js", "core/align.js", "core/words.js", "core/speech.js", "core/recorder.js", "core/live.js", "core/art.js", "core/version.js", "chains/registry.js", "chains/page.js", "chains/shufersal.js", "worker.js", "ui/guide.js", "ui/style.js", "ui/dom.js", "ui/review.js", "ui/settings.js", "ui/voice.js", "ui/report.js", "panel.js"],
     "run_at": "document_idle"
   }]
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import '../core/text.js'; import '../core/log.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/matcher.js'; import '../core/barcode.js';
-import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/align.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
+import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/align.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/live.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
 const cases = [
@@ -224,7 +224,7 @@ assert.deepEqual(kinds(line('אורז לבן', [rice('r1', '1 ק"ג', 9), rice('
 const cheapRow = line('חלב 3%', [other]); cheapRow.pick = { ...cheapRow.pick, cheaper: { than: 'חלב 3% תנובה', pct: 14 } };
 assert.deepEqual(kinds(cheapRow), ['cheaper']); assert.deepEqual(kinds({ ...cheapRow, chosen: true }), []);
 assert.deepEqual(kinds(line('40 חלב 3%', [other])), ['qty']); assert.deepEqual(kinds(line('6 חלב 3%', [other])), []); assert.deepEqual(kinds({ ...line('40 חלב 3%', [other]), touched: true }), []);
-assert.deepEqual(kinds(line('500 גרם פסטה', [P('p', 'פסטה', 5, 'BY_UNIT', '350 גרם')])), ['qty']); assert.deepEqual(kinds(line('500 גרם פסטה', [P('p', 'פסטה', 5, 'BY_UNIT', '500 גרם')])), []);
+assert.deepEqual(kinds(line('500 גרם פסטה', [P('p', 'פסטה', 5, 'BY_UNIT', '350 גרם')])), ['kind', 'qty']); assert.deepEqual(kinds(line('500 גרם פסטה', [P('p', 'פסטה', 5, 'BY_UNIT', '500 גרם')])), ['kind']);
 assert.deepEqual(kinds(line('חזה עוף', [P('c', 'חזה עוף', 40, 'BY_PACKAGE', '')])), ['weigh']);
 const dear = line('חלב 3%', [Y('x', 'חלב 3%', '', '1 ליטר', 16)]);
 assert.deepEqual(kinds(dear, { shop: 'שופרסל', others: [{ name: 'רמי לוי', row: line('חלב 3%', [other]) }] }), ['price']);
@@ -238,7 +238,7 @@ asked.qty = 2; assert.equal(R.pending(asked, S0).length, 1);
 const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), manifest = JSON.parse(file('manifest.json'));
 assert.equal(manifest.version, globalThis.Sal.version); assert.ok(file('android/app/build.gradle').includes(`versionName '${globalThis.Sal.version}'`));
 for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_scripts[0].js)], ['app.html', file('app.html')], ['build-assets', file('android/build-assets.mjs')], ['demo', file('demo/build.mjs')]]) {
-  const at = ['core/text.js', 'core/log.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map((f) => text.lastIndexOf(f));
+  const at = ['core/text.js', 'core/log.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map((f) => text.lastIndexOf(f));
   assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), name);
 }
 // ---- 0.9.0: הקלטה ----

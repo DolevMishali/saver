@@ -14,7 +14,7 @@ finish() {
 }
 adb install Saver.apk
 adb shell am start -W -n $app/.MainActivity
-until_seen 'מה חסר בבית' 25 || finish error 'no list screen.'
+until_seen 'מה צריך לקנות' 25 || finish error 'no list screen.'
 tap() {
   # several nodes can carry the same text (a label and its container); tap the smallest one
   look; set -- $(python3 - "$1" <<'PY'
@@ -36,7 +36,7 @@ PY
 }
 tap 'אבוקדו' || finish error 'no quick-add button.'
 # both store cards show up even when the stores refuse this address
-until_seen 'השוואה' 20 || finish error 'adding a product did not show the stores.'
+until_seen 'השוואת מחירים' 20 || finish error 'adding a product did not show the stores.'
 for shop in 'שופרסל' 'רמי לוי'; do grep -q "$shop" smoke/ui.xml || finish error "missing store: $shop."; done
 grep -qE 'נכנסים פעם אחת|כניסה באתר' smoke/ui.xml && finish error 'a guest was asked to sign in before filling.'
 adb exec-out screencap -p > smoke/guest.png

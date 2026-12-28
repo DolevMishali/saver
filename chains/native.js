@@ -101,6 +101,7 @@ return {chain:globalThis.Sal.chains[${JSON.stringify(id)}],out:{},notes}})();s.c
   // יומן התקלות: פרטי המכשיר, קריסות מהפעם הקודמת, ושיתוף או העתקה של דיווח שהמשתמש ראה
   const read = (f, or) => { try { return JSON.parse(f()); } catch { return or; } };
   Sal.device = read(() => N.device(), {}); Sal.crashes = () => read(() => N.crashes(), []);
+  Sal.openStore = (id,url) => { N.load(id,url); show(id,Sal.chains[id].name); };
   Sal.share = (text) => N.share(text); Sal.copy = async (text) => { N.copy(text); };
   Sal.app = Sal.native = true;
 })();

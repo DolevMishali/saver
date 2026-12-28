@@ -3,6 +3,7 @@
   const Sal = (globalThis.Sal ??= {});
   const FINALS = { 'ם': 'מ', 'ן': 'נ', 'ץ': 'צ', 'ף': 'פ', 'ך': 'כ' };
   const SUFFIXES = ['יות', 'ות', 'ים', 'יה', 'ה', 'י'];
+  const KEEP = new Set(['סוכריות', 'עוגיות', 'סוכריה', 'עוגיה']);   // גיזום היה מאחד אותן עם סוכר/עוגה
 
   const clean = (s) => String(s ?? '')
     .replace(/[\u0591-\u05C7]/g, '')
@@ -10,6 +11,7 @@
     .replace(/\s+/g, ' ').trim();
   const stem = (w) => {
     let t = w.replace(/["']/g, '').replace(/יי/g, 'י');
+    if (KEEP.has(t)) return t.replace(/[םןץףך]/g, (c) => FINALS[c]);
     for (const s of SUFFIXES) {
       if (t.endsWith(s) && t.length - s.length >= 3) { t = t.slice(0, -s.length); break; }
     }

@@ -4,9 +4,9 @@
   const Sal = globalThis.Sal;
   Sal.chains ??= {};
   Sal.registry = [
-    { id: 'shufersal', name: 'שופרסל' },
-    { id: 'ramilevy', name: 'רמי לוי' },
-    { id: 'carrefour', name: 'קרפור', trial: true, min: 200, facts: 'מינימום הזמנה 200 ₪, משלוח 35.90 ₪. נבדק באתר בדצמבר 2026.' },
+    { id: 'shufersal', name: 'שופרסל', home: 'https://www.shufersal.co.il/online/he/' },
+    { id: 'ramilevy', name: 'רמי לוי', home: 'https://www.rami-levy.co.il/he' },
+    { id: 'carrefour', name: 'קרפור', trial: true, minimum: 200, delivery: 35.9, home: 'https://www.carrefour.co.il/', facts: 'מינימום הזמנה 200 ₪, משלוח 35.90 ₪. נבדק באתר בדצמבר 2026.' },
     { id: 'yochananof', name: 'יוחננוף' },
     { id: 'tivtaam', name: 'טיב טעם' },
     { id: 'keshet', name: 'קשת טעמים' }
