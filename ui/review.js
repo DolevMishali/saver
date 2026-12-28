@@ -7,7 +7,7 @@
 
   function review(desk, { id, list, all }) {
     const shop = desk.chain(id), count = h('p', { className: 'small', role: 'status' }), title = heading('h1', 'רגע לפני שממלאים'), fillBar = h('i'), body = h('main', { className: 'roll list check' }), foot = h('footer');
-    let at = 0, sig = '', ended = false;
+    let at = 0, sig = '', ended = false, drawn = null;
     const row = (e) => e.rows[id], live = (e) => desk.items.includes(e), busy = (e) => !row(e) || !!row(e).busy;
     title.className = 'long';
     desk.view('review', h('div', { className: 'screen' },
@@ -26,7 +26,7 @@
       show();
     }
     function show() { sig = ''; draw(); body.scrollTop = 0; title.focus({ preventScroll: true }); }
-    const ok = (e) => { desk.accept(e, id); next(); }, pass = (e) => { desk.skip(e, id); next(); };
+    const shut = (e) => { e.editing = e.others = e.rule = false; }, ok = (e) => { shut(e); desk.accept(e, id); next(); }, pass = (e) => { shut(e); desk.skip(e, id); next(); };
 
     function draw() {
       if (!title.isConnected) return;
@@ -34,8 +34,8 @@
       let e = list[at]; if (!live(e)) { next(); return; }
       const r = row(e) ?? { busy: true, item: e.item, options: [] }, p = r.pick, now = JSON.stringify([at, list.length, p?.code, r.qty, r.method, r.busy, r.error, r.skip, r.substitute, r.options.length, r.search, e.item, e.others, e.editing, e.rule, Sal.review.asks(r), p?.price, p?.inCart, desk.prefs.policy, desk.rule(e)]);
       if (now === sig) return;
-      const keep = body.contains(desk.root.activeElement) || foot.contains(desk.root.activeElement) ? desk.root.activeElement.dataset.k : null, typed = body.querySelector('[data-k=edit]')?.value;
-      sig = now; count.textContent = `${at + 1} מתוך ${list.length} ${all ? 'ברשימה' : 'לבדיקה'}, ${shop.name}`; fillBar.style.width = `${Math.round((at + 1) / list.length * 100)}%`;
+      const keep = body.contains(desk.root.activeElement) || foot.contains(desk.root.activeElement) ? desk.root.activeElement.dataset.k : null, typed = drawn === e ? body.querySelector('[data-k=edit]')?.value : null;
+      sig = now; drawn = e; count.textContent = `${at + 1} מתוך ${list.length} ${all ? 'ברשימה' : 'לבדיקה'}, ${shop.name}`; fillBar.style.width = `${Math.round((at + 1) / list.length * 100)}%`;
       const why = reasons(r, desk.info(e, id)), main = why[0]?.kind, gone = !p || !p.inStock;
       // אפשרויות לבחירה: השאלה הפתוחה, תחליפים במקום מה שאזל, או מה שהוחלף
       const q = !r.busy && !gone ? desk.question(e, r) : null, o = r.options, use = (x) => [x.name, x === p, () => desk.choose(e, r, x)];
