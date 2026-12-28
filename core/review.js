@@ -73,7 +73,8 @@
     const p = r.pick, a = packSize(p.unit); if (!a || r.packIssue || r.item.size || settled(r) || r.answered || p.cheaper) return null;
     return r.options.find((o) => { const b = o !== p && o.inStock && o.sure && o.special === p.special && Math.abs(p.score - o.score) <= 1.5 ? packSize(o.unit) : null; return b && b.unit === a.unit && Math.max(a.value, b.value) / Math.min(a.value, b.value) >= 1.5; }) ?? null;
   }
-  const big = (v, unit) => (unit === 'g' ? (v >= 1000 ? `${+(v / 1000).toFixed(2)} ק"ג` : `${Math.round(v)} גרם`) : v >= 1000 ? `${+(v / 1000).toFixed(2)} ליטר` : `${Math.round(v)} מ"ל`);
+  const packFor = (p, unit) => { if (unit !== 'pcs') return packSize(p.unit); const n = Sal.like?.sizeOf(p).pcs; return n ? { value: n, unit } : null; };
+  const big = (v, unit) => (unit === 'pcs' ? `${v} ${Sal.like?.PLURAL['גליל']}` : unit === 'g' ? (v >= 1000 ? `${+(v / 1000).toFixed(2)} ק"ג` : `${Math.round(v)} גרם`) : v >= 1000 ? `${+(v / 1000).toFixed(2)} ליטר` : `${Math.round(v)} מ"ל`);
 
   // others: [{ name, row }] של אותו פריט ברשתות האחרות. סדר הרשימה הוא סדר החשיבות.
   function reasons(r, { shop = '', others = [], sent = false } = {}) {
@@ -94,7 +95,7 @@
     if (p.cheaper && !r.chosen) add('cheaper', `זול ב-${p.cheaper.pct}% ליחידה מ"${p.cheaper.than}".`);
     if (p.inCart != null && p.inCart !== r.qty && !sent) add('cart', `כבר יש בסל שלכם באתר (${p.inCart}). הכמות תוחלף.`);
     // כמות: הרבה יותר מהרגיל, המרה של הרשת, או אריזות שיוצאות רחוק ממה שביקשתם
-    const kg = r.method === 'BY_WEIGHT', pack = kg ? null : packSize(p.unit), want = r.item.size;
+    const kg = r.method === 'BY_WEIGHT', want = r.item.size, pack = kg ? null : packFor(p, want?.unit);
     if (!r.touched && (kg ? r.qty >= 5 : r.qty > 10)) add('qty', kg ? `${r.qty} ק"ג, זה הרבה. לבדוק?` : `${r.qty} יחידות, זה הרבה. לבדוק?`);
     else if (!r.touched && !settled(r) && r.note?.startsWith('נמכר')) add('qty', r.note);
     else if (!r.touched && !settled(r) && want && pack && pack.unit === want.unit) {

@@ -46,7 +46,7 @@
   const dull = (w, brand) => NEUTRAL.has(w) || FILLER.has(w) || /^[\d.*x+]+(?:גר?|גרמ|קג|מל|ל|יח)?$/.test(w) || brand.some((b) => same(b, w)) || /^[מ]?[\d.]+$/.test(w);
   // המוצר הפשוט של מצרך יסוד: true. מוצר אחר שרק מתחיל באותה מילה: false. יש בשם מילה לא מוכרת: 'maybe'. null כשהבקשה היא לא מצרך יסוד.
   function plainOf(query, p) {
-    const b = basic(query); if (!b) return null; const q = b.q.split(' '), brand = [...words(p.brand).map(stem), ...['רמי', 'לוי', 'רמילוי']];
+    const b = basic(query); if (!b) return null; const q = b.q.split(' '), brand = [...words(p.brand).map(stem), ...['רמי', 'לוי', 'רמילוי', 'שופרסל', 'קרפור', 'אסנשיאל'].map(stem)];
     const all = words(cleanPercent(p.name)).map(stem); if (!q.every((t) => all.some((w) => same(t, w)))) return false;
     const more = all.filter((w) => !q.some((t) => same(t, w)) && !b.plain.has(w) && !dull(w, brand));
     return !more.length ? true : more.some((w) => OTHER.has(w)) ? false : 'maybe';
@@ -168,7 +168,7 @@
     if (p.method === 'BY_WEIGHT') s += item.size?.unit === 'g' ? 14 : isProduce(item, p) || MEAT.test(p.name) ? 8 : -8;
     if (p.produce && (/ירק|פיר/.test(item.group ?? '') || PRODUCE.has(key(item.query)))) s += 20;
     if (item.size && p.method === 'BY_UNIT') {
-      const ps = packSize(p.unit);
+      const ps = packIn(p, item.size.unit);
       if (ps && ps.unit === item.size.unit) s += ps.value === item.size.value ? 14 : item.size.value % ps.value === 0 ? 7 : 0;
     }
     if (!p.inStock) s -= 100;
@@ -227,6 +227,8 @@
     return { search, options };
   }
 
+  // גודל האריזה באותה מידה שבה כתבו אותו. גלילים נקראים ב-core/like.js, כי כל רשת כותבת אותם אחרת
+  const packIn = (p, unit) => { if (unit !== 'pcs') return packSize(p.unit) ?? packSize(p.name); const n = Sal.like?.sizeOf(p).pcs; return n ? { value: n, unit } : null; };
   function wanted(item, p) {
     const { count, size } = item;
     if (p.method === 'BY_WEIGHT') {
@@ -236,8 +238,8 @@
       return qty === 1 ? { qty, method: 'BY_WEIGHT' } : { qty, method: 'BY_WEIGHT', note: 'לא כתבתם כמות, אז בחרתי כמות רגילה. אפשר לשנות.' };
     }
     if (count && size) {   // "2 קולה 1.5 ליטר": גם מספר וגם גודל אריזה
-      const ps = packSize(p.unit) ?? packSize(p.name);
-      if (ps && ps.unit === size.unit && ps.value !== size.value) return { qty: Math.max(1, Math.ceil(count * size.value / ps.value - .1)), method: p.method, note: `אין אריזה של ${size.value}${size.unit === 'ml' ? ' מ"ל' : ' גרם'}, חישבתי לפי הכמות הכוללת` };
+      const ps = packIn(p, size.unit);
+      if (ps && ps.unit === size.unit && ps.value !== size.value) return { qty: Math.max(1, Math.ceil(count * size.value / ps.value - .1)), method: p.method, note: `אין אריזה של ${size.value}${size.unit === 'ml' ? ' מ"ל' : size.unit === 'pcs' ? ' גלילים' : ' גרם'}, חישבתי לפי הכמות הכוללת` };
       return { qty: count, method: p.method };
     }
     if (count) {
@@ -246,7 +248,7 @@
       if (!size && n > 1 && (item.units || (n >= 6 && count >= 5))) return { qty: Math.ceil(count / n), method: p.method, note: `${count} יחידות באריזות של ${n}` };
       return { qty: count, method: p.method };
     }
-    const ps = packSize(p.unit) ?? packSize(p.name);
+    const ps = packIn(p, size?.unit);
     if (size && ps && ps.unit === size.unit) return { qty: Math.max(1, Math.ceil(size.value / ps.value - .1)), method: p.method };
     return { qty: 1, method: p.method };
   }

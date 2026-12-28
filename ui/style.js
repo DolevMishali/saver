@@ -113,6 +113,7 @@
   .shopping .row{border-bottom:1px solid #eeeaf4}
   .source{display:block;font-size:var(--t1);color:var(--pink)}
   .storeLines{display:grid;gap:4px}
+  .like{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:center;font-size:var(--t1);color:var(--soft);padding-inline:12px} .like.odd span:first-child{font-weight:700;color:var(--ink)} .cost .per{display:block;font-style:normal;font-weight:400;font-size:.68em;line-height:1.1}
   .storeLine,.overview{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:9px 12px;min-height:44px;border-radius:12px;background:#f6f5fa;font-size:var(--t1);text-align:end}
   .storeLine b,.overview b{flex:none}
   .storeLine[aria-pressed=true]{background:#efebff;color:var(--pink);box-shadow:inset 0 0 0 1px #c7baf6}

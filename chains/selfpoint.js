@@ -34,7 +34,9 @@
     function size(p) {
       if (p.isWeighable || !(p.weight > 0)) return '';
       const unit = String(he(p.unitOfMeasure?.names) ?? '').trim(), n = p.numberOfItems > 1 ? p.numberOfItems : 1, total = +(p.weight * n).toFixed(3); if (!unit) return n > 1 ? `${n} יחידות` : '';
-      if (/^יח/.test(unit)) return `${total} יחידות`;
+      const rolls = /גליל/.test(`${p.localName} ${he(p.family?.names)?.name ?? ''}`);   // נייר טואלט: פעם "32 יחידה" ופעם 32 פריטים של 18.37 מטר
+      if (/^יח/.test(unit)) return `${total} ${rolls ? 'גלילים' : 'יחידות'}`;
+      if (/^מטר/.test(unit) && n > 1) return `${n} ${rolls ? 'גלילים' : 'יחידות'} של ${p.weight} מטר`;
       return n > 1 ? `${total} ${unit} (${n} יחידות של ${p.weight})` : `${p.weight} ${unit}`;   // 6 בקבוקים של 2 ליטר הם 12 ליטר
     }
     function map(p) {
@@ -42,7 +44,7 @@
       const [mul, base] = /ליטר/.test(unit) ? [1, 'ליטר'] : /מ"?ל/.test(unit) ? [1000, 'ליטר'] : /ק"?ג/.test(unit) ? [.1, '100 גרם'] : /גר/.test(unit) ? [100, '100 גרם'] : [0, ''];
       const produce = /^(ירקות|פירות)/.test(he(p.family?.categories?.[0]?.names) ?? ''), limit = p.quantityLimit > 0 ? p.quantityLimit : null; limits.set(String(p.id), limit);
       return {
-        code: String(p.id), name: String(names?.long || names?.short || p.localName || '').replace(/\s*[-–]?\s*מחיר בפיקוח( ממשלתי)?\s*$/, ''), description: '', brand: he(p.brand?.names) ?? '', unit, price,
+        code: String(p.id), name: String(names?.long || names?.short || p.localName || '').replace(/\s*[-–]?\s*מחיר בפיקוח( ממשלתי)?\s*$/, ''), description: '', about: p.localName ?? '', brand: he(p.brand?.names) ?? '', unit, price,   // about: השם הפנימי של הרשת, לפעמים רק בו כתוב כמה יש באריזה
         // האתר לא מוסר ברקוד, אבל תמונה שהגיעה ממאגר GS1 יושבת בתיקייה שנקראת על שמו
         barcode: weighed ? null : Sal.barcode.norm(p.image?.url?.match(/\/gs1-products\/\d+\/[^/]+\/(\d{8,14})-/)?.[1]),
         method: weighed ? 'BY_WEIGHT' : 'BY_UNIT', sellBy: [weighed ? 'BY_WEIGHT' : 'BY_UNIT'], qtyStep: weighed && p.unitResolution > 0 ? p.unitResolution : null,

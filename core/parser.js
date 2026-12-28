@@ -49,6 +49,7 @@
     for (let i = 0; i < ws.length; i++) {
       const n = numOf(ws[i]), next = ws[i + 1], u = next && unitOf(next);
       if (n !== null && u) { size = { value: n * u.mul, unit: u.unit }; i++; if (ws[i + 1] === 'וחצי') { size.value += u.mul / 2; i++; } continue; }
+      if (n >= 2 && Number.isInteger(n) && /^גליל(?:ים|י)?$/.test(next ?? '') && ws.length > 2 && !size) { size = { value: n, unit: 'pcs' }; i++; continue; }   // "נייר טואלט 32 גלילים"
       const only = unitOf(ws[i]);
       if (only && ws.length > 1 && size === null) { size = { value: only.mul, unit: only.unit }; if (ws[i + 1] === 'וחצי') { size.value *= 1.5; i++; } continue; }
       const edge = keep.length === 0 || i === ws.length - 1 || CONTAINER.test(next ?? '');
@@ -85,7 +86,7 @@
     return out;
   }
   // הכמות של פריט כמו שהיא מוצגת, והפריט כטקסט ש-parse קורא בחזרה לאותו דבר
-  const sizeText = (size) => (size.unit === 'g' ? (size.value >= 1000 ? `${size.value / 1000} ק"ג` : `${size.value} גרם`) : size.value >= 1000 ? `${size.value / 1000} ליטר` : `${size.value} מ"ל`);
+  const sizeText = (size) => (size.unit === 'pcs' ? `${size.value} ${Sal.like?.PLURAL[size.piece ?? 'גליל'] ?? 'גלילים'}` : size.unit === 'g' ? (size.value >= 1000 ? `${size.value / 1000} ק"ג` : `${size.value} גרם`) : size.value >= 1000 ? `${size.value / 1000} ליטר` : `${size.value} מ"ל`);
   const asText = ({ count, size, query }) => [count > 1 ? count : null, size && sizeText(size), query].filter(Boolean).join(' ');
   const amountText = ({ count, size }) => [count > 1 && count, size && sizeText(size)].filter(Boolean).join(' × ');
   Sal.parser = { parse, asText, amountText, unitOf, isContainer: (w) => CONTAINER.test(w) };

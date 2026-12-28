@@ -70,8 +70,27 @@ export const SCENES = {
     for (let i = 0; i < 6; i++) if (/איזה חלב|איזה גודל ביצים/.test(await h.text())) { if (await h.can('3%')) await h.click('3%', { first: true }); else if (await h.can('L')) await h.click('L', { first: true }); await sleep(300); }
     await h.ready(); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until(async () => /הסל מוכן|הסל התמלא/.test(await h.text())); const cart = cartOf(p, 'ramilevy'); for (const q of ['מלח שולחן', 'מלח לימון', 'סוכר לבן', 'סוכר וניל']) assert.equal(cart[idOf('ramilevy', q)], undefined, q); assert.equal(cart[idOf('ramilevy', 'קמח חיטה לבן')], 1); assert.equal(cart[idOf('ramilevy', 'חמאה')], 1); assert.equal(Object.keys(cart).length, 5);
   },
-  async 'מוצר של יצרן אחר בכל רשת: אומרים, לא מכריזים על זול, ומשווים רק את מה שזהה'(p, h) {
-    await h.list("קוטג' 5%, לחם אחיד"); await h.click('השוואת מחירים'); await h.until('הסלים שונים בהרכב'); const t = await h.text(); assert.match(t, /ב-1 מתוך 2 זה בדיוק אותו מוצר/); assert.match(t, /רמי לוי זול ב-0\.10 ₪ בחלק הזה/); assert.doesNotMatch(t, /פחות מהסל המלא/);
+  async 'סוכר ונייר טואלט בשלוש רשתות: אותה חברה ואותו גודל בכולן, גם כשכל רשת מציעה קודם משהו אחר'(p, h) {
+    p.net.sizes = true; await h.click('הגדרות'); await h.click('קרפור', { first: true }); await h.until('בניסיון. אם משהו לא עובד'); await p.back(); await h.list('סוכר, נייר טואלט');
+    await h.until(async () => /קרפור1 · 5\.10/.test(await h.row('סוכר')) && /שופרסל1 · 39\.90 ₪רמי לוי1 · 37\.90 ₪קרפור1 · 40\.30/.test(await h.row('נייר טואלט')));
+    assert.match(await h.row('סוכר'), /אותה חברה ואותו גודל/); assert.match(await h.row('נייר טואלט'), /אותה חברה ואותו גודל/); assert.doesNotMatch(await h.text(), /אריזות שונות|צנצנת/); await p.shot('28-like-home');
+    await h.click('השוואת מחירים'); await h.until('2 מוצרים מאותה חברה ובאותו גודל'); const t = await h.text(); assert.match(t, /כדאי להתחיל ברמי לוי/); assert.match(t, /42\.60 ₪/); await h.click('השוואה לפי מוצר'); await h.until('המוצרים ברי השוואה, אבל בקרפור הסל קטן ממינימום ההזמנה'); await p.shot('29-like-matrix');
+  },
+  async 'אין אותו גודל: מחיר ליחידה, לא נכלל בהכרזה, וגודל לא ידוע הוא לא "בסדר"'(p, h) {
+    p.net.sizes = true; await h.list("קוטג' 5%, מגבונים לחים, ספריי ניקוי"); await h.until(async () => (await h.row('מגבונים')).includes('אריזות שונות'));
+    assert.match(await h.row('מגבונים'), /שופרסל 72 .*רמי לוי 64 .*שופרסל 0\.20 ₪ · רמי לוי 0\.10 ₪/); assert.match(await h.row('ספריי'), /הגודל לא ידוע/); assert.doesNotMatch(await h.row("קוטג'"), /אריזות|גודל/); await p.shot('30-unlike-home');
+    await h.click('השוואת מחירים'); await h.until('רמי לוי זול ב-0.10 ₪ ב-1 מתוך 3 מוצרים'); const t = await h.text(); assert.match(t, /2 מוצרים באריזות או בסוגים שונים, ולכן בלי השוואת מחיר/); assert.doesNotMatch(t, /כדאי להתחיל|פחות מהסל המלא/); await p.shot('31-unlike-compare');
+    await h.click('השוואה לפי מוצר'); await h.until('לא אותה כמות או לא אותו סוג'); assert.match(await h.text(), /0\.20ליחידה|0\.20למגבון/); await p.shot('32-unlike-matrix');
+  },
+  async 'שני חצאי קילו מול קילו: אותה כמות בשתי הרשתות, והכפתורים שומרים עליה'(p, h) {
+    p.net.sizes = true; await h.list('פסטה קצרה'); await h.until(async () => /שופרסל2 · 10\.00 ₪רמי לוי1 · 9\.00/.test(await h.row('פסטה'))); assert.match(await h.row('פסטה'), /אותה חברה ואותו גודל \(שופרסל 2 × 500 גרם · רמי לוי 1 ק"ג\)/);
+    await h.click('+', { first: true }); await h.until(async () => /שופרסל4 · 20\.00 ₪רמי לוי2 · 18\.00/.test(await h.row('פסטה')));
+  },
+  async 'גודל שכתבו ברשימה קובע בכל הרשתות'(p, h) {
+    p.net.sizes = true; await h.list('נייר טואלט 24 גלילים'); await h.until(async () => /שופרסל1 · 29\.90/.test(await h.row('נייר טואלט'))); const t = await h.row('נייר טואלט'); assert.match(t, /אריזות שונות/); assert.match(t, /לגליל/);
+  },
+  async 'מוצר של יצרן אחר בכל רשת: אומרים את זה בשורה ובהשוואה, ומשווים כי הגודל אותו גודל'(p, h) {
+    await h.list("קוטג' 5%, לחם אחיד"); await h.click('השוואת מחירים'); await h.until('מוצר אחד באותו גודל של חברה אחרת'); const t = await h.text(); assert.match(t, /כדאי להתחיל ברמי לוי/); assert.match(t, /0\.30 ₪/);
     await h.click('השוואה לפי מוצר'); await h.click('להשוות את אותו מוצר'); await h.until('לא מצאתי את אותו מוצר');
   },
   async 'סל מלא של 210 ₪ מול סל של 180 ₪ שחסרים בו שניים: החלקי בנפרד ולא הזול'(p, h) {

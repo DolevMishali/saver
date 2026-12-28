@@ -44,19 +44,20 @@
   // אותו ברקוד. בלי core/barcode.js נדרשת גם אריזה זהה.
   const identical = (p, q) => (Sal.barcode ? Sal.barcode.same(p, q) : !!p.barcode && String(p.barcode) === String(q.barcode)
     && (p.unit === q.unit || (Sal.matcher?.detail(p) && Sal.matcher.detail(p) === Sal.matcher.detail(q))));
-  function rankQuotes(shops) {
+  // fair: האם מותר להשוות את השורה הזו בין הרשתות. ברירת המחדל היא core/like.js
+  const equal = (rows) => (Sal.like ? Sal.like.fair(Sal.like.level(rows)) : identical(rows[0].pick, rows[1].pick) && rows[0].method === rows[1].method && rows[0].qty === rows[1].qty);
+  function rankQuotes(shops, fair = equal) {
     const quotes = shops.map(quote);
     const full = quotes.filter(q => q.full && !q.short), partial = quotes.filter(q => !q.full || q.short);
     const delivered = full.every(q => q.payable != null);
     const value = q => delivered ? q.payable : q.sum;
-    full.sort((a,b) => value(a) - value(b));
+    // רק כשכל השורות ברות השוואה הסכום של הסל אומר מי זול. אחרת הסדר הוא לפי החלק שאפשר להשוות
+    const at = full.length > 1 ? full[0].rows.map((_, i) => full.every(q => q.rows.length === full[0].rows.length) && fair(full.map(q => q.rows[i]))) : [];
+    const same = at.length > 0 && at.every(Boolean), part = q => q.rows.reduce((s, r, i) => s + (at[i] ? line(r) : 0), 0);
+    full.sort((a,b) => same || full.length < 2 ? value(a) - value(b) : part(a) - part(b));
     partial.sort((a,b) => b.count - a.count || a.sum - b.sum);
     const [a,b] = full;
-    const same = b && a.rows.length === b.rows.length && a.rows.every((r,i) => {
-      const s = b.rows[i];
-      return identical(r.pick, s.pick) && r.method === s.method && r.qty === s.qty;
-    });
-    return { full, partial, delivered, unknown: full.filter(q => q.delivery == null).map(q => q.name), gap: same ? +(value(b) - value(a)).toFixed(2) : null };
+    return { full, partial, delivered, unknown: full.filter(q => q.delivery == null).map(q => q.name), gap: b && same ? +(value(b) - value(a)).toFixed(2) : null, compared: at.filter(Boolean).length };
   }
 
   function total(rows) {
@@ -78,18 +79,10 @@
     const min = full.length > 1 ? Math.min(...full.map((b) => b.sum)) : null;
     return list.map((b) => ({ ...b, diff: min != null && b.complete ? +(b.sum - min).toFixed(2) : null }));
   }
-  // פריטים שבהם גודל האריזה (או מספר היחידות בה) שונה בין הרשתות: המחירים שלהם לא בני השוואה.
-  function uneven(lists) {
-    const seen = new Map(), out = new Set(), twins = new Map();
-    const amount = (r) => { if (r.method === 'BY_WEIGHT') return Math.round(r.qty * 1000) + 'g'; const s = Sal.matcher.packSize(r.pick.unit), n = String(r.pick.unit).match(/(\d+)\s*יחידות/); return s ? s.value * r.qty + s.unit : n ? n[1] * r.qty + 'u' : null; };
-    for (const rows of lists) for (const r of rows) {
-      if (!r.on || !r.pick) continue;
-      const q = r.item.query, first = twins.get(q); if (!first) twins.set(q, r);
-      if (first && Sal.barcode.same(first.pick, r.pick)) { if (first.qty !== r.qty) out.add(q); continue; }   // אותו ברקוד הוא אותה אריזה, גם כשהרשתות כותבות את הגודל אחרת
-      const a = amount(r); if (!a) continue;
-      if (seen.has(q) && seen.get(q) !== a) out.add(q); else seen.set(q, a);
-    }
-    return [...out];
+  // פריטים שלא משווים בין הרשתות: גודל או כמות שונים, מוצר שונה, או גודל שלא ידוע. גודל לא ידוע הוא לא "בסדר".
+  function uneven(lists, fair = equal) {
+    const all = new Map(); for (const rows of lists) for (const r of rows) if (r.on && r.pick) all.set(r.item.query, [...(all.get(r.item.query) ?? []), r]);
+    return [...all].filter(([, rows]) => rows.length > 1 && !fair(rows)).map(([q]) => q);
   }
   // פיצול: כל פריט ברשת שבה הוא הזול ביותר. lists מיושרות לפי מיקום הפריט.
   // מחזיר null אם אי אפשר להכריע: רשת אחת, פריט בלי מחיר ידוע באף רשת,

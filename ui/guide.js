@@ -3,7 +3,7 @@
   const Sal = globalThis.Sal;
   Sal.brand = { name:'SAVER', ink:'#211843', primary:'#4b319e', accent:'#ffdf52', font:'Assistant,Arial,sans-serif',
     mark:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><g transform="rotate(-8 32 32)"><rect x="10" y="6" width="44" height="52" rx="12" fill="#4b319e"/><path d="M22 20h20M22 29h14" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M21 40q11 16 23-2" stroke="#ffdf52" stroke-width="6" stroke-linecap="round" fill="none"/></g></svg>' };
-  Sal.operator = { name:null, email:null, revision:'0.11.1', updated:'28.12.2026' };
+  Sal.operator = { name:null, email:null, revision:'0.11.2', updated:'28.12.2026' };
   Sal.documents = {
     terms:['תנאי שימוש','SAVER מסייעת בהרכבת רשימה והשוואת מחירי אונליין לשימוש אישי. אין צורך בחשבון SAVER. התחברות לרשת מתבצעת באתר שלה לפי התנאים שלה. יש להשתמש רק בחשבון מורשה ולשתף רק מידע שמותר למסור.',
       'חיפוש והתאמה אוטומטיים וזיהוי דיבור עלולים לטעות. בדקו סוג, משקל, כמויות ותחליפים. מחיר, מלאי, מבצע, מועדון ומשלוח תלויים בסניף ובחשבון. פעולה בסל עשויה להחליף כמות שכבר קיימת.',
