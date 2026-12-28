@@ -244,21 +244,26 @@ for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_sc
 // ---- 0.9.0: הקלטה ----
 const V = globalThis.Sal.speech, { asText } = globalThis.Sal.parser, said = (r) => (!r.item ? `<${r.said}>` : [r.item.count, r.item.size && r.item.size.value + r.item.size.unit, r.item.query].filter(Boolean).join(' '));
 for (const l of file('test/spoken.txt').split('\n').filter((x) => x && !x.startsWith('#'))) {
-  const [t, want] = l.replace(/^\? /, '').split('=>').map((x) => x.trim()), rows = V.split(t), got = rows.map(said).join(' + ');
-  if (l.startsWith('? ')) assert.ok(got === want || rows.some((r) => r.why.length || r.whose), `לא מסומן: ${t}\n${got}`); else assert.equal(got, want, t);
+  const [t, want] = l.replace(/^\? /, '').split('=>').map((x) => x.trim()), all = V.split(t), rows = V.kept(all), got = rows.map(said).join(' + ');
+  if (l.startsWith('? ')) assert.ok(got === want || all.some((r) => r.why.length || r.whose || r.out === 'maybe'), `לא מסומן: ${t}\n${got}`); else assert.equal(got, want, t);
   for (const r of rows) if (r.item) assert.deepEqual({ ...parse(asText(r.item))[0], ...(r.item.count === 1 && { count: 1 }) }, r.item, `נקרא אחרת בעריכה: ${asText(r.item)}`);   // מה שמוצג לעריכה נקרא בחזרה לאותו פריט
-  const flat = (list) => list.filter((r) => r.item).map((r) => said({ item: { ...r.item, count: r.item.count === 1 ? null : r.item.count } }));
+  const flat = (list) => V.kept(list).filter((r) => r.item).map((r) => said({ item: { ...r.item, count: r.item.count === 1 ? null : r.item.count } }));
   assert.deepEqual(flat(V.split(rows.filter((r) => r.item).map((r) => asText(r.item)).join(', '))), flat(rows), t);   // אותה רשימה עם פסיקים
 }
 // הפסקה באמצע מוצר, מחיקת המשפט האחרון, ומילים שהמשתמש כבר קונה
+for (const l of file('test/mixed.txt').split('\n').filter((x) => x && !x.startsWith('#'))) {   // רשימה בתוך שיחה: רק מוצרים נכנסים, ואף מוצר לא נעלם
+  const [t, want] = l.replace(/^\? /, '').split('=>').map((x) => x.trim()), all = t.split(' / ').reduce((rows, text, seg) => V.extend(rows, { text, seg }), []), got = V.kept(all).filter((r) => r.item).map(said).join(' + ');
+  if (!l.startsWith('? ')) assert.equal(got, want, t); else for (const w of want.split(' + ')) assert.ok(all.some((r) => r.item && r.out !== 'talk' && r.item.query.split(' ').some((x) => w.split(' ').includes(x))), `נעלם: ${w} | ${t}`);
+}
 const talk = (...parts) => parts.reduce((rows, text, seg) => V.extend(rows, { text, seg }), []), spoken = (...p) => talk(...p).map(said);
 assert.deepEqual(spoken('חלב', 'שתי חבילות', 'פסטה וגבינה', 'צהובה', '28 אחוז', 'לחם'), ['חלב', '2 פסטה', 'גבינה צהובה 28%', 'לחם']);
 assert.deepEqual(spoken('מיץ', 'תפוזים', 'שום'), ['מיץ תפוזים', 'שום']); assert.deepEqual(spoken('לחם', 'שום'), ['לחם', 'שום']); assert.deepEqual(spoken('לחם שום'), ['לחם שום']);
 assert.deepEqual(V.dropLast(talk('חלב ולחם', 'במבה וביסלי')).rows.map(said), ['חלב', 'לחם']); assert.deepEqual(V.dropLast(talk('חצי קילו', 'עגבניות')).rows.map(said), ['<חצי קילו>']);
-assert.ok(V.split('חלב פלוניקס')[0].why.length); assert.equal(V.split('חלב פלוניקס לחם', { known: V.vocabulary(['פלוניקס']) }).map(said).join(), 'חלב,פלוניקס,לחם');
+assert.equal(V.split('חלב פלוניקס')[0].extra, 'פלוניקס'); assert.equal(V.split('חלב פלוניקס')[0].item.query, 'חלב'); assert.equal(V.split('פלוניקס')[0].out, 'maybe');
+assert.deepEqual(V.kept(talk('להגיד לו', 'אני מקרר ככה', 'מה עוד צריך')), []); assert.deepEqual(V.dropLast(talk('חלב שתיים', 'לא בעצם שלוש')).rows.map(said), ['2 חלב']); assert.deepEqual(V.kept(V.dropLast(talk('חלב', 'תוריד את החלב')).rows).map(said), ['חלב']); assert.equal(V.split('חלב פלוניקס לחם', { known: V.vocabulary(['פלוניקס']) }).map(said).join(), 'חלב,פלוניקס,לחם');
 assert.ok(V.extend([], { text: 'חלב', seg: 1, unclear: true })[0].why.length); assert.deepEqual(['', '   ', 'אה', 'זהו תודה'].flatMap((x) => V.split(x)), []);
 assert.deepEqual(V.split('two milk, bread and 1.5 kg tomatoes', { lang: 'en-US' }).map(said), ['2 milk', 'bread', '1500g tomatoes']);
-assert.deepEqual(V.split('\u202bחלב\u202c 😀 יוגורט 0% תות').map(said), ['חלב', 'יוגורט 0% תות']); assert.ok(V.split('constructor toString')[0].why.length);   // סימני כיוון, אימוג'י, ומילים שהן גם שמות של JavaScript
+assert.deepEqual(V.split('\u202bחלב\u202c 😀 יוגורט 0% תות').map(said), ['חלב', 'יוגורט 0% תות']); assert.equal(V.split('constructor toString')[0].out, 'maybe');   // סימני כיוון, אימוג'י, ומילים שהן גם שמות של JavaScript
 // הלולאה מול שירות הדיבור, עם שעון מדומה
 function studio() {
   const s = { t: 0, jobs: [], log: [], got: [], turns: [] }, tick = (ms) => { const end = s.t + ms; for (;;) { const j = s.jobs.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!j) break; s.jobs.splice(s.jobs.indexOf(j), 1); s.t = Math.max(s.t, j.at); j.f(); } s.t = end; };

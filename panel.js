@@ -546,7 +546,7 @@
   function clearList() { const old = items; items = []; settle(); return () => { items = old; settle(); }; }
   async function wipe() {
     items = []; clearTimeout(saveTimer); saveTimer = null;
-    await Promise.all(['items', 'list', 'last', 'often', 'policy', 'prefs', 'name', 'chains', 'ordered', 'cur', 'cheap', 'size', 'welcomed', 'heard', ...Sal.registry.map((c) => 'picks:' + c.id)].map((k) => store.del(k)));
+    await Promise.all(['items', 'list', 'last', 'often', 'policy', 'prefs', 'name', 'chains', 'ordered', 'cur', 'cheap', 'size', 'welcomed', 'heard', 'mine', ...Sal.registry.map((c) => 'picks:' + c.id)].map((k) => store.del(k)));
     for (const id of Object.keys(mem)) delete mem[id];
     [prefs, policies, often, last, name, cheapest, ids] = [{}, {}, {}, null, '', false, ready()]; cur = ids[0]; resize(0);
     await Promise.all(ids.map(memory)); home(); say('הכול נמחק');

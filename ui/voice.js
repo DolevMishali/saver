@@ -1,7 +1,8 @@
-// הקלטת רשימה: מקשיבים, מציגים בזמן אמת מה הובן, ורק מה שהופיע על המסך נכנס לרשימה.
+// הקלטת רשימה: מקשיבים, מציגים בזמן אמת מה הובן, ורק מוצרים שהופיעו על המסך נכנסים לרשימה.
+// דיבור אחר לא נכנס. מה שאולי מוצר מוצג בצד, ונכנס רק בלחיצה עליו.
 // הפירוק לשורות ב-core/speech.js, הלולאה מול שירות הדיבור ב-core/recorder.js, והשירות עצמו ב-Sal.voice (chains/native.js, או הדפדפן כאן).
 (() => {
-  const Sal = globalThis.Sal, { h, icon, heading, MIC } = Sal.ui, { extend, dropLast, vocabulary, same } = Sal.speech, { parse, asText, amountText } = Sal.parser;
+  const Sal = globalThis.Sal, { h, icon, heading, MIC } = Sal.ui, { extend, dropLast, vocabulary, same, kept } = Sal.speech, { parse, asText, amountText } = Sal.parser;
   const LANGS = { 'he-IL': 'עברית', 'en-US': 'אנגלית' }, EXAMPLE = '"חלב, שתי חבילות פסטה וחצי קילו עגבניות"';
 
   // בדפדפן (התוסף): אותו ממשק מעל SpeechRecognition
@@ -21,7 +22,7 @@
 
   // מה אפשר לומר בוודאות על המקום שבו הדיבור מזוהה
   const where = (i) => (i.browser ? 'הדיבור מזוהה בשירות של הדפדפן, שיכול לשלוח את הקול לשרתים שלו.' : i.onDevice ? 'הדיבור מזוהה בטלפון עצמו.' : `הדיבור מזוהה בשירות הדיבור של הטלפון${i.service ? ` (${i.service})` : ''}, שיכול לשלוח את הקול לשרתים שלו.`) + ' ב-Saver נשאר רק הטקסט, בלי הקלטה.';
-  const WHY = { word: (w) => `לא בטוח ששמעתי נכון: "${w.word}"`, amount: () => 'כמות בלי מוצר. לא תיכנס לרשימה', unclear: () => 'לא נשמע ברור', cut: () => 'נקטע באמצע' };
+  const WHY = { extra: (w) => `נשמע גם "${w.word}"`, not: () => 'נאמר אחר כך שלא צריך. להשאיר?', amount: () => 'כמות בלי מוצר', unclear: () => 'לא נשמע ברור', cut: () => 'נקטע באמצע' };
   const REASON = {
     quiet: (n) => (n ? 'היה שקט, אז הפסקתי להקשיב. אפשר להמשיך מתי שרוצים.' : 'לא שמעתי כלום. כדאי לבדוק שהמיקרופון של הטלפון לא חסום.'),
     left: () => 'ההקלטה נעצרה ביציאה מהאפליקציה. מה שנאמר נשאר כאן.', call: () => 'ההקלטה נעצרה בגלל שיחה.',
@@ -33,16 +34,18 @@
 
   // desk הוא הגשר ל-panel.js. draft: שורות מהקלטה שנסגרה בלי להוסיף
   async function voice(desk, draft = []) {
-    const engine = Sal.voice, lang = LANGS[desk.prefs.voice] ? desk.prefs.voice : 'he-IL', known = vocabulary(desk.usual());
+    const engine = Sal.voice, lang = LANGS[desk.prefs.voice] ? desk.prefs.voice : 'he-IL'; let mine = (await desk.store.get('mine')) ?? [], known = vocabulary([...desk.usual(), ...mine]);
     let rows = draft, ghost = null, seg = 1 + Math.max(0, ...draft.map((r) => r.seg ?? 0)), rec = null, info = null, mode = 'check', message = '', undo = null, done = false, alive = true;
 
     const orb = h('span', { className: 'orb', 'aria-hidden': 'true' }, icon(MIC, 2.2)), title = heading('h2', 'מקליטים רשימה'), status = h('p', { role: 'status' }), back = h('button', { className: 'link', hidden: true, onclick: () => { undo?.(); } }, 'להחזיר');
-    const live = h('p', { className: 'live' }), list = h('ul', { className: 'heard' }), hint = h('p', { className: 'hint' }), note = h('p', { className: 'small soft' }), roll = h('div', { className: 'roll' }, hint, list, live, note), end = h('div', { className: 'end' });
+    const side = h('div', { className: 'side', hidden: true }), live = h('p', { className: 'live' }), list = h('ul', { className: 'heard' }), hint = h('p', { className: 'hint' }), note = h('p', { className: 'small soft' }), roll = h('div', { className: 'roll' }, hint, list, live, side, note), end = h('div', { className: 'end' });
     const close = desk.sheet('הקלטת רשימה', 'voice', () => [h('div', { className: 'top hear' }, orb, h('div', {}, title, status, back)), roll, end], leave);
     const shut = () => { alive = false; rec?.close(); };
-    function leave() { shut(); if (!done && rows.length) { const kept = rows; desk.say('ההקלטה לא נוספה לרשימה', () => voice(desk, kept), 'להמשיך'); } }
+    function leave() { shut(); if (!done && rows.some((r) => !r.out || r.item)) { const old = rows; desk.say('ההקלטה לא נוספה לרשימה', () => voice(desk, old), 'להמשיך'); } }
 
-    const shown = () => ghost ?? rows, ready = (l) => l.filter((r) => r.item), clear = (l) => l.every((r) => r.item && !r.why.length && !r.whose);
+    const shown = () => ghost ?? rows, ready = (l) => kept(l).filter((r) => r.item), offers = (l) => l.filter((r, i) => r.item && ['maybe', 'not', 'gone'].includes(r.out) && l.findIndex((x) => x.item && x.item.query === r.item.query && (!x.out || x.out === r.out)) === i);
+    // ברור: כל השורות מוצרים, ואין בצד משהו שאולי הוא מוצר. דיבור רגיל לא עוצר.
+    const clear = (l) => kept(l).every((r) => r.item && !r.why.length && !r.whose) && !offers(l).some((r) => r.out === 'maybe');
     const say = (text, back0 = null) => { message = text; undo = back0; };
     const hears = () => mode === 'starting' || mode === 'listening';
 
@@ -51,7 +54,7 @@
       ghost = null; rows.forEach((r) => { r.open = false; }); say('');
       rec ??= Sal.recorder(engine, {
         lang, onDevice: info.onDevice,
-        onstate: (s, reason) => { if (!alive) return; mode = s; if (s === 'paused') { ghost = null; if (reason) say(reason === 'language' ? `שירות הדיבור של הטלפון לא מזהה ${LANGS[lang]}. אפשר להכתיב במיקרופון של המקלדת, או לכתוב.` : (REASON[reason] ?? REASON.failed)(rows.length)); } draw(); },
+        onstate: (s, reason) => { if (!alive) return; mode = s; if (s === 'paused') { ghost = null; if (reason) say(reason === 'language' ? `שירות הדיבור של הטלפון לא מזהה ${LANGS[lang]}. אפשר להכתיב במיקרופון של המקלדת, או לכתוב.` : (REASON[reason] ?? REASON.failed)(kept(rows).length)); } draw(); },
         onpartial: (text) => { ghost = text ? extend(rows, { text, seg }, { lang, known }) : null; draw(); },
         onsegment: (x) => { ghost = null; rows = extend(rows, { ...x, seg: seg++ }, { lang, known }); say(''); draw(); },
         onlevel: (v) => orb.style.setProperty('--level', v.toFixed(2))
@@ -62,7 +65,7 @@
     async function finish() {
       if (hears()) {
         const seen = shown(); await rec.stop(); if (!alive) return;
-        if (!clear(rows) || !same(seen, rows)) { mode = 'paused'; if (!message) say('רגע לפני החיפוש: לחיצה על שורה פותחת תיקון.'); draw(); title.focus({ preventScroll: true }); list.querySelector('.odd, .ask')?.scrollIntoView({ block: 'center' }); return; }
+        if (!clear(rows) || !same(seen, rows)) { mode = 'paused'; if (!message) say(clear(kept(rows)) && offers(rows).length ? 'רגע לפני החיפוש: יש כאן מילה שאולי היא מוצר.' : 'רגע לפני החיפוש: לחיצה על שורה פותחת תיקון.'); draw(); title.focus({ preventScroll: true }); (list.querySelector('.odd, .ask') ?? side).scrollIntoView({ block: 'center' }); return; }
       }
       const items = ready(rows).map((r) => r.item); if (!items.length) return;
       done = true; shut(); close(); desk.addItems(items);
@@ -70,22 +73,31 @@
     async function pause() { await rec?.stop(); if (alive) { mode = 'paused'; draw(); } }
     function last() {
       if (hears() && rec.partial) { rec.skip(); say('נמחק מה שנאמר עכשיו. ממשיכים.'); draw(); return; }
-      const old = rows, x = dropLast(rows); if (!x.gone.length) return;
-      rows = x.rows; ghost = null; say(`נמחק: ${x.gone.map((r) => (r.item ? asText(r.item) : r.said)).join(', ')}`, () => { rows = [...old, ...rows.filter((r) => !old.includes(r) && !x.rows.includes(r))]; say(''); draw(); }); draw();
+      const old = rows; let x = dropLast(rows), gone = kept(x.gone); while (!gone.length && x.rows.length && !x.gone.some((r) => r.joined)) { x = dropLast(x.rows); gone = kept(x.gone); }   // דיבור שלא נכנס לא נספר כ"אחרון"
+      if (!gone.length && !x.gone.some((r) => r.joined)) { if (old.length) { rows = x.rows; draw(); } return; }
+      rows = x.rows; ghost = null; say(`${gone.length ? 'נמחק' : 'הוחזר'}: ${(gone.length ? gone : x.gone.filter((r) => r.joined)).map((r) => (r.item ? asText(r.item) : r.said)).join(', ')}`, () => { rows = [...old, ...rows.filter((r) => !old.includes(r) && !x.rows.includes(r))]; say(''); draw(); }); draw();
     }
 
     // ---- שורה ----
     const swap = (r, ...fresh) => { rows = rows.flatMap((x) => (x === r ? fresh : [x])); draw(); };
-    const fixed = (r, item) => ({ said: asText(item), item, why: [], cuts: [], whose: null, joined: null, seg: r.seg, fixed: true });
+    const fixed = (r, item) => ({ said: asText(item), item, why: [], whose: null, joined: null, seg: r.seg, fixed: true });
     function save(r) { const items = parse(r.draft ?? ''); swap(r, ...items.map((i) => fixed(r, i))); }
     async function toggle(r) { if (hears()) { await rec.stop(); if (!alive) return; } if (!rows.includes(r)) return draw(); const open = !r.edit; rows.forEach((x) => { x.edit = false; }); r.edit = open; r.draft = r.item ? asText(r.item) : r.said; mode = 'paused'; draw(); if (open) list.querySelector('[data-k=edit]')?.focus(); }
+    // מוצר שנשמע בצד: לחיצה מכניסה אותו לרשימה, ומעכשיו המילה מוכרת
+    function take(r) {
+      const word = r.item.query, fresh = fixed(r, r.item); rows = rows.map((x) => (x === r ? fresh : x)); ghost = null;
+      if (r.out === 'maybe' && !mine.includes(word)) { mine = [...mine, word].slice(-200); desk.store.set('mine', mine); known = vocabulary([...desk.usual(), ...mine]); }
+      say(`נוסף: ${asText(r.item)}`, () => { rows = rows.map((x) => (x === fresh ? r : x)); say(''); draw(); }); draw();
+    }
     function row(r, faint) {
-      const name = r.item?.query ?? r.said, i = rows.indexOf(r), qty = r.item ? amountText(r.item) : '', words = name.split(' '), why = r.why.map((w) => WHY[w.kind]?.(w)).filter(Boolean)[0];
+      const name = r.item?.query ?? r.said, all = kept(rows), i = all.indexOf(r), qty = r.item ? amountText(r.item) : '', why = r.why.map((w) => WHY[w.kind]?.(w)).filter(Boolean)[0];
       const field = r.edit && h('input', { className: 'field', type: 'text', 'data-k': 'edit', value: r.draft, 'aria-label': `תיקון: ${name}`, enterkeyhint: 'done', autocomplete: 'off', oninput: () => { r.draft = field.value; }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); save(r); } } });
-      const cuts = r.item ? r.cuts.filter((c) => c > 0 && c < words.length).slice(0, 2) : [], prev = rows[i - 1];
+      const prev = all[i - 1], words = name.split(' ');
       const chips = faint ? [] : [
+        r.q && !r.item && prev?.item && !prev.item.count && !prev.item.size && h('button', { className: 'chip', onclick: () => { rows = rows.flatMap((x) => (x === prev ? [fixed(prev, { ...prev.item, count: r.q.count ?? null, size: r.q.size ?? null })] : x === r ? [] : [x])); draw(); } }, `${name} של ${prev.item.query}`),
         r.whose && prev?.item && !prev.item.count && !prev.item.size && h('button', { className: 'chip', onclick: () => { const { count, size } = r.item; rows = rows.flatMap((x) => (x === prev ? [fixed(prev, { ...prev.item, count, size })] : x === r ? [{ ...r, whose: null, fixed: true, item: { ...r.item, count: null, size: null } }] : [x])); draw(); } }, `או ${qty || 'הכמות'} של ${prev.item.query}?`),
-        ...(why || r.edit ? cuts.map((c) => h('button', { className: 'chip', onclick: () => swap(r, fixed(r, { ...r.item, query: words.slice(0, c).join(' ') }), fixed(r, { query: words.slice(c).join(' '), count: null, size: null, group: null })) }, `לפצל: ${words.slice(0, c).join(' ')} | ${words.slice(c).join(' ')}`)) : []),
+        ...(r.extra ? [h('button', { className: 'chip', onclick: () => swap(r, fixed(r, { ...r.item, query: `${name} ${r.extra}` })) }, `לצרף: ${name} ${r.extra}`), h('button', { className: 'chip', onclick: () => swap(r, fixed(r, r.item), ...parse(r.extra).map((x) => fixed(r, x))) }, `מוצר נפרד: ${r.extra}`), h('button', { className: 'chip quiet', onclick: () => swap(r, fixed(r, r.item)) }, `רק ${name}`)] : r.why.some((w) => w.kind === 'not') ? [h('button', { className: 'chip', onclick: () => swap(r, fixed(r, r.item)) }, 'להשאיר'), h('button', { className: 'chip', onclick: () => swap(r) }, 'להוריד')] : []),
+        ...(r.edit && r.item && words.length > 1 && words.length < 5 ? words.slice(1).map((_, k) => k + 1).slice(0, 2).map((c) => h('button', { className: 'chip', onclick: () => swap(r, fixed(r, { ...r.item, query: words.slice(0, c).join(' ') }), fixed(r, { query: words.slice(c).join(' '), count: null, size: null, group: null })) }, `לפצל: ${words.slice(0, c).join(' ')} | ${words.slice(c).join(' ')}`)) : []),
         r.edit && prev?.item && r.item && h('button', { className: 'chip quiet', onclick: () => { rows = rows.flatMap((x) => (x === prev ? [fixed(prev, { ...prev.item, query: `${prev.item.query} ${r.item.query}`, count: prev.item.count ?? r.item.count, size: prev.item.size ?? r.item.size })] : x === r ? [] : [x])); draw(); } }, 'לחבר לשורה שמעל')].filter(Boolean);
       return h('li', { className: [why && 'odd', !faint && r.whose && 'ask', faint && 'faint'].filter(Boolean).join(' ') },
         h('div', { className: 'line' },
@@ -96,17 +108,23 @@
 
     function draw() {
       if (!alive) return;
-      const now = shown(), n = ready(now).length, on = hears(), busy = mode === 'finishing', at = end.contains(desk.root.activeElement) ? desk.root.activeElement.dataset.k : null;
-      const TITLE = { check: 'מקליטים רשימה', intro: 'מקליטים רשימה', none: 'אין כאן זיהוי דיבור', denied: 'אין גישה למיקרופון', starting: 'רגע…', listening: 'מקשיב', finishing: 'רושם…', paused: rows.length ? 'זה מה ששמעתי' : 'ההקלטה נעצרה' };
+      const full = shown(), now = kept(full), n = ready(now).length, on = hears(), busy = mode === 'finishing', at = end.contains(desk.root.activeElement) ? desk.root.activeElement.dataset.k : null;
+      const TITLE = { check: 'מקליטים רשימה', intro: 'מקליטים רשימה', none: 'אין כאן זיהוי דיבור', denied: 'אין גישה למיקרופון', starting: 'רגע…', listening: 'מקשיב', finishing: 'רושם…', paused: now.length ? 'זה מה ששמעתי' : 'ההקלטה נעצרה' };
       if (title.textContent !== TITLE[mode]) title.textContent = TITLE[mode];
-      const text = message || (mode === 'listening' ? 'אומרים מוצר אחרי מוצר. אפשר לעצור לחשוב.' : ''); if (status.textContent !== text) status.textContent = text;
+      const text = message || (mode === 'listening' ? 'רק מוצרים וכמויות נרשמים. אפשר לעצור לחשוב.' : ''); if (status.textContent !== text) status.textContent = text;
       status.hidden = !text; back.hidden = !undo; orb.dataset.on = String(mode === 'listening'); if (!on) orb.style.removeProperty('--level');
       const field = list.querySelector('[data-k=edit]'), typing = field && field === desk.root.activeElement ? [field.selectionStart, field.selectionEnd] : null;
-      const keep = ghost ? ghost.filter((r) => rows.includes(r)).length : rows.length;
-      list.replaceChildren(...now.map((r, i) => row(r, i >= keep)));
+      list.replaceChildren(...now.map((r) => row(r, !!ghost && !rows.includes(r))));
       if (typing) { const f = list.querySelector('[data-k=edit]'); f?.focus(); f?.setSelectionRange(...typing); }
+      // בצד: מה שנשמע ולא נכנס
+      const asked = offers(full), chat = full.filter((r) => r.out === 'talk' || r.out === 'again').map((r) => r.said), was = side.querySelector('details')?.open ?? false, K = { not: ' (נאמר שלא צריך)', gone: ' (הורד)' }, chip = side.contains(desk.root.activeElement);
+      side.hidden = !asked.length && !chat.length;
+      side.replaceChildren(...[asked.length > 0 && h('h3', {}, 'לא נכנס לרשימה'), asked.length > 0 && h('p', { className: 'small soft' }, 'לחיצה מוסיפה.'),
+        asked.length > 0 && h('div', { className: 'more' }, asked.map((r) => h('button', { className: 'chip', disabled: !rows.includes(r), onclick: () => take(r) }, `+ ${asText(r.item)}${K[r.out] ?? ''}`))),
+        chat.length > 0 && h('details', { open: was }, h('summary', {}, 'דיבור שלא נרשם'), h('p', { className: 'small soft' }, chat.join(' · ')))].filter(Boolean));
+      if (chip) (side.querySelector('button:not(:disabled)') ?? title).focus({ preventScroll: true });
       live.textContent = rec?.partial ?? ''; live.hidden = !live.textContent;
-      hint.hidden = now.length > 0 || !['starting', 'listening', 'intro'].includes(mode); hint.textContent = mode === 'intro' ? `אומרים את הרשימה ברצף, למשל ${EXAMPLE}. היא תופיע כאן בשורות, ואפשר לתקן לפני החיפוש.` : `למשל: ${EXAMPLE}`;
+      hint.hidden = full.length > 0 || !['starting', 'listening', 'intro'].includes(mode); hint.textContent = mode === 'intro' ? `אומרים את הרשימה ברצף, למשל ${EXAMPLE}. היא תופיע כאן בשורות, ואפשר לתקן לפני החיפוש.` : `למשל: ${EXAMPLE}`;
       note.hidden = !info || mode === 'none'; if (info) note.textContent = where(info);
       const B = (k, cls, label, go, off) => h('button', { className: cls, 'data-k': k, disabled: off, onclick: go }, label), write = () => { close(); shut(); desk.write(); };
       const wipe = B('last', 'alt', 'מחיקת האחרון', last, !now.length || busy);
@@ -114,7 +132,7 @@
         check: () => [B('go', 'go', 'רגע…', null, true)], none: () => [B('go', 'go', 'לכתוב את הרשימה', write)],
         intro: () => [B('go', 'go', 'להתחיל להקליט', allow), B('alt', 'alt', 'לכתוב במקום', write)],
         denied: () => [B('go', 'go', 'פתיחת הגדרות הטלפון', () => engine.settings?.()), h('div', { className: 'pairs' }, B('again', 'alt', 'לנסות שוב', allow), B('alt', 'alt', 'לכתוב במקום', write))],
-        paused: () => (n ? [B('go', 'go', `הוספת ${products(n)} לרשימה`, finish), h('div', { className: 'pairs' }, B('mic', 'alt', 'להמשיך להקליט', press), wipe)] : [B('mic', 'go', 'להקליט שוב', press), now.length ? wipe : B('alt', 'alt', 'לכתוב במקום', write)]),
+        paused: () => (n ? [B('go', 'go', `הוספת ${products(n)} לרשימה`, finish), h('div', { className: 'pairs' }, B('mic', 'alt', 'להמשיך להקליט', press), wipe)] : [B('mic', 'go', 'להקליט שוב', press), B('alt', 'alt', 'לכתוב במקום', write)]),
         finishing: () => [B('go', 'go', 'רגע, רושם את הסוף…', null, true)]
       }[mode] ?? (() => [n > 0 && B('go', 'go', `סיימתי, להוסיף ${products(n)}`, finish), h('div', { className: 'pairs' }, B('stop', 'alt', 'עצירה', pause), wipe)]);
       end.replaceChildren(...set().filter(Boolean));
