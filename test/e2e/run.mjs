@@ -13,14 +13,14 @@ else {
   open = async (name) => { const p = await phone(html, { mic: /סירוב/.test(name) ? 'denied' : 'granted', photo: SEEN }); p.takePhoto = async (h) => h.click('לצלם'); await p.start(); return p; };
 }
 process.on('unhandledRejection', (e) => { stray.push(e); }); const stray = [];
-const names = Object.keys(SCENES).filter((n) => !only.length || only.some((o) => n.includes(o))).filter((_, i) => i % parts === part - 1), bad = []; let next = 0;
+const names = Object.keys(SCENES).filter((n) => !only.length || only.some((o) => n.includes(o))).filter((_, i) => i % parts === part - 1), bad = [], again = new Set(); let next = 0;
 await Promise.all(Array.from({ length: lanes }, async () => {
   while (next < names.length) {
     const name = names[next++], t0 = Date.now(); let p, late = 0;
     try { await Promise.race([(async () => { p = await open(name); await SCENES[name](p, hands(p)); })(), new Promise((_, no) => { late = setTimeout(() => no(new Error('המסלול נתקע יותר מארבע דקות')), 240000); })]); if (p.out?.errors.length) throw new Error('שגיאה בדף: ' + p.out.errors[0]); console.log(`ok   ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`); }
-    catch (e) { bad.push(name); console.log(`FAIL ${name}\n     ${String(e.stack ?? e).split('\n').slice(0, 9).join('\n     ')}`); await p?.shot?.('fail-' + bad.length).catch(() => {}); p?.why?.(); }
+    catch (e) { bad.push(name); console.log(`FAIL ${name}\n     ${String(e.stack ?? e).split('\n').slice(0, 9).join('\n     ')}`); await p?.shot?.('fail-' + bad.length).catch(() => {}); if (p?.why?.() && !again.has(name)) { again.add(name); bad.pop(); names.push(name); console.log('     שירות של אנדרואיד נפל וסגר איתו את האפליקציה, לא באשמתה. המסלול ירוץ שוב בסוף, פעם אחת.'); } }
     finally { clearTimeout(late); await p?.close?.(); }
   }
 }));
 for (const e of stray) { bad.push('שגיאה שאף אחד לא תפס'); console.log('FAIL שגיאה שאף אחד לא תפס\n    ', String(e?.stack ?? e).slice(0, 600)); }
-await close(); console.log(`\n${names.length - bad.filter((b) => names.includes(b)).length} מתוך ${names.length} עברו${bad.length ? '. נכשלו:\n' + bad.join('\n') : ''}`); process.exit(bad.length ? 1 : 0);
+await close(); console.log(`\n${names.length - again.size - bad.filter((b) => names.includes(b)).length} מתוך ${names.length - again.size} עברו${bad.length ? '. נכשלו:\n' + bad.join('\n') : ''}`); process.exit(bad.length ? 1 : 0);

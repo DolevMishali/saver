@@ -33,14 +33,14 @@ export async function boot(apk) {
     writeFileSync(dir + '/flags', `_ --ignore-certificate-errors "--host-resolver-rules=${rules}"\n`); adb('push', dir + '/flags', '/data/local/tmp/webview-command-line'); sh('chmod 644 /data/local/tmp/webview-command-line');
   }
   adb('uninstall', PKG); console.log('התקנה:', adb('install', '-g', apk).split('\n').at(-1), '|', sh('getprop ro.product.cpu.abilist'), '|', sh('dumpsys webviewupdate | grep -m1 "Current WebView package"'));
-  if (process.env.FAKES) { console.log('שירותים מדומים:', adb('install', '-r', '-g', process.env.FAKES).split('\n').at(-1)); sh(`settings put secure voice_recognition_service ${FAKE}/.Speech`); sh(`cmd appops set --uid ${FAKE} RECORD_AUDIO allow`);   /* לשירות דיבור אמיתי יש גישה למיקרופון גם מהרקע */ console.log(sh(`am start -W -n ${FAKE}/.Draw`).split('\n').at(-1)); await sleep(3000); }
+  if (process.env.FAKES) { console.log('שירותים מדומים:', adb('install', '-r', '-g', process.env.FAKES).split('\n').at(-1)); sh(`settings put secure voice_recognition_service ${FAKE}/.Speech`); console.log(sh(`am start -W -n ${FAKE}/.Draw`).split('\n').at(-1)); await sleep(3000); }
 
   let ui = null; const pages = new Map();
   const targets = async () => { try { return await (await fetch(`http://127.0.0.1:${DEV}/json`, { signal: AbortSignal.timeout(2500), headers: { connection: 'close' } })).json(); } catch { return []; } };
   async function attach() {
     adb('forward', '--remove-all'); DEV++;   // יציאה חדשה לכל תהליך, כדי לא להיתקע על חיבור לתהליך שנסגר
     for (let i = 0; i < 60; i++) {
-      if (i && i % 8 === 0) { console.log('     המסך לא עלה, מפעיל שוב.', sh(`dumpsys activity activities | grep -m3 topResumed`)); sh(`am force-stop ${PKG}`); sh(`am start -W -n ${PKG}/.MainActivity`); }
+      if (i && i % 20 === 0) { console.log('     המסך לא עלה, מפעיל שוב.', sh(`dumpsys activity activities | grep -m3 topResumed`)); sh(`am force-stop ${PKG}`); sh(`am start -W -n ${PKG}/.MainActivity`); }
       const pid = sh(`pidof ${PKG}`).split(/\s+/)[0]; if (pid) { adb('forward', `tcp:${DEV}`, `localabstract:webview_devtools_remote_${pid}`); const t = (await targets()).find((x) => x.url.startsWith('https://app.saver.invalid')); if (t) { ui = await new Page(t.webSocketDebuggerUrl).open(); for (let j = 0; j < 60; j++) { if (await ui.run("return !!document.getElementById('sal-auto')&&!document.getElementById('splash')").catch(() => false)) return; await sleep(250); } } }
       await sleep(500);
     }
@@ -68,9 +68,9 @@ export async function boot(apk) {
       const said = adb('install', '-r', '-g', apk).split('\n').at(-1); if (!/Success/.test(said)) throw new Error('ההתקנה מעל 0.9.2 נכשלה: ' + said); net.log.length = 0; await p.start();
     }),
     shot: async (name) => { await sleep(500); const r = spawnSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 }); writeFileSync(join(shots, name + '.png'), r.stdout); },
-    why: () => { const died = sh(`pidof ${PKG}`) ? '' : 'האפליקציה לא רצה. '; console.log('     ' + died + sh(`dumpsys activity exit-info ${PKG} | grep -E 'reason=|description=|status=' | head -6; logcat -d | grep -E 'ActivityManager: (Killing|Process) .*saver|lowmemorykiller.*saver|libc    : Fatal|Force finishing.*saver' | tail -6`).replace(/\n/g, '\n     ')); },
+    why: () => { const died = sh(`pidof ${PKG}`) ? '' : 'האפליקציה לא רצה. ', exits = sh(`dumpsys activity exit-info ${PKG}`); console.log('     ' + died + sh(`dumpsys activity exit-info ${PKG} | grep -E 'reason=|description=|status=' | head -6; logcat -d | grep -E 'ActivityManager: (Killing|Process) .*saver|lowmemorykiller.*saver|libc    : Fatal|Force finishing.*saver' | tail -6; cmd appops get ${FAKE} RECORD_AUDIO; logcat -d | grep -iE 'RecognitionService|SpeechRecogn|PermissionChecker' | tail -8`).replace(/\n/g, '\n     ')); return !!died && /DEPENDENCY DIED/.test(exits); },
     close: async () => { const crash = adb('logcat', '-d', '-b', 'crash').split('\n').filter((l) => l.includes(PKG)); if (crash.length) { console.log('     קריסה:', crash.slice(0, 4).join('\n     ')); adb('logcat', '-b', 'crash', '-c'); } }
   };
   p.tap = tap; p.sh = sh;
-  return { fresh: async () => { net.reset(); ui = null; pages.clear(); sh(`am force-stop ${PKG}; pm clear ${PKG}; pm grant ${PKG} android.permission.RECORD_AUDIO`); await sleep(1000); await p.start(); return p; }, close: async () => { server?.close(); server?.closeAllConnections?.(); } };
+  return { fresh: async () => { net.reset(); ui = null; pages.clear(); sh(`am force-stop ${PKG}; pm clear ${PKG}; pm grant ${PKG} android.permission.RECORD_AUDIO; cmd appops set --uid ${FAKE} RECORD_AUDIO allow; cmd appops set ${FAKE} RECORD_AUDIO allow`); /* לשירות דיבור אמיתי יש גישה למיקרופון גם מהרקע */ await sleep(1000); await p.start(); return p; }, close: async () => { server?.close(); server?.closeAllConnections?.(); } };
 }
