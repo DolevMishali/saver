@@ -9,8 +9,8 @@
     Sal.back = leave;
     const note = h('p', { className: 'note', role: 'status', hidden: true }); let timer = null;
     // הודעה קצרה בתחתית, עם ביטול כשאפשר
-    function tell(text, undo) {
-      clearTimeout(timer); note.hidden = false; note.replaceChildren(h('span', {}, text), ...(undo ? [h('button', { onclick: () => { note.hidden = true; undo(); draw(); } }, 'ביטול')] : [])); timer = setTimeout(() => { note.hidden = true; }, 7000);
+    function tell(text, undo, label = 'ביטול') {
+      clearTimeout(timer); note.hidden = false; note.replaceChildren(h('span', {}, text), ...(undo ? [h('button', { onclick: () => { note.hidden = true; undo(); draw(); } }, label)] : [])); timer = setTimeout(() => { note.hidden = true; }, 7000);
     }
     body.parentNode.append(note);
     const chip = (label, on, go, k) => h('button', { className: 'chip', 'data-k': k, 'aria-pressed': String(on), onclick: () => { go(); draw(); } }, label);
@@ -31,7 +31,7 @@
     function speech() {
       if (!Sal.voice) return null;
       const { LANGS, where } = Sal.voiceInfo, now = LANGS[desk.prefs.voice] ? desk.prefs.voice : 'he-IL';
-      Sal.voice.info(now).then((i) => { said.textContent = i?.available ? where(i) : 'בטלפון הזה אין שירות לזיהוי דיבור.'; }, () => {});
+      Sal.voice.info(now).then((i) => { said.textContent = i?.available ? where(i) : 'בטלפון הזה אין שירות לזיהוי דיבור.'; }, (e) => Sal.log.fault('speech', { error: e, quiet: true }));
       return part('הקלטת רשימה', h('p', { className: 'lead' }, 'באיזו שפה מקליטים:'), h('div', { className: 'more', role: 'group', 'aria-label': 'שפת ההקלטה' }, Object.entries(LANGS).map(([id, label]) => chip(label, id === now, () => desk.setPrefs({ voice: id }, false), 'v' + id))),
         now !== 'he-IL' && h('p', { className: 'small soft' }, 'שמות המוצרים באתרים כתובים בעברית, ולכן באנגלית כל שורה נבדקת לפני החיפוש.'), said);
     }
@@ -40,8 +40,8 @@
       return part('חשבונות', h('p', { className: 'small soft' }, 'הכניסה היא לאתר של הרשת, והסיסמה לא נשמרת כאן.'), ...list.map((id) => {
         const shop = desk.chain(id), b = h('button', { className: 'alt', 'data-k': 'o' + id, onclick: async () => {
           b.disabled = true; b.textContent = `בודק את החשבון ב${shop.name}…`;
-          let said; try { said = !(await shop.loggedIn()) ? `לא מחוברים לחשבון ב${shop.name}.` : (await shop.logout()) ? `יצאתם מהחשבון ב${shop.name}.` : `לא הצלחתי לצאת. אפשר לצאת באתר של ${shop.name}.`; } catch (e) { said = e.message; }
-          b.disabled = false; b.textContent = `יציאה מהחשבון ב${shop.name}`; if (b.isConnected) tell(said);
+          let said, fault = null; try { said = !(await shop.loggedIn()) ? `לא מחוברים לחשבון ב${shop.name}.` : (await shop.logout()) ? `יצאתם מהחשבון ב${shop.name}.` : ((fault = Sal.log.fault('logout', { kind: 'failed-out', store: id })), `לא הצלחתי לצאת. אפשר לצאת באתר של ${shop.name}.`); } catch (e) { said = e.message; fault = Sal.log.fault('logout', { store: id, error: e }); }
+          b.disabled = false; b.textContent = `יציאה מהחשבון ב${shop.name}`; if (b.isConnected) tell(said, fault && (() => desk.report(fault)), 'דיווח');
         } }, `יציאה מהחשבון ב${shop.name}`); return b;
       }));
     }
@@ -65,13 +65,18 @@
     const data = () => part('הזיכרון שלי', forgetBtn, h('button', { className: 'alt', 'data-k': 'clear', disabled: !desk.items.length, onclick: () => { const undo = desk.clearList(); draw(); tell('הרשימה נמחקה.', undo); } }, 'למחוק את הרשימה'),
       h('button', { className: 'alt bad', 'data-k': 'wipe', onclick: ask }, 'למחוק את כל הנתונים'), h('p', { className: 'small soft' }, 'הכול נשמר רק במכשיר הזה.'));
     function ask() {
-      desk.sheet('מחיקת כל הנתונים', 'talk', (close) => [h('div', { className: 'top' }, heading('h2', 'למחוק הכול?'), h('p', {}, 'הרשימה, הקנייה הקודמת, הבחירות וההגדרות יימחקו מהמכשיר, ואי אפשר לשחזר אותן.'), h('p', { className: 'small' }, 'הסל באתרי הרשתות והכניסה לחשבונות לא ישתנו.')),
+      desk.sheet('מחיקת כל הנתונים', 'talk', (close) => [h('div', { className: 'top' }, heading('h2', 'למחוק הכול?'), h('p', {}, 'הרשימה, הקנייה הקודמת, הבחירות, ההגדרות ויומן התקלות יימחקו מהמכשיר, ואי אפשר לשחזר אותן.'), h('p', { className: 'small' }, 'הסל באתרי הרשתות והכניסה לחשבונות לא ישתנו.')),
         h('div', { className: 'end' }, h('button', { className: 'go', onclick: () => { close(); desk.wipe(); } }, 'למחוק הכול'), h('button', { className: 'alt', onclick: close }, 'לא עכשיו'))]);
+    }
+    function trouble() {
+      const n = Sal.log.count;
+      return part('משהו לא עבד?', h('button', { className: 'alt', 'data-k': 'report', onclick: () => desk.report() }, 'דיווח על תקלה'), h('button', { className: 'alt', 'data-k': 'log', onclick: () => Sal.screens.log(desk) }, `יומן התקלות${n ? ` (${n})` : ''}`),
+        h('p', { className: 'small soft' }, 'תקלות נרשמות לבד, רק במכשיר הזה. הן יוצאות מכאן רק אם תשתפו דיווח.'));
     }
     function draw() {
       if (!body.isConnected) return;
       const at = body.contains(desk.root.activeElement) ? desk.root.activeElement.dataset.k : null, top = body.scrollTop;
-      body.replaceChildren(...[stores(), taste(), before(), speech(), part('איך לקרוא לי', text('who', 'השם שיופיע באפליקציה', desk.name, 'לא חובה', desk.setName)), accounts(), data(), h('p', { className: 'small soft mid' }, `Saver ${Sal.version}`)].filter(Boolean));
+      body.replaceChildren(...[stores(), taste(), before(), speech(), part('איך לקרוא לי', text('who', 'השם שיופיע באפליקציה', desk.name, 'לא חובה', desk.setName)), accounts(), trouble(), data(), h('p', { className: 'small soft mid' }, `Saver ${Sal.version}`)].filter(Boolean));
       body.scrollTop = top; if (at) [...body.querySelectorAll('[data-k]')].find((b) => b.dataset.k === at)?.focus({ preventScroll: true });
       desk.countMemory().then((n) => { known.textContent = n ? ` (${n})` : ''; forgetBtn.disabled = !n; });
     }
