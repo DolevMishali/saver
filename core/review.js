@@ -103,7 +103,7 @@
     if (p.price != null) {
       if (r.was != null && p.price > r.was * 1.1 && p.price - r.was >= 1) add('price', `המחיר בחשבון שלכם ${shekel(p.price)}, ולא ${shekel(r.was)}.`);
       else if (r.learned && r.paid != null && p.price > r.paid * 1.3 && p.price - r.paid >= 3) add('price', `התייקר: בפעם הקודמת ${shekel(r.paid)}, עכשיו ${shekel(p.price)}.`);
-      else if (!settled(r)) for (const o of others) {
+      else if (!settled(r) && open !== 'match') for (const o of others) {
         const q = o.row?.on ? o.row.pick : null, x = q && ratio(p, q);
         if (x >= 1.5 && p.price * (1 - 1 / x) >= 5) { add('price', `יקר ב-${Math.round((x - 1) * 100)}% מאשר ב${o.name}.`); break; }
       }

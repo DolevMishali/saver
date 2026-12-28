@@ -425,7 +425,7 @@
           `ב-${part.count} מתוך ${part.total} המוצרים שנמצאו בכל הרשתות: ${list.map((x, i) => `${x.name} ${money(part.sums[i])}`).join(', ')}${part.win >= 0 ? ` — ${list[part.win].name} זול ב-${money(part.gap)} בחלק הזה` : ' — אותו מחיר בחלק הזה'}. השאר לא נכללים בהשוואה הזו.`),
           sp && sp.saving >= 10 && h('p', { className: 'small', role: 'status' },
           `אם מפצלים (${sp.parts.map((p, i) => p.count ? `${p.count} ב${list[i].name}` : null).filter(Boolean).join(', ')}): ${money(sp.sum)}, חיסכון של ${money(sp.saving)} מול הסל הזול. לפני דמי משלוח נוספים, שיכולים למחוק את החיסכון.`),
-          h('div', { className: 'picks' }, list.map((x) => h('button', { disabled: !x.count || loading(x.id), onclick: () => { shut(); start(x.id); } }, `לסל ב${x.name}`, sum(x.sum)))),
+          h('div', { className: 'picks' }, list.map((x) => h('button', { disabled: (!x.count && !toCheck(x.id).length) || loading(x.id), onclick: () => { shut(); start(x.id); } }, `לסל ב${x.name}`, sum(x.sum)))),
           Sal.native && h('div', { className: 'cut' }, list.map((x) => h('button', { className: 'link', onclick: () => { shut(); leave(x.id); } }, `בלי ${x.name}`)))].filter(Boolean));
       };
       compareDraw(); return [top, h('div', { className: 'grid hd', style: cols }, h('span'), ids.map((id) => h('span', {}, chain(id).name))), grid, end];
