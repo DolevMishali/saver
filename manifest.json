@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Saver",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "מדביקים רשימת קניות, בודקים את ההצעה, והסל מתמלא באתר הרשת.",
   "permissions": ["storage"],
   "host_permissions": ["https://www.shufersal.co.il/*"],

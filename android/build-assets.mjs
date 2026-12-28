@@ -1,5 +1,5 @@
 // מרכיב את מסך האפליקציה לקובץ אחד: node android/build-assets.mjs [קובץ יעד]
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { svg, vector, SUN, INK } from '../brand/mark.mjs';
@@ -7,7 +7,7 @@ import { fonts } from '../brand/fonts.mjs';
 const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const out = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? fileURLToPath(new URL('app/src/main/assets/index.html', import.meta.url));
 const js = [`const SHOP_JS=${JSON.stringify({ shufersal: read('chains/shufersal.js'), ramilevy: read('chains/ramilevy.js') })};`,
-  ...['core/text.js', 'core/parser.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/recipe.js', 'core/art.js', 'core/version.js', 'chains/registry.js', 'chains/native.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'panel.js'].map(read)].join('\n');
+  ...['core/text.js', 'core/parser.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/labels.js', 'core/scan.js', 'core/recipe.js', 'core/art.js', 'core/version.js', 'chains/registry.js', 'chains/native.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/photo.js', 'panel.js'].map(read)].join('\n');
 if (process.argv.includes('--icon')) writeFileSync(new URL('app/src/main/res/drawable/mark.xml', import.meta.url), vector());
 // מסך טעינה: אותו רקע וסמל כמו מסך הפתיחה של אנדרואיד, והמטבע נופל לשקית
 const splash = `<div id="splash" role="img" aria-label="Saver">${svg({ size: 220 })}<b>Saver</b><span>רשימה אחת, והסל מתמלא לבד.</span></div>`;
@@ -17,4 +17,5 @@ const css = `#splash{position:fixed;inset:0;z-index:2147483600;display:flex;flex
 #splash.off{opacity:0;pointer-events:none}@keyframes sc{from{transform:translateY(-34px);opacity:0}}@keyframes sb{from{transform:scale(.86)}}@keyframes sr{from{transform:translateY(10px);opacity:0}}@media(prefers-reduced-motion:reduce){#splash *{animation:none!important}}`;
 const bye = `{const t0=Date.now();document.addEventListener('saver:ready',()=>setTimeout(()=>{const s=document.getElementById('splash');s.className='off';setTimeout(()=>s.remove(),400)},Math.max(0,1500-(Date.now()-t0))))}`;
 mkdirSync(dirname(out), { recursive: true });
+copyFileSync(new URL('sight-licenses.txt', import.meta.url), dirname(out) + '/licenses.txt');
 writeFileSync(out, `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Saver</title><style>${fonts}${css}html,body{margin:0;height:100%;background:${SUN}}</style></head><body>${splash}<script>${bye}${js.replace(/<\/script/gi, '<\\/script')}</script></body></html>`);

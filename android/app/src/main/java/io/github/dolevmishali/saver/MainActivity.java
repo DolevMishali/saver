@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     private TextView title;
     private boolean shopShown;
     private Voice voice;
+    private Camera camera;
     private boolean resumed;
     private int micAsk; // the screen's question that waits for the permission answer
 
@@ -81,6 +82,7 @@ public class MainActivity extends Activity {
             return in;
         });
         voice = new Voice(this, e -> ui.evaluateJavascript("__saverVoice(" + e + ")", null), this::keepAwake);
+        camera = new Camera(this, this::answer);
         ui = web();
         ui.setBackgroundColor(SUN); // no white flash between the system splash and ours
         userAgent = ui.getSettings().getUserAgentString();
@@ -283,6 +285,12 @@ public class MainActivity extends Activity {
         micAsk = 0;
     }
 
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        camera.result(code, result, data);
+    }
+
     private void answer(int id, Object value) {
         ui.evaluateJavascript("__saver(" + id + "," + value + ")", null);
     }
@@ -304,6 +312,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         voice.destroy();
+        camera.destroy();
         ui.destroy();
         for (WebView w : shops.values()) w.destroy();
         super.onDestroy();
@@ -405,6 +414,27 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void appSettings() {
             runOnUiThread(() -> MainActivity.this.open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))));
+        }
+
+        /** Takes or picks one photo. Answers {preview} or {error: cancel | none | read}. */
+        @JavascriptInterface
+        public void photo(int id, boolean fromCamera) {
+            runOnUiThread(() -> camera.ask(id, fromCamera));
+        }
+
+        @JavascriptInterface
+        public void photoWaiting(int id) {
+            camera.waiting(id);
+        }
+
+        @JavascriptInterface
+        public void photoLook(int id) {
+            camera.look(id);
+        }
+
+        @JavascriptInterface
+        public void photoDrop() {
+            runOnUiThread(camera::drop);
         }
 
         @JavascriptInterface

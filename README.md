@@ -14,6 +14,7 @@
 - `core/clarify.js` שאלות חידוד וזיכרון בחירות
 - `core/basket.js` סכום משוער והשוואה בין רשתות
 - `core/art.js` ציורי מוצרים, עד שמגיעה התמונה מהרשת
+- `core/labels.js` ו-`core/scan.js` ממה שנקרא בתמונה למוצרים (המודלים: `node android/get-models.mjs`, רישיונות ב-`android/sight-licenses.txt`)
 - `brand/` לוגו, צבעים וגופנים (רישיון OFL)
 - `chains/registry.js` רשימת הרשתות בממשק
 - `chains/shufersal.js` חיפוש והוספה לסל. רשת נוספת = קובץ עם אותו ממשק

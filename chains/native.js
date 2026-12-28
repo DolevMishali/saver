@@ -76,5 +76,7 @@ return globalThis.Sal.chains[${JSON.stringify(id)}]})(),out:{}});s.chain[${JSON.
     info: (lang) => ask((n) => N.voiceInfo(n, lang)), allow: () => ask((n) => N.voiceAllow(n), 6e5), settings: () => N.appSettings(),
     start(lang, onDevice, cb) { const id = ++turn; turns.set(id, cb); N.voiceStart(id, lang, onDevice); return { stop: () => N.voiceStop(id), cancel: () => { turns.delete(id); N.voiceCancel(id); } }; }
   };
+  // תמונה: נלקחת באפליקציית המצלמה או הגלריה של הטלפון, נבדקת כאן במכשיר (Sight.java), ונמחקת ב-drop
+  if (N.photo) Sal.camera = { take: (camera) => ask((n) => N.photo(n, camera), 36e5), waiting: () => ask((n) => N.photoWaiting(n)), look: () => ask((n) => N.photoLook(n), 12e4), drop: () => N.photoDrop() };
   Sal.app = Sal.native = true;
 })();

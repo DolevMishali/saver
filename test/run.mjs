@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import '../core/text.js'; import '../core/parser.js'; import '../core/matcher.js';
-import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
+import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
 const cases = [
@@ -287,5 +287,31 @@ function studio() {
 }
 { // סגירה משתיקה הכול, ודילוג על מה שנאמר עכשיו מתחיל סיבוב חדש
   const s = studio(); s.rec.start(); s.send('ready'); s.send('partial', { text: 'קולה' }); s.rec.skip(); assert.equal(s.turns[0].cancelled, 1); assert.equal(s.turns.length, 2); s.send('partial', { text: 'סודה' }); s.rec.close(); s.tick(9000); s.send('final', { text: 'סודה' }); assert.deepEqual(s.got, []); assert.equal(s.turns.length, 2);
+}
+// ---- מוצרים מתמונה: מה שהמודלים קראו -> שורות לאישור ----
+const { scan, readOne } = globalThis.Sal.scan, ink = (t, y, h = .05, x = .5, c = .96) => ({ t, c, x, y, w: .3, h }), read1 = (...l) => { const r = readOne(l); return r && [r.query, r.size?.value ?? null, r.status].join('|'); };
+for (const [lines, want] of [
+  [[ink('תנובה', .2, .06), ink('גבינה לבנה', .35, .07), ink('5% שומן', .5), { ...ink('0 גרם', .7, .03), n: '250 גרם', nc: .9 }], 'גבינה לבנה 5% תנובה|250|sure'],
+  [[ink('יוגורט', .3, .07), ink('עם תות 1.5% שומן', .4, .04)], 'יוגורט 1.5%||sure'],            // הטעם הוא לא המוצר
+  [[ink('עוגיות', .3, .07), ink('בטעם שוקולד', .4, .05)], 'עוגיות||sure'],
+  [[ink('סוגת', .1, .09), ink('אורז', .3, .07), ink('פרסי', .4, .07), { ...ink('ק"ג', .8, .03), n: '1 ק"ג', nc: .9 }], 'אורז פרסי סוגת|1000|sure'],   // "פרסי" לא "מתוקן" לפרסיל
+  [[ink('אפונתגינה', .5, .05), ink('וגזר', .6, .05)], 'אפונה||check'],                          // הרווח הלך לאיבוד
+  [[ink('רוטב', .4, .07), ink('קיסר', .5, .07), ink('Hellmann\'s', .2, .08)], 'רוטב קיסר הלמנס||sure'],
+  [[ink('ביסלי', .3, .1), ink('אסם', .1, .05), ink('בטעם גריל', .5, .04)], 'ביסלי אסם||sure'],
+  [[ink('רכיבים: סוכר, קמח חיטה, חלב', .5, .03), ink('ערכים תזונתיים ל-100 גרם', .6, .03)], null],
+  [[ink('נקניקיות', .3, .07), ink('20 גרם חלבון', .5, .05)], 'נקניקיות||sure'],                 // לא גודל האריזה
+  [[ink('לחמית', .3, .1), ink('190', .7, .08), ink('גרם', .72, .05)], 'לחמית|190|sure'], [[ink('טונה', .3, .1), { ...ink('8 גרם', .7, .04), n: 'לאחר סינון: 98 גרם', nc: 1 }], 'טונה||sure'],
+  [[ink('פלוניקס', .3, .09)], 'פלוניקס||check'], [[ink('טחיגה', .3, .08, .5, .7)], 'טחינה||check'], [[], null]
+]) assert.equal(read1(...lines), want, lines.map((l) => l.t).join(' / '));
+{
+  const at = (i) => [.02 + .32 * i, .2, .32 + .32 * i, .8], pack = (i, s = .9) => ({ k: 26, s, b: at(i) }), on = (i, t, y = .4) => ink(t, y, .06, .17 + .32 * i), rows = (o) => scan({ items: [], texts: [], ...o }).map((r) => `${r.count > 1 ? r.count + ' ' : ''}${r.query || '-'}:${r.status}`);
+  assert.deepEqual(rows({ items: [pack(0), pack(1), pack(2)], texts: [on(0, 'חומוס'), on(1, 'טחינה'), on(2, 'חומוס')] }), ['2 חומוס:sure', 'טחינה:sure']);   // כפול: כמות
+  assert.deepEqual(rows({ items: [pack(0), pack(1)], texts: [on(0, 'קפה')] }), ['קפה:sure', '-:none']);                                    // אריזה שלא נקראה נשארת לכתיבה
+  assert.deepEqual(rows({ texts: [on(0, 'חומוס'), on(1, 'טחינה'), on(2, 'קפה')] }), ['חומוס:sure', 'טחינה:sure', 'קפה:sure']);            // בלי אריזות מזוהות: עמודות כיתוב
+  assert.deepEqual(rows({ texts: [on(0, 'פילה אמנון'), on(1, 'אמנון')] }).length, 1);                                                      // אותה אריזה, לא שני מוצרים
+  assert.deepEqual(rows({ items: [0, 1, 2].map((i) => ({ k: 1, s: .8, b: at(i) })) }), ['3 בננות:sure']);
+  assert.deepEqual(rows({ items: [pack(0), { k: 14, s: .9, b: [.1, .3, .3, .6] }], texts: [on(0, 'יוגורט')] }), ['יוגורט:sure']);              // תות מצויר על היוגורט
+  assert.deepEqual(rows({ items: [{ k: 2, s: .5, b: at(1) }] }), ['תפוזים:check']); assert.deepEqual(rows({}), []);
+  assert.deepEqual(rows({ items: [pack(0), pack(1), { k: 26, s: .7, b: [0, .15, .7, .85] }], texts: [on(0, 'חלב'), on(1, 'שוקו')] }), ['חלב:sure', 'שוקו:sure']);   // תיבה אחת מסביב לשתיים
 }
 console.log('ok');

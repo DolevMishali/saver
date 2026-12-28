@@ -20,6 +20,7 @@ jobs:
         with: { path: ~/.android/debug.keystore, key: debug-keystore-v1 }
       - run: npm test
       - run: node android/build-assets.mjs
+      - run: node android/get-models.mjs
       - run: gradle -p android assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with: { name: Saver, path: android/app/build/outputs/apk/debug/Saver.apk, if-no-files-found: error }

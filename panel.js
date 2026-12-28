@@ -293,8 +293,9 @@
     function fit() { input.style.height = 'auto'; input.style.height = Math.max(48, input.scrollHeight) + 'px'; }
     // כפתור אחד ליד השדה: מיקרופון כשהוא ריק, והוספה כשכתבו משהו
     const button = h('button', { className: 'act1', onclick: () => (Sal.voice && !input.value.trim() ? Sal.screens.voice(desk) : submit()) });
+    const shot = Sal.camera && h('button', { className: 'cam', 'aria-label': 'מוצרים מתמונה', onclick: () => Sal.screens.photo(desk) }, icon(Sal.ui.CAMERA, 2.2));   // רק באפליקציה, כשהשדה ריק
     let kind = null;
-    function slot() { const next = Sal.voice && !input.value.trim() ? 'mic' : 'plus'; if (next === kind) return; kind = next; button.classList.toggle('mic', next === 'mic'); button.setAttribute('aria-label', next === 'mic' ? 'הקלטת רשימה' : 'הוספה לרשימה'); button.replaceChildren(icon(next === 'mic' ? MIC : PLUS, next === 'mic' ? 2.2 : 3)); }
+    function slot() { const next = Sal.voice && !input.value.trim() ? 'mic' : 'plus'; if (next === kind) return; kind = next; if (shot) shot.hidden = next !== 'mic'; button.classList.toggle('mic', next === 'mic'); button.setAttribute('aria-label', next === 'mic' ? 'הקלטת רשימה' : 'הוספה לרשימה'); button.replaceChildren(icon(next === 'mic' ? MIC : PLUS, next === 'mic' ? 2.2 : 3)); }
     slot();
     function submit() {
       const text = input.value.trim(); if (!text) { input.focus(); return; }
@@ -306,7 +307,7 @@
     ui.dock = h('div', { className: 'dock' }, ui.foot); ui.list = h('main', { className: 'list roll' }, ui.none, ui.ul, ui.tail);
     view('home', h('div', { className: 'screen' },
       h('header', { className: 'head' }, h('div', { className: 'bar' }, heading('h1', 'מה חסר בבית?'), h('button', { className: 'round gear', 'aria-label': 'הגדרות', onclick: settings }, icon(GEAR, 2.2)), sizeBtn, !app && h('button', { className: 'round', 'aria-label': 'סגירה', onclick: () => toggle(false) }, '×')),
-        h('div', { className: 'add' }, input, button), ui.quick), ui.list, ui.dock));
+        h('div', { className: 'add' }, input, shot, button), ui.quick), ui.list, ui.dock));
     ui.input = input; render();
   }
 
@@ -569,6 +570,7 @@
   async function open() {
     await Promise.all(ids.map(memory)); if (!ids.includes(cur)) cur = ids[0];
     home(); if (pendingLink) { const link = pendingLink; pendingLink = null; recipe(link); }
+    else if (Sal.camera) Sal.camera.waiting().then((r) => { if (r?.preview && screen === 'home') Sal.screens.photo(desk, { held: r.preview }); }, () => {});   // אנדרואיד סגר את האפליקציה בזמן הצילום
   }
   const takeLink = () => Sal.recipe?.link(Sal.shared?.()) ?? null;
   globalThis.__saverShared = () => { if (!ids.length) return; pendingLink = takeLink(); if (!pendingLink || screen === 'fill') return; open(); };   // שיתוף קישור מהדפדפן כשהאפליקציה כבר פתוחה
