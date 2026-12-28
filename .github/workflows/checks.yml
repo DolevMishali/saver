@@ -1,0 +1,33 @@
+name: Checks
+# רץ על כל PR ועל main. לא מפרסם גרסה, לא חותם במפתח קבוע ולא צריך סודות.
+# המסלולים על טלפון וירטואלי נשארים ב-e2e.yml ומופעלים ידנית (Actions > E2E > Run workflow).
+on:
+  pull_request:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'checks-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm test
+      - run: npm run e2e
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - run: node android/build-assets.mjs
+      - run: node android/get-models.mjs
+      - run: gradle -p android assembleDebug --no-daemon
