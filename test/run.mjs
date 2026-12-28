@@ -426,4 +426,32 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   for (const s of Object.values(SHOPS)) { assert.ok(java.includes(`"${s.id}", "${s.origin}/"`), s.id); assert.equal(globalThis.Sal.registry.find((c) => c.id === s.id)?.trial, true); }
   assert.ok(!globalThis.Sal.registry.some((c) => c.id === 'osherad'));   // אין לה אתר קניות
 }
+
+// ---- מתכונים אמיתיים: כל שורה מוצאת את השם הנכון, והמוצר הפשוט נבחר מתוך תוצאות אמיתיות של רמי לוי ----
+{
+  const { lines, check, named, store } = await import('./recipes.mjs'), M = globalThis.Sal.matcher, C = globalThis.Sal.clarify;
+  for (const f of ['recipes.txt', 'recipes-new.txt']) for (const l of lines(f)) { const r = check(l); assert.ok(r.ok, `${l.raw} => ${r.got.join(' + ') || '-'}, צריך ${l.want}`); }
+  for (const l of lines('recipes-third.txt')) { const r = named(l); assert.ok(r.ok, `${l.raw} => ${r.got.join(' + ') || '-'}, צריך ${l.want}`); }
+  const ask = async (t) => (store[t] ?? []).map((x) => ({ ...x })), best = async (raw, extra = [], units = true) => {
+    const line = units ? globalThis.Sal.recipe.ingredients([raw])[0].line : raw, item = { ...parse(line)[0], ...(units && { units }) }, name = M.ordinary(item.query), search = C.alias(name) ?? name, i = { ...item, query: search };
+    return (await M.widen({ item: i, search, options: rank(i, [...extra, ...await ask(search)]), ask })).options[0];
+  };
+  // השמות מהצילום של דולב, בראש התוצאות: מוצר אחר שמתחיל באותה מילה לא מנצח את הפשוט
+  const sour = P('s1', 'מלח לימון 100גר שקית רמילוי', 3.9, 'BY_UNIT', '100 גרם', { brand: 'רמי לוי' }), vanilla = P('s2', 'סוכר וניל עשירייה רמילוי', 4.9, 'BY_UNIT', '100 גרם', { brand: 'רמי לוי' });
+  for (const [raw, want, extra] of [['כוס וחצי קמח רגיל', /^קמח חיטה לבן/], ['חצי כפית מלח', /^מלח שולחן/, [sour]], ['3 כפות סוכר', /^סוכר לבן/, [vanilla]], ['כוס-כוס ורבע חלב', /^חלב טרי 3%/], ['3 כפות (45 גרם) חמאה מומסת', /^(?!.*מלוחה)/], ['ביצה, טרופה', /^ביצים 12/], ['כפית ושלושת רבעי אבקת אפייה', /^אבקת אפייה/], ['100 גרם חמאה ללא מלח', /ללא מלח/]]) { const p = await best(raw, extra); assert.match(p.name, want, raw); assert.equal(p.sure, true, raw); }
+  // מילים שמשנות את המוצר לא הולכות לאיבוד, גם ברשימה רגילה
+  for (const [raw, want] of [['סוכר חום', /חום/], ['קמח מלא', /מלא/], ['קמח תופח', /תופח/], ['חמאה מלוחה', /מלוחה/], ['מלח גס', /גס/]]) { store[raw] ??= store[raw.split(' ')[0]]; for (const units of [true, false]) assert.match((await best(raw, [], units)).name, want, raw); }
+  assert.match((await best('קמח רגיל', [], false)).name, /^קמח חיטה לבן/); assert.equal(M.ordinary('רגיל'), 'רגיל');
+  assert.equal(rank(parse('מלח לימון')[0], [P('a', 'מלח שולחן', 1.8, 'BY_UNIT', ''), sour])[0].code, 's1'); assert.equal(rank(parse('מלח')[0], [sour])[0].sure, false);   // ביקשו אותו: הוא נבחר. לא ביקשו: שואלים
+}
+// ---- הסכום: מוצרים, משלוח וסך לתשלום ----
+{
+  const { bill, differences, split, rankQuotes } = globalThis.Sal.basket, R = (price, qty = 1, code = 'c' + price) => ({ on: true, qty, method: 'BY_UNIT', item: {}, pick: P(code, code, price, 'BY_UNIT', '1 ליטר', { barcode: '7290000000008' }) });
+  assert.deepEqual((({ products, delivery, total, big }) => [products, delivery, total, big])(bill({ sum: 76.3, delivery: 35.9 })), [76.3, 35.9, 112.2, 112.2]);   // הסל של דולב
+  assert.match(bill({ sum: 76.3 }).label, /לפני משלוח/); assert.equal(bill({ sum: 76.3 }).total, null); assert.equal(bill({ sum: 1, delivery: 2, site: { products: 80, delivery: 30, total: 110 } }).big, 110);
+  const site = { products: 14, items: [{ code: 'a', name: 'א', qty: 1, price: 6 }, { code: 'z', name: 'ישן', qty: 1, price: 10 }] }, d = differences([R(5, 2, 'a')], site); assert.deepEqual([d.extra, d.prices.length, d.qty.length, d.saved], [['ישן'], 1, 1, 2]);
+  assert.equal(rankQuotes([{ name: 'א', rows: [R(10)], delivery: 40 }, { name: 'ב', rows: [R(12)], delivery: 30 }]).full[0].name, 'ב');   // המשלוח הופך את הסדר
+  assert.deepEqual(rankQuotes([{ name: 'א', rows: [R(10)], delivery: 40 }, { name: 'ב', rows: [R(12)] }]).unknown, ['ב']);
+  const two = [[R(10), R(80)], [R(60), R(20)]]; assert.equal(split(two).saving, 50); assert.equal(split(two, { deliveries: [30, 30] }).saving, 20); assert.equal(split(two, { deliveries: [60, 60] }), null); assert.equal(split(two, { deliveries: [1, 1], minimums: [50, null] }), null);
+}
 console.log('ok');

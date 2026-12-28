@@ -1,6 +1,6 @@
 // בדף האפליקציה: אותו ממשק של מתאם, אבל כל פעולה מתבצעת בלשונית של אתר הרשת ברקע.
 (() => {
-  const Sal = globalThis.Sal, { fail } = Sal.site, STEP = { search: 'search', add: 'fill', loggedIn: 'login' }, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const Sal = globalThis.Sal, { fail } = Sal.site, STEP = { search: 'search', add: 'fill', loggedIn: 'login', bill: 'checkout' }, wait = (ms) => new Promise((r) => setTimeout(r, ms));
   function remote({ id, name, home, match, loginUrl, checkoutUrl }) {
     let tabId = null, opening = null;
     const send = (tab, method, args = []) => chrome.tabs.sendMessage(tab, { sal: id, method, args });
@@ -33,7 +33,7 @@
       };
       chrome.tabs.onUpdated.addListener(seen); chrome.tabs.onRemoved.addListener(gone);
     }
-    return { id, name, needsLogin: true, checkoutUrl, login, search: (...a) => call('search', ...a), add: (...a) => call('add', ...a), loggedIn: () => call('loggedIn') };
+    return { id, name, needsLogin: true, checkoutUrl, login, search: (...a) => call('search', ...a), add: (...a) => call('add', ...a), loggedIn: () => call('loggedIn'), bill: () => call('bill') };
   }
   const S = 'https://www.shufersal.co.il/online/he';
   Sal.chains.shufersal = remote({ id: 'shufersal', name: 'שופרסל', home: `${S}/`, match: 'https://www.shufersal.co.il/online/*', loginUrl: `${S}/login`, checkoutUrl: `${S}/cart/cartsummary` });

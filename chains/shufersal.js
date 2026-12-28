@@ -50,6 +50,15 @@
     const got = parseFloat(row.dataset.entryQty);
     if (!Number.isFinite(got) || Math.abs(got - qty) > .001) throw fail(`האתר עדכן לכמות ${got} במקום ${qty}`, { kind: 'qty', asked: qty, got });
   }
+  // הסכום מדף הסל. המבנה של הדף לא נבדק מול האתר, ולכן מתקבל רק אם כתובים בו שלושה סכומים שמסתדרים: מוצרים + משלוח = סך הכול.
+  async function bill() {
+    const r = await ask(`${BASE}/cart/cartsummary`, { credentials: 'include', cache: 'no-store' }); if (!r.ok || new URL(r.url).pathname.includes('/login')) throw fail('דף הסל לא נפתח', { kind: 'http', status: r.status });
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/html'); for (const e of doc.querySelectorAll('script,style')) e.remove();
+    const text = doc.body.textContent.replace(/\s+/g, ' '), cents = (t) => Math.round(parseFloat(t.replace(/,/g, '')) * 100), amounts = new Set([...text.matchAll(/\d[\d,]*\.\d{2}(?!\d)/g)].map((m) => cents(m[0])));
+    const after = (words) => [...text.matchAll(new RegExp(`(?:${words})[^\\d]{0,30}(\\d[\\d,]*\\.\\d{2})(?!\\d)`, 'g'))].map((m) => cents(m[1]));
+    for (const total of after('סה["״]כ לתשלום|סך הכ?ו?ל לתשלום|לתשלום|סה["״]כ')) for (const fee of after('משלוח')) if (fee < total && amounts.has(total - fee)) return { products: (total - fee) / 100, delivery: fee / 100, total: total / 100, items: null };
+    throw fail('לא הצלחתי לקרוא את הסכום מהסל באתר', { kind: 'shape' });
+  }
   // דף החשבון מפנה לדף ההתחברות כשאין חיבור.
   async function loggedIn() {
     const r = await ask(`${BASE}/my-account`, { credentials: 'include', cache: 'no-store' });
@@ -57,5 +66,5 @@
     fresh = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('meta[name="_csrf"]')?.content || null;
     return !new URL(r.url).pathname.includes('/login');
   }
-  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', checkoutUrl: `${BASE}/cart/cartsummary`, search, byBarcode, add, loggedIn };
+  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', checkoutUrl: `${BASE}/cart/cartsummary`, search, byBarcode, add, bill, loggedIn };
 })();

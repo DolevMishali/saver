@@ -47,9 +47,30 @@
     if (got == null) throw fail('האתר לא הוסיף את המוצר', { kind: 'not-added' });
     if (Math.abs(got - qty) > .001) throw fail(`האתר עדכן לכמות ${got} במקום ${qty}`, { kind: 'qty', asked: qty, got });
   }
+  // הסכום כפי שהסל של האתר מראה: כפתור "לתשלום" ושורת "מחיר משלוח". קוראים בלבד. בטלפון הסל מצויר רק אחרי שפותחים אותו.
+  const shekels = (e, after) => { for (const t of e ? [e.getAttribute('aria-label'), e.textContent] : []) { const m = String(t ?? '').replace(/\s+/g, ' ').match(new RegExp(after + '[^\\d]{0,12}(\\d[\\d,]*(?:\\.\\d+)?)')); if (m) return parseFloat(m[1].replace(/,/g, '')); } return null; };
+  async function bill() {
+    const s = await shop(), all = (q) => [...document.querySelectorAll(q)], isFee = (n) => /משלוח/.test(n ?? '');
+    let was = null, opened = false;
+    for (let i = 0; i < 24; i++) {
+      const pay = all('button,a,[role=button]').map((e) => shekels(e, 'לתשלום')).find((n) => n != null) ?? null;
+      const items = Object.values(s.state.cart.items ?? {}).filter((x) => !isFee(x.name)).map((x) => ({ code: String(x.id), name: x.name ?? '', qty: Number(x.amount), price: Number(x.price?.price) > 0 ? Number(x.price.price) : null, weighed: Number(x.prop?.by_kilo) === 1 }));
+      const fee = all('[aria-label*="מחיר משלוח"]').map((e) => shekels(e, 'לתשלום')).find((n) => n != null) ?? null, now = `${pay}|${fee}|${items.length}`;
+      if (pay != null && !s.state.cart.loadingCart && now === was) {
+        const products = +(pay - (fee ?? 0)).toFixed(2), listed = items.every((x) => x.price != null && !x.weighed) ? items.reduce((a, x) => a + x.price * x.qty, 0) : null;
+        // סכום גבוה ממחירי המוצרים שבסל אומר שקראנו משהו אחר, או שיש תוספת שלא הכרנו: לא מציגים אותו בתור מוצרים
+        if (products < 0 || (listed != null && products > listed + .05)) throw fail('הסכום באתר לא תואם למוצרים שבסל', { kind: 'shape' });
+        return { products, delivery: fee, total: fee == null ? null : pay, items };
+      }
+      was = now;
+      if (pay == null && i >= 2 && !opened) { opened = true; all('button,a,[role=button]').find((e) => /הסל שלי/.test(`${e.getAttribute('aria-label') ?? ''} ${e.textContent}`))?.click(); }
+      await wait(250);
+    }
+    throw fail('לא הצלחתי לקרוא את הסכום מהסל באתר', { kind: 'shape' });
+  }
   // המשתמש נטען רגע אחרי הדף, ולכן ממתינים לפני שקובעים שאין חיבור
   const loggedIn = async () => { const s = await shop(); for (let i = 0; i < 12; i++) { if (s.state.authuser?.user) return true; await wait(250); } return false; };
   // חלון הכניסה של האתר. עם checkout, האתר ממשיך אחריו לבד לדף התשלום.
   const askLogin = async (checkout) => { await shop(); window.$nuxt.$root.$emit('OpenLoginModal', ...(checkout ? [{ name: 'dashboard-checkout' }] : [])); };
-  (Sal.chains ??= {}).ramilevy = { id: 'ramilevy', name: 'רמי לוי', search, byBarcode, add, loggedIn, askLogin };
+  (Sal.chains ??= {}).ramilevy = { id: 'ramilevy', name: 'רמי לוי', search, byBarcode, add, bill, loggedIn, askLogin };
 })();

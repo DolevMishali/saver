@@ -11,7 +11,7 @@
     ? { get: async (k) => (await chrome.storage.local.get(k))[k], set: (k, v) => chrome.storage.local.set({ [k]: v }), del: (k) => chrome.storage.local.remove(k) }
     : { get: async (k) => { try { return JSON.parse(localStorage.getItem('sal:' + k) ?? 'null') ?? undefined; } catch { return undefined; } }, set: async (k, v) => { try { localStorage.setItem('sal:' + k, JSON.stringify(v)); } catch (e) { if (k !== 'log') Sal.log.fault('storage', { kind: 'full', name: e?.name }); /* ממשיכים בלי לזכור */ } }, del: async (k) => { try { localStorage.removeItem('sal:' + k); } catch { /* אין אחסון */ } } };
 
-  const { h, money, sum, draw, icon, picture, thumb, heading, PLUS, TICK, MIC, GEAR } = Sal.ui;
+  const { h, money, bill, draw, icon, picture, thumb, heading, PLUS, TICK, MIC, GEAR } = Sal.ui;
 
   const host = h('div', { id: 'sal-auto' });
   const root = host.attachShadow({ mode: 'open' });
@@ -76,7 +76,8 @@
     try {
       if (known && Sal.matcher.freshRequest(item.query) &&
           (key(known.query)!==key(item.query) || (known.name && !Sal.matcher.freshMatch(item.query,known)))) known=null;
-      let search = known?.query ?? alias(item.query) ?? item.query, options = await find(id, item, search, known?.code);
+      const name = Sal.matcher.ordinary(item.query);   // "קמח רגיל" מחפשים כ"קמח"
+      let search = known?.query ?? alias(name) ?? name, options = await find(id, item, search, known?.code);
       if (!options.length && search !== item.query) { search = item.query; options = await find(id, item, search); }
       if (known?.code && known.barcode && !options.some((o) => o.code === known.code)) {   // מוצר שנמצא לפי ברקוד לא תמיד מופיע בחיפוש לפי שם
         const p = await byCode(id, known.barcode); if (p?.code === known.code) options = rank({ ...item, query: search }, [...options, p], { cheap: cheapest, remembered: known.code, prefs, intent: item.query });
@@ -89,6 +90,8 @@
           options = more;
         }
       }
+      // לא נמצא, או שנמצאו רק מוצרים אחרים שמתחילים באותה מילה: מחפשים שוב בשם מתאים או פשוט יותר
+      if (!known) ({ search, options } = await Sal.matcher.widen({ item: search === name ? { ...item, query: name } : item, search, options, ask: (q) => chain(id).search(q), opts: { cheap: cheapest, prefs, intent: item.query } }));
       if (!options.length) Sal.log.fault('search', { kind: 'notfound', store: id, item: { q: search } });
       // הרגיל אזל או נעלם: המדיניות של הפריט קובעת אם לקחת תחליף, לדלג או לשאול. בכל מקרה השורה מסומנת.
       const d = decide(options, { known, policy: policyOf(item.query) });
@@ -485,8 +488,9 @@
   const toCheck = (id = cur) => items.filter((e) => waits(e, id).length);
   function summary() {
     const list = compare(ids.map((id) => ({ id, name: chain(id).name, rows: rowsOf(id) }))), odd = ids.length > 1 ? uneven(ids.map(rowsOf)) : [];
-    const fair = quotes().gap != null && ids.length > 1 && !odd.length && !lopsided() && list.every((x) => x.diff != null && !loading(x.id) && !openIn(x.id).length);
-    const order = [...list].sort((a, b) => a.sum - b.sum), gap = fair ? +(order[1].sum - order[0].sum).toFixed(2) : 0, win = gap ? order[0] : null;
+    const q = quotes(), pay = Object.fromEntries(q.full.map((x) => [x.id, x.payable])), dear = (x) => (q.delivered ? pay[x.id] : x.sum);   // כשדמי המשלוח ידועים, מכריעים לפי מה שמשלמים
+    const fair = q.gap != null && q.full.length === ids.length && ids.length > 1 && !odd.length && !lopsided() && list.every((x) => x.diff != null && !loading(x.id) && !openIn(x.id).length);
+    const order = [...list].sort((a, b) => dear(a) - dear(b)), gap = fair ? +(dear(order[1]) - dear(order[0])).toFixed(2) : 0, win = gap ? order[0] : null;
     const note = (x) => {
       const lost = lostIn(x.id), unsure = openIn(x.id);
       if (loading(x.id)) return 'מחפש…';
@@ -494,9 +498,9 @@
       if (unsure.length) return unsure.length === 1 ? `לבחור: ${unsure[0].item.query}` : `לבחור ${unsure.length} מוצרים`;
       const off = skippedIn(x.id).length; if (off) return off === 1 ? 'דילגתם על מוצר אחד' : `דילגתם על ${off} מוצרים`;
       if (x.unpriced) return x.unpriced === 1 ? 'בלי מוצר אחד שנשקל' : `בלי ${x.unpriced} שנשקלים`;
-      return odd.length ? 'אריזות שונות' : win === x ? `זול ב-${money(gap)}` : fair && !gap ? 'אותו מחיר' : 'הכול נמצא';
+      return odd.length ? 'אריזות שונות' : win === x ? `זול ב-${money(gap)}${q.delivered ? '' : ' לפני משלוח'}` : fair && !gap ? 'אותו מחיר' : 'הכול נמצא';
     };
-    return { list: list.map((x) => ({ ...x, note: note(x) })), odd, fair, gap, win };
+    return { list: list.map((x) => ({ ...x, note: note(x) })), odd, fair, gap, win, delivered: q.delivered };
   }
 
   // ---- מסך הבית ----
@@ -692,19 +696,20 @@
     if (location.hash.startsWith('#info/') && Object.hasOwn(Sal.documents,key)) documentSheet(key);
   }
 
+  const ship = (id) => ({ delivery: shopInfo(id).delivery ?? null, minimum: shopInfo(id).minimum ?? null });
   const quotes = () => Sal.basket.rankQuotes(ids.map(id => ({
     id, name: chain(id).name, rows: items.map(e => e.rows[id]),
-    delivery: chain(id).delivery ?? shopInfo(id).delivery, minimum: chain(id).minimum ?? shopInfo(id).minimum
+    ...ship(id)
   })));
   function listText(id, approval) {
-    const q = Sal.basket.quote({ rows: items.map(e => e.rows[id]) });
+    const q = Sal.basket.quote({ rows: items.map(e => e.rows[id]) }), b = Sal.basket.bill({ sum: q.sum, delivery: ship(id).delivery, partial: !q.full });
     const lines = items.map(e => {
       const r = e.rows[id];
       return r?.on ? [r.pick.name, r.pick.brand, kg(r) ? '' : r.pick.unit, '× ' + amount(r)].filter(Boolean).join(' · ')
         : asText(e.item) + ' (לא נכלל בחישוב)';
     });
     return [Sal.demo && 'הדגמה בלבד', (approval ? 'רשימה לאישור' : 'רשימת קניות') + ' · ' + items.length + ' פריטים',
-      ...lines.map(x => '• ' + x), q.count > q.unpriced && 'אומדן ב' + chain(id).name + ' עבור ' + (q.count - q.unpriced) + ' פריטים לפני משלוח: ' + money(q.sum),
+      ...lines.map(x => '• ' + x), q.count > q.unpriced && 'אומדן ב' + chain(id).name + ' עבור ' + (q.count - q.unpriced) + ' פריטים: ' + (b.total == null ? money(b.products) + ' לפני משלוח' : 'מוצרים ' + money(b.products) + ', משלוח ' + money(b.delivery) + (q.full ? ', סך הכול ' : ', סכום חלקי ') + money(b.total)),
       approval && 'הרשימה בסדר? אפשר לענות כאן באישור או לכתוב מה לשנות. האישור מתייחס לרשימה בלבד.'].filter(Boolean).join('\n');
   }
   function shareList(id = cur, approval = true) {
@@ -745,16 +750,16 @@
     const twin = new Set(alike().map((e) => e.item.query)), odd = uneven(ids.map(rowsOf));
     return twin.size ? common(ids.map((id) => items.map((e) => e.rows[id])), [...odd, ...items.map((e) => e.item.query).filter((q) => !twin.has(q))]) : null;
   }
-  const commonText = (part) => `ב-${part.count} ${part.count === 1 ? 'מוצר שזהה' : 'מוצרים שזהים'} בכל הרשתות לפי ברקוד: ${ids.map((id, i) => `${chain(id).name} ${money(part.sums[i])}`).join(', ')}${part.win >= 0 ? `. ${chain(ids[part.win]).name} זול ב-${money(part.gap)} בחלק הזה.` : '. אותו מחיר בחלק הזה.'}`;
+  const commonText = (part) => `ב-${part.count} ${part.count === 1 ? 'מוצר שזהה' : 'מוצרים שזהים'} בכל הרשתות לפי ברקוד: ${ids.map((id, i) => `${chain(id).name} ${money(part.sums[i])}`).join(', ')}${part.win >= 0 ? `. ${chain(ids[part.win]).name} זול ב-${money(part.gap)} בחלק הזה, לפני משלוח.` : '. אותו מחיר בחלק הזה.'}`;
   function showCompare() {
     if (!items.length) return;
     const exact = ids.length > 1 ? alike().length : 0, part = ids.length > 1 ? commonly() : null;
-    const {full,partial,delivered,gap} = quotes();
+    const {full,partial,delivered,unknown,gap} = quotes();
     const first = full[0];
     const title = !first ? 'אין כרגע סל מלא' : full.length === 1 ? 'סל מלא ב' + first.name :
-      gap === 0 ? 'מחיר זהה למוצרים' : gap == null ? 'הסלים שונים בהרכב' : 'כדאי להתחיל ב' + first.name;
+      gap == null ? 'הסלים שונים בהרכב' : gap === 0 ? delivered ? 'אותו מחיר, כולל משלוח' : 'אותו מחיר, לפני משלוח' : delivered ? 'כדאי להתחיל ב' + first.name : 'לפני משלוח, ' + first.name + ' זול יותר';
     const explain = !first ? 'פתחו את הפירוט כדי לראות מה חסר. אפשר לחזור לרשימה ולבחור חלופה.' :
-      gap > 0 ? money(gap) + ' פחות מהסל המלא ב' + full[1].name + (delivered ? ' כולל משלוח.' : ' במחירי המוצרים בלבד.') :
+      gap > 0 ? money(gap) + ' פחות מהסל המלא ב' + full[1].name + (delivered ? ' כולל משלוח.' : ' במחירי המוצרים בלבד. לא ידוע כמה עולה המשלוח ב' + unknown.join(' וב') + ', וזה יכול לשנות מי זול יותר.') :
       full.length > 1 && gap == null ? 'זהות המוצרים, הכמויות או הברקודים לא אומתה. בדקו את הפירוט לפני בחירה.' :
       partial.length && full.length===1 ? 'רק ב'+first.name+' יש מחיר לכל הרשימה. אי אפשר לקבוע איזו רשת זולה יותר.' :
       'כל הפריטים תומחרו. הזמינות והמחיר הסופי נקבעים באתר הרשת.';
@@ -775,16 +780,17 @@
                 p.promo && Sal.basket.line(r)<p.price*r.qty && 'כולל מבצע '+p.promo.qty+' ב־'+money(p.promo.price)].filter(Boolean).join(' · ') :
                 priceIssue(r)));
           }));
-        const count=q.count-q.unpriced;
+        const count=q.count-q.unpriced, b=Sal.basket.bill({sum:q.sum,delivery:q.delivery}), known=shopInfo(id);
         const issues=rows.map((r,i)=>priceIssue(r) && items[i].item.query+' · '+priceIssue(r)).filter(Boolean);
         const failed=items.filter(e=>e.rows[id]?.error);
         const retry=()=>{ close(); for(const e of failed){ delete e.rows[id]; search(e,[id]); } paint(); };
-        return h('article',{className:'offer'},h('div',{className:'between'},h('strong',{},q.name),h('b',{},count?money(delivered && q.payable!=null ? q.payable : q.sum):'לא ניתן לחשב סך הכול')),
+        return h('article',{className:'offer'},h('div',{className:'between'},h('strong',{},q.name),h('b',{},count?money(b.big):'לא ניתן לחשב סך הכול')),
+          count>0 && h('p',{className:'parts'},(q.full ? '' : 'סכום חלקי, בלי '+(items.length-count===1 ? 'מוצר אחד' : (items.length-count)+' מוצרים')+' · ')+(b.total==null ? 'מוצרים בלבד, לפני משלוח' : 'כולל משלוח · מוצרים '+money(b.products)+' + משלוח '+money(b.delivery))),
           issues.length>0 && h('div',{className:'issues'},issues.map(t=>h('p',{},t))),
           failed.length>0 && h('button',{className:'link',onclick:retry},'לנסות שוב ב'+q.name),
           count>0 && h('p',{className:'small'},'תומחרו '+count+' מתוך '+items.length+(q.short?' · מתחת למינימום':'')+(q.unpriced?' · חסר מחיר סופי':''),
             q.clubUnknown && ' · הטבת מועדון לא אומתה'),
-          h('p',{className:'small'},'משלוח '+(q.delivery==null?'לא ידוע':money(q.delivery))+' · מינימום '+(q.minimum==null?'לא ידוע':money(q.minimum))),
+          h('p',{className:'small'},[q.delivery==null?'משלוח לא ידוע':'דמי המשלוח כמו שהופיעו '+(Sal.demo?'בהדגמה':known.seen),known.pickup!=null && 'איסוף עצמי '+money(known.pickup),'מינימום '+(q.minimum==null?'לא ידוע':money(q.minimum))].filter(Boolean).join(' · ')),
           details,
           h('div',{className:'links'},h('button',{className:'link',onclick:()=>shareList(id,false)},'העתקת רשימה'),
             !Sal.demo && (Sal.openStore ? h('button',{className:'link',onclick:()=>Sal.openStore(id,site)},'פתיחת אתר הרשת') :
@@ -799,11 +805,11 @@
       }
       return [h('div',{className:'flow'},heading('h2',title),
         partial.length>0 && [...full,...partial].map(q=>h('div',{className:'overview'},h('b',{},q.name),
-          h('span',{},q.full ? money(q.sum)+(q.short?' · מתחת למינימום':'') : items.length===1 ? priceIssue(q.rows[0]) : 'חסר מחיר ל־'+(items.length-q.count+q.unpriced)+' פריטים'))),
+          h('span',{},q.full ? money(Sal.basket.bill(q).big)+(q.delivery==null?' לפני משלוח':' כולל משלוח')+(q.short?' · מתחת למינימום':'') : items.length===1 ? priceIssue(q.rows[0]) : 'חסר מחיר ל־'+(items.length-q.count+q.unpriced)+' פריטים'))),
         h('p',{},explain),
         exact > 0 && h('p',{className:'small'}, exact === items.length ? 'בכל השורות זה בדיוק אותו מוצר, לפי ברקוד.' : `ב-${exact} מתוך ${items.length} זה בדיוק אותו מוצר, לפי ברקוד.`),
         part && h('p',{}, commonText(part)),
-        h('p',{className:'small'},Sal.demo?'הדגמה בלבד · המחירים והמבצעים מומצאים.':'מלאי, מבצעים ומועדון לא אומתו. משלוח עשוי לשנות את הדירוג.'),
+        h('p',{className:'small'},Sal.demo?'הדגמה בלבד · המחירים והמבצעים מומצאים.':'מלאי, מבצעים ומועדון לא אומתו. כתובת או מועד אחר יכולים לשנות את המשלוח.'),
         h('p',{className:'small'},'פתיחת האתר לבד דורשת הוספה ידנית. הזמנה, תשלום, ביטול והחזר מתבצעים מול הרשת.'),
         full.length>0 && h('h3',{},'סלים מלאים'),full.map(offer),
         partial.length>0 && h('h3',{},'סלים חלקיים או מתחת למינימום'),partial.map(offer),
@@ -817,11 +823,11 @@
     const title = heading('h2', ''), sub = h('p', {}), tally = h('p', { className: 'small', hidden: true }); top.append(title, sub, tally);
     const close = sheet('השוואה בין הרשתות', '', (shut) => {
       compareDraw = () => {
-        const { list, odd, fair, gap, win } = summary();
-        title.textContent = win ? `${win.name} זול ב-${money(gap)}` : fair ? 'אותו מחיר' : 'אי אפשר להכריע';
+        const { list, odd, fair, gap, win, delivered } = summary();
+        title.textContent = win ? `${win.name} זול ב-${money(gap)}${delivered ? '' : ', לפני משלוח'}` : fair ? 'אותו מחיר' : 'אי אפשר להכריע';
         const kinds = items.map((e) => verdict(ids.map((id) => e.rows[id]))), exact = kinds.filter((k) => k === 'same').length;
         tally.hidden = !exact; tally.textContent = exact === items.length ? 'בכל השורות זה בדיוק אותו מוצר, לפי ברקוד.' : `ב-${exact} מתוך ${items.length} זה בדיוק אותו מוצר, לפי ברקוד.`;
-        sub.textContent = fair ? 'אותם מוצרים ואותן אריזות. לפני מבצעים ומשלוח.' : ids.some(loading) ? 'עוד מחפש מוצרים…' : ids.some((id) => lostIn(id).length) ? 'יש מוצר שלא נמצא באחת הרשתות.' : ids.some((id) => openIn(id).length) ? 'יש מוצר שעוד לא בחרתם.' : lopsided() ? 'דילגתם על מוצר רק באחת הרשתות.' : odd.length ? `הכמות שונה בין הרשתות: ${odd.join(', ')}.` : 'לא ניתן לאמת זהות וכמות של כל המוצרים.';
+        sub.textContent = fair ? `אותם מוצרים ואותן אריזות. ${delivered ? 'כולל משלוח, לפני מבצעים.' : 'לפני מבצעים ומשלוח.'}` : ids.some(loading) ? 'עוד מחפש מוצרים…' : ids.some((id) => lostIn(id).length) ? 'יש מוצר שלא נמצא באחת הרשתות.' : ids.some((id) => openIn(id).length) ? 'יש מוצר שעוד לא בחרתם.' : lopsided() ? 'דילגתם על מוצר רק באחת הרשתות.' : odd.length ? `הכמות שונה בין הרשתות: ${odd.join(', ')}.` : 'לא ניתן לאמת זהות וכמות של כל המוצרים.';
         grid.replaceChildren(...items.map((e, at) => {
           const rows = ids.map((id) => e.rows[id]), costs = rows.map((r) => (r?.on ? cost(r) : null)), isOdd = odd.includes(e.item.query), r = e.rows[cur], vs = variants(rows);
           // אריזות שונות: הזול נקבע לפי מחיר מנורמל (ל-100 גרם/לליטר), לא לפי מחיר האריזה
@@ -835,12 +841,12 @@
             rows.map((x, i) => h('span', { className: (costs[i] != null && costs[i] === min) || (perWin != null && pers[i].value === perWin) ? 'cost win' : 'cost' }, !x ? '…' : x.skip ? 'בלי' : !x.pick || !x.pick.inStock ? 'אין' : x.twin ? '–' : !x.on ? '?' : costs[i] == null ? 'בשקילה' : (about(x) ? 'כ-' : '') + costs[i].toFixed(2))));
         }));
         // פיצול שווה רק כשהחיסכון גדול מדמי משלוח נוספים אפשריים
-        const sp = fair ? split(ids.map((id) => items.map((e) => e.rows[id]))) : null;
+        const sp = fair ? split(ids.map((id) => items.map((e) => e.rows[id])), { deliveries: ids.map((id) => ship(id).delivery), minimums: ids.map((id) => ship(id).minimum) }) : null;
         // אי אפשר להכריע על כל הסל, אבל כן על המוצרים הזהים
         const part = !fair && !ids.some(loading) ? commonly() : null;
         end.replaceChildren(...[part && h('p', { className: 'small', role: 'status' }, commonText(part)),
           sp && sp.saving >= 10 && h('p', { className: 'small', role: 'status' },
-          `אם מפצלים (${sp.parts.map((p, i) => p.count ? `${p.count} ב${list[i].name}` : null).filter(Boolean).join(', ')}): ${money(sp.sum)}, חיסכון של ${money(sp.saving)} מול הסל הזול. לפני דמי משלוח נוספים, שיכולים למחוק את החיסכון.`),
+          `אם מפצלים (${sp.parts.map((p, i) => p.count ? `${p.count} ב${list[i].name}` : null).filter(Boolean).join(', ')}): ${money(sp.sum)}, חיסכון של ${money(sp.saving)} מול הסל הזול. ${sp.delivered ? 'כולל משלוח מכל רשת.' : 'לפני דמי משלוח נוספים, שיכולים למחוק את החיסכון.'}`),
           h('button',{className:'alt', onclick:()=>{shut();showCompare();}},'חזרה להשוואה')].filter(Boolean));
       };
       compareDraw(); return [top, h('div', { className: 'grid hd', style: cols }, h('span'), ids.map((id) => h('span', {}, chain(id).name))), grid, end];
@@ -892,19 +898,21 @@
     const parsed = list.map((g) => ({ ...(parse(g.line)[0] ?? { query: g.query, count: null, size: null, group: null }), units: true })), rows = list.map((g, i) => ({ g, item: parsed[i], on: false, res: null, el: h('button', { className: 'ing', role: 'checkbox' }) }));
     const info = h('p', { role: 'status' }, 'בודק מה יש בסופר…'), go = h('button', { className: 'go', disabled: true }, 'בודק…'); let left = rows.length;
     const found = (x) => x.res && ids.some((id) => certain(x.res[id]) && x.res[id].pick.inStock);
+    // נמצאו רק מוצרים שלא בטוח שהם המתאימים: אפשר להוסיף, והבחירה עצמה נעשית ברשימה
+    const maybe = (x) => !found(x) && ids.some((id) => x.res?.[id]?.options.some((o) => o.inStock));
     const show = (x) => {
-      const r = x.res?.[cur], hit = found(x), ok = r && certain(r) && r.pick.inStock, listed = items.some((e) => key(e.item.query) === key(x.item.query)), away = hit ? ids.filter((id) => !certain(x.res[id]) || !x.res[id].pick.inStock).map((id) => chain(id).name) : [];
+      const r = x.res?.[cur], sure = found(x), hit = sure || maybe(x), ok = r && certain(r) && r.pick.inStock, listed = items.some((e) => key(e.item.query) === key(x.item.query)), away = sure ? ids.filter((id) => !certain(x.res[id]) || !x.res[id].pick.inStock).map((id) => chain(id).name) : [];
       const need = x.g.raw && x.g.raw !== x.g.query ? `במתכון: ${x.g.raw}` : '';
       x.el.disabled = !hit; x.el.setAttribute('aria-checked', String(x.on)); x.el.onclick = () => { x.on = !x.on; show(x); count(); };
       x.el.replaceChildren(h('span', { className: 'tick' }, icon(TICK, 4)), thumb(ok ? r.pick.name : x.g.query, ok ? r.pick.image : null),
-        h('div', {}, h('span', { className: 'name' }, ok ? r.pick.name : x.g.query), h('span', { className: x.res && !hit ? 'sub bad' : 'sub' }, !x.res ? 'בודק…' : !hit ? 'לא נמצא בסופר' : !x.on ? (x.g.home ? 'בדרך כלל יש בבית' : 'יש בבית') : [need, listed && 'כבר ברשימה', away.length && `אין ב${away.join(', ')}`].filter(Boolean).join(', '))), h('b', {}, x.on && ok ? costText(r) : ''));
+        h('div', {}, h('span', { className: 'name' }, ok ? r.pick.name : x.g.query), h('span', { className: x.res && !hit ? 'sub bad' : 'sub' }, !x.res ? 'בודק…' : !hit ? 'לא נמצא בסופר' : !x.on ? [x.g.home ? 'בדרך כלל יש בבית' : 'יש בבית', listed && 'כבר ברשימה שלכם מקודם, ויישאר בה'].filter(Boolean).join(', ') : [need, !sure && 'לא בטוח איזה מוצר. בוחרים ברשימה', listed && 'כבר ברשימה', away.length && `אין ב${away.join(', ')}`].filter(Boolean).join(', '))), h('b', {}, x.on && ok ? costText(r) : ''));
     };
     const count = () => { const n = rows.filter((x) => x.on).length; go.disabled = !n || left > 0; go.textContent = left ? 'בודק…' : !n ? 'הכול כבר בבית' : n === 1 ? 'הוספת מוצר אחד לרשימה' : `הוספת ${n} מוצרים לרשימה`; };
     const close = sheet(title, '', () => [h('div', { className: 'top' }, heading('h2', title), info), h('div', { className: 'roll' }, rows.map((x) => x.el)), h('div', { className: 'end' }, go)]);
     go.onclick = () => { const pick = rows.filter((x) => x.on); close(); const undo = put(pick.map((x) => x.item), pick.map((x) => x.res)); ui.list.scrollTop = 0; say(pick.length === 1 ? 'מוצר אחד נוסף לרשימה' : `${pick.length} מוצרים נוספו לרשימה`, undo); };
     rows.forEach(async (x) => {
       show(x); const res = await Promise.all(ids.map((id) => lane(id, () => lookup(id, x.item))));
-      x.res = Object.fromEntries(ids.map((id, i) => [id, res[i]])); x.on = !x.g.home && found(x); left--; info.textContent = left ? `בודק מה יש בסופר… נשארו ${left}` : 'מורידים את הסימון ממה שכבר יש בבית.'; show(x); count();
+      x.res = Object.fromEntries(ids.map((id, i) => [id, res[i]])); x.on = !x.g.home && (found(x) || maybe(x)); left--; info.textContent = left ? `בודק מה יש בסופר… נשארו ${left}` : 'מורידים את הסימון ממה שכבר יש בבית.'; show(x); count();
     });
   }
 
@@ -975,7 +983,21 @@
   }
 
   function finish(id, good, failed) {
-    const shop = chain(id), n = good.length, { sum: total, unpriced } = Sal.basket.total(good.map((x) => x.r));
+    const shop = chain(id), n = good.length, { sum: total, unpriced } = Sal.basket.total(good.map((x) => x.r)), known = shopInfo(id);
+    const weighed = unpriced === 1 ? 'בלי מוצר אחד שנשקל בחנות' : unpriced ? `בלי ${unpriced} מוצרים שנשקלים בחנות` : null, sack = h('div', { className: 'sack', role: 'status' }), told = h('div', { className: 'told-site', role: 'status', hidden: true });
+    const estimate = (note) => sack.replaceChildren(...bill(Sal.basket.bill({ sum: total, delivery: known.delivery, partial: unpriced > 0 }), weighed, note).filter(Boolean));
+    // אחרי המילוי הסל של האתר הוא הקובע. מציגים את הסכומים שלו, ואומרים מה שונה ממה שחישבנו
+    async function real() {
+      estimate('קורא את הסכום מהסל באתר…');
+      let site; try { site = await shop.bill(); if (!(site?.products >= 0)) throw Sal.site.fail('אין סכום', { kind: 'shape' }); } catch (e) { Sal.log.fault('checkout', { store: id, error: e, quiet: true }); if (sack.isConnected) estimate('הסכום הסופי באתר'); return; }
+      if (!sack.isConnected) return;
+      sack.replaceChildren(...bill(Sal.basket.bill({ site }), site.items?.some((x) => x.weighed) && 'מה שנשקל יתעדכן לפי המשקל בפועל').filter(Boolean));
+      const d = Sal.basket.differences(good.map((x) => x.r), site), names = (l) => (l.length > 3 ? `${l.slice(0, 3).join(', ')} ועוד ${l.length - 3}` : l.join(', '));
+      const lines = [d.extra.length > 0 && `בסל באתר יש גם מה שלא מילאתי עכשיו: ${names(d.extra)}.`, d.prices.length > 0 && `מחיר שונה באתר: ${names(d.prices.map((x) => `${x.name} ${money(x.there)}, וכאן ${money(x.here)}`))}.`, d.qty.length > 0 && `כמות שונה באתר: ${names(d.qty.map((x) => `${x.name} ${x.there}, וכאן ${x.here}`))}.`,
+        d.saved > 0 && `המוצרים זולים באתר ב-${money(d.saved)} מסכום המחירים, כנראה בגלל מבצעים.`, !site.items && !unpriced && Math.abs(site.products - total) >= .05 && `המוצרים באתר עולים ${money(site.products)}, וחישבתי ${money(total)}.`].filter(Boolean);
+      told.replaceChildren(...lines.map((t) => h('p', {}, t))); told.hidden = !lines.length;
+      Sal.log.step('fill', { kind: 'bill', store: id, delivery: site.delivery != null, extra: d.extra.length, prices: d.prices.length });
+    }
     const left = items.filter((e) => { const r = e.rows[id]; return !r?.skip && !r?.twin && (!r?.on || waits(e, id).length); }), out = [...failed.map((f) => f.r.pick.name), ...left.map((e) => e.item.query)];
     if (left.length) { const row = left.map((e) => e.rows[id]), n = (f) => row.filter(f).length; Sal.log.fault('fill', { kind: 'left', store: id, items: left.map((e) => ({ q: e.item.query })), missing: n((r) => !r?.pick), soldOut: n((r) => r?.pick && !r.pick.inStock), notSure: n((r) => r?.pick?.inStock && !r.on) }); }
     const off = skippedIn(id).map((e) => e.item.query), swapped = good.filter(({ r }) => r.granted).map(({ r }) => `${r.pick.name} (${r.substitute})`);
@@ -984,11 +1006,12 @@
     // הכפתור רק מוביל לדף התשלום. האפליקציה לא לוחצת שם על כלום: הזמנה ותשלום הם של המשתמש בלבד.
     view('done', h('div', { className: 'screen' }, h('div', { className: 'title' }, heading('h1', n ? out.length || off.length ? 'הסל התמלא חלקית' : 'הסל מוכן' : 'הסל לא התמלא'), h('p', { role: 'status' }, !n ? failed[0]?.why ?? '' : (n === 1 ? 'מוצר אחד מחכה' : `${n} מוצרים מחכים`) + ` ב${shop.name}`)),
       h('div', { className: 'show' }, h('div', { className: 'peek', 'aria-hidden': 'true' }, good.slice(0, 4).map(({ r }, i) => { const p = h('span', { className: 'pic', style: `left:${AT[i][0]}%;bottom:calc(min(270px,72%) - 34px + ${AT[i][2]}px);transform:rotate(${AT[i][1]}deg)` }, picture(r.pick.name, r.pick.image)); return p; })),
-        h('div', { className: 'sack' }, h('span', {}, 'סכום משוער'), sum(total), h('span', { className: 'small' }, unpriced === 1 ? 'בלי מוצר אחד שנשקל בחנות' : unpriced ? `בלי ${unpriced} מוצרים שנשקלים בחנות` : 'הסכום הסופי באתר'))),
-      h('div', { className: 'end white' }, out.length > 0 && h('p', { className: 'bad' }, `לא נכנסו לסל: ${out.join(', ')}${n && failed[0] ? ` (${failed[0].why})` : ''}`), failed.length > 0 && h('button', { className: 'link small', onclick: () => report(failed[0].fault) }, 'דיווח על תקלה'),
+        sack),
+      h('div', { className: 'end white' }, told, out.length > 0 && h('p', { className: 'bad' }, `לא נכנסו לסל: ${out.join(', ')}${n && failed[0] ? ` (${failed[0].why})` : ''}`), failed.length > 0 && h('button', { className: 'link small', onclick: () => report(failed[0].fault) }, 'דיווח על תקלה'),
         off.length > 0 && h('p', {}, `דילגתם: ${off.join(', ')}`), swapped.length > 0 && h('p', {}, `תחליפים: ${swapped.join(', ')}`),
         !n ? h('button', { className: 'go ink', onclick: () => fill(id) }, 'לנסות שוב') : shop.openCheckout ? h('button', { className: 'go ink', onclick: async () => { try { await shop.openCheckout(); } catch (e) { Sal.log.fault('checkout', { store: id, error: e }); } } }, pay) : app ? h('a', { className: 'go ink', href: shop.checkoutUrl, target: '_blank' }, pay) : [h('a', { className: 'go ink', href: shop.checkoutUrl }, pay), h('button', { className: 'alt', onclick: () => location.reload() }, 'הצגת הסל')],
         h('button', { className: 'alt', onclick: back }, 'שכחתי משהו, חזרה לרשימה'), h('p', { className: 'small mid' }, n && Sal.native && !shop.needsLogin ? `אם עוד לא נכנסתם לחשבון, ${shop.name} תבקש את זה עכשיו. ההזמנה והתשלום רק בידיים שלכם.` : 'ההזמנה והתשלום רק בידיים שלכם.'))));
+    if (n && shop.bill) real(); else if (n) estimate('הסכום הסופי באתר'); else sack.replaceChildren(h('span', {}, 'שום דבר לא נכנס לסל'));
   }
 
   // ---- הגדרות ----

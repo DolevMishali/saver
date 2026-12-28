@@ -23,6 +23,24 @@
       payable: !full || short || delivery == null ? null : +(t.sum + delivery).toFixed(2),
       clubUnknown: rows.some(r => r?.pick?.promo?.club && !r.memberVerified) };
   }
+  // הסכום שמותר להציג בגדול. עם משלוח ידוע: סך הכול לתשלום. בלי: מחיר המוצרים, והתווית אומרת שזה לפני משלוח.
+  // partial: יש מוצר שהמחיר שלו לא בסכום (נשקל, חסר או מחכה לבחירה), ולכן זה לא נקרא סך הכול.
+  // site: מה שנקרא מהסל באתר הרשת אחרי המילוי ({ products, delivery, total }), והוא גובר על כל חישוב שלנו.
+  function bill({ sum, delivery = null, site = null, partial = false }) {
+    const b = site ? { products: site.products, delivery: site.delivery, total: site.total } : { products: sum, delivery, total: delivery == null ? null : +(sum + delivery).toFixed(2) };
+    return { ...b, site: !!site, big: b.total ?? b.products, label: b.total == null ? partial ? 'סכום חלקי, לפני משלוח' : 'מוצרים בלבד, לפני משלוח' : partial ? 'סכום חלקי, כולל משלוח' : site ? 'סך הכול לתשלום בסל באתר' : 'סך הכול משוער, כולל משלוח' };
+  }
+  // מה שונה בין הסל באתר למה שהאפליקציה חישבה. rows: מה שמילאנו. site.items: [{ code, name, qty, price }]
+  function differences(rows, site) {
+    const mine = new Map(rows.map((r) => [String(r.pick.code), r])), prices = [], extra = [], qty = [];
+    for (const x of site.items ?? []) {
+      const r = mine.get(String(x.code)); if (!r) { extra.push(x.name || 'מוצר נוסף'); continue; }
+      if (x.price != null && r.pick.price != null && Math.abs(x.price - r.pick.price) >= .01) prices.push({ name: r.pick.name, here: r.pick.price, there: x.price });
+      if (Math.abs(x.qty - r.qty) > .001) qty.push({ name: r.pick.name, here: r.qty, there: x.qty });
+    }
+    const listed = site.items?.every((x) => x.price != null && !x.weighed) ? site.items.reduce((a, x) => a + x.price * x.qty, 0) : null;
+    return { prices, extra, qty, saved: listed != null && listed - site.products >= .05 ? +(listed - site.products).toFixed(2) : 0 };
+  }
   // אותו ברקוד. בלי core/barcode.js נדרשת גם אריזה זהה.
   const identical = (p, q) => (Sal.barcode ? Sal.barcode.same(p, q) : !!p.barcode && String(p.barcode) === String(q.barcode)
     && (p.unit === q.unit || (Sal.matcher?.detail(p) && Sal.matcher.detail(p) === Sal.matcher.detail(q))));
@@ -38,7 +56,7 @@
       const s = b.rows[i];
       return identical(r.pick, s.pick) && r.method === s.method && r.qty === s.qty;
     });
-    return { full, partial, delivered, gap: same ? +(value(b) - value(a)).toFixed(2) : null };
+    return { full, partial, delivered, unknown: full.filter(q => q.delivery == null).map(q => q.name), gap: same ? +(value(b) - value(a)).toFixed(2) : null };
   }
 
   function total(rows) {
@@ -76,7 +94,7 @@
   // פיצול: כל פריט ברשת שבה הוא הזול ביותר. lists מיושרות לפי מיקום הפריט.
   // מחזיר null אם אי אפשר להכריע: רשת אחת, פריט בלי מחיר ידוע באף רשת,
   // או שכל הזולים באותה רשת (אז אין חיסכון מפיצול). saving מול הסל השלם הזול ביותר.
-  function split(lists, { skip = [], extraDelivery = null } = {}) {
+  function split(lists, { skip = [], extraDelivery = null, deliveries = null, minimums = [] } = {}) {
     if (skip.length) return null;   // אריזות שונות בין רשתות: הפיצול לא משווה אותה כמות
     if (lists.length < 2 || !lists[0].length) return null;
     const parts = lists.map(() => ({ count: 0, sum: 0 }));
@@ -96,6 +114,12 @@
     const sums = lists.map((rows) => total(rows)).filter((t) => t.count > 0 && t.count === lists[0].length && !t.missing && !t.unpriced).map((t) => t.sum);
     if (sums.length < 2) return null;
     const sum = +used.reduce((a, p) => a + p.sum, 0).toFixed(2);
+    if (parts.some((p, j) => p.count && minimums[j] != null && p.sum < minimums[j])) return null;   // חלק שלא מגיע למינימום אי אפשר להזמין
+    // כשדמי המשלוח של כל הרשתות ידועים, פיצול משלם אותם פעמיים והסל השלם פעם אחת
+    if (deliveries?.length === lists.length && deliveries.every((d) => d != null) && sums.length === lists.length) {
+      const whole = Math.min(...sums.map((s, j) => s + deliveries[j])), both = +(sum + parts.reduce((a, p, j) => a + (p.count ? deliveries[j] : 0), 0)).toFixed(2), left = +(whole - both).toFixed(2);
+      return left <= 0 ? null : { sum: both, saving: left, delivered: true, parts: parts.map((p) => ({ count: p.count, sum: +p.sum.toFixed(2) })) };
+    }
     const saving = +(Math.min(...sums) - sum - (extraDelivery ?? 0)).toFixed(2);   // משלוח נוסף ידוע נגרע מהחיסכון
     if (saving <= 0) return null;
     return { sum, saving, parts: parts.map((p) => ({ count: p.count, sum: +p.sum.toFixed(2) })) };
@@ -142,5 +166,5 @@
     const named = verdict === 'other' && new Set(found.map(sig)).size < 2;   // אותו שם ואותו גודל, של יצרן אחר
     return picks.map((p) => (p ? { name: named && p.brand ? `${p.name}, ${p.brand}` : p.name, unit: p.unit ?? '', per: perUnit(p) } : null));
   }
-  Sal.basket = { line, quote, rankQuotes, total, compare, uneven, split, common, perUnit, variants };
+  Sal.basket = { line, bill, differences, quote, rankQuotes, total, compare, uneven, split, common, perUnit, variants };
 })();

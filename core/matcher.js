@@ -24,6 +24,34 @@
     return p.produce === true || p.method === 'BY_WEIGHT' || ['עגבניות שרי','תפוח עץ','בצל יבש','פלפל מתוק'].map(key).includes(name);
   }
 
+  // ---- מצרכי יסוד ----
+  // כשכותבים רק "מלח" מתכוונים למלח שולחן, לא למלח לימון. plain: המילים שמותר לראות ליד השם והמוצר עדיין הפשוט. כל מילה אחרת אומרת שזה מוצר אחר.
+  // seek: איך לחפש שוב כשהמוצר הפשוט לא הופיע בתוצאות.
+  const set = (t) => new Set(t.toLowerCase().split(' ').filter(Boolean).map(stem));
+  const NEUTRAL = set('מעולה איכותי איכותית מובחר מובחרת מובחרים קלאסי קלאסית פרימיום premium בשקית שקית בצנצנת צנצנת בקבוק בבקבוק קרטון בקרטון לחיץ בואקום ואקום עשירייה עשיריות עשיריית שישייה מארז אריזה חבילה כשר כשלפ לפסח ללס בדץ מהדרין חדש מבצע מחיר בפיקוח גרם גר ג קג קילו מל ליטר ל יח יחידות יחידה');
+  const BASICS = Object.entries({
+    מלח: ['שולחן דק ים בישול מיודד מועשר ביוד', 'מלח שולחן'], סוכר: ['לבן דק', 'סוכר לבן'], 'סוכר לבן': ['דק', 'סוכר'],
+    קמח: ['חיטה לבן בהיר מנופה לכל מטרה רב תכליתי', 'קמח לבן'], 'קמח לבן': ['חיטה בהיר מנופה לכל מטרה רב תכליתי', 'קמח חיטה לבן'],
+    חמאה: ['ללא מלח מתוקה 82% טבעית תנובה טרה', 'חמאה ללא מלח'], 'חמאה ללא מלח': ['מתוקה 82% טבעית', 'חמאה'],
+    חלב: ['טרי 3% הומוגני מפוסטר', 'חלב 3%'], שמן: ['קנולה מזוכך צמחי לבישול לטיגון', 'שמן קנולה'], 'שמן קנולה': ['מזוכך צמחי לבישול לטיגון', 'שמן קנולה מזוכך'], 'שמן זית': ['כתית זך', 'שמן זית כתית'],
+    ביצים: ['גדול גדולות טריות L M XL', 'ביצים L'], 'שמנת מתוקה': ['להקצפה 38% 32% עמידה', 'שמנת להקצפה'], יוגורט: ['טבעי לבן 3% 1.5% ביו', 'יוגורט לבן'],
+    'אבקת אפייה': ['', null], 'סוכר וניל': ['', null], 'סודה לשתייה': ['', null], קורנפלור: ['עמילן תירס', null], 'אבקת סוכר': ['', null],
+    שמרים: ['יבשים אינסטנט', 'שמרים יבשים'], 'שמרים יבשים': ['אינסטנט סטיק', null], קקאו: ['אבקת 100%', 'אבקת קקאו'], 'אבקת קקאו': ['100%', 'קקאו'], דבש: ['טהור טבעי מפרחי פרחי בר הדרים', 'דבש טהור'],
+    'פלפל שחור': ['טחון גרוס', 'פלפל שחור טחון'], פפריקה: ['מתוקה טחונה אדומה', 'פפריקה מתוקה'], 'פפריקה מתוקה': ['טחונה אדומה', null], אורז: ['לבן ארוך פרסי קלאסי', 'אורז פרסי'], 'רסק עגבניות': ['טבעי מרוכז 22% 28%', null], 'פירורי לחם': ['זהובים', null], 'שוקולד מריר': ['60% 70% 72%', null], חומץ: ['סינתטי לבן 5%', 'חומץ לבן']
+  }).map(([name, [plain, seek]]) => ({ name, q: key(name), plain: set(plain), seek }));
+  const BASIC = new Map(BASICS.map((b) => [b.q, b])), basic = (query) => BASIC.get(key(query)) ?? null;
+  // מילים שאומרות שזה מוצר אחר, אלא אם ביקשו אותן. מילה שלא מוכרת (למשל שם חברה שהרשת לא מסרה) היא רק ספק.
+  const OTHER = set('לימון למדיח מדיח מטחנה הימלאיה וניל חום חומה דמררה גולדן אבקת אבקה טבליות סוכריות סוכרלוז ממתיק תופח מלא מלאה כוסמין כוסמת שיפון תירס פיצה פוקצה פסטה לפסטה דורום עוגיות לעוגיות שקדים חלה לחם שמרים חומוס אורז תפוחי קוקוס סויה שיבולת שועל אגוז אגוזים בוטנים שומשום זית חמניות אבוקדו זרעי ענבים מלוח מלוחה רכה למריחה ממרח מרגרינה בטעם רוטב מרק חטיף עמיד עמידה דל נטול ללא מופחת מועשר מעושנת חריפה חריף בשמן מרוקאית הונגרית גס שום סלרי עשבי תיבול טריים אטריות פתיתים בסמטי יסמין לסושי סושי בלסמי בן יין תפוחים חלב שוקו בתוספת קליפות תפוז למילוי פרווה צמחית לבישול');
+  // מילים שלא משנות מה המוצר: אריזה, משקל ושם החברה. אחוזים כן משנים.
+  const dull = (w, brand) => NEUTRAL.has(w) || FILLER.has(w) || /^[\d.*x+]+(?:גר?|גרמ|קג|מל|ל|יח)?$/.test(w) || brand.some((b) => same(b, w)) || /^[מ]?[\d.]+$/.test(w);
+  // המוצר הפשוט של מצרך יסוד: true. מוצר אחר שרק מתחיל באותה מילה: false. יש בשם מילה לא מוכרת: 'maybe'. null כשהבקשה היא לא מצרך יסוד.
+  function plainOf(query, p) {
+    const b = basic(query); if (!b) return null; const q = b.q.split(' '), brand = [...words(p.brand).map(stem), ...['רמי', 'לוי', 'רמילוי']];
+    const all = words(cleanPercent(p.name)).map(stem); if (!q.every((t) => all.some((w) => same(t, w)))) return false;
+    const more = all.filter((w) => !q.some((t) => same(t, w)) && !b.plain.has(w) && !dull(w, brand));
+    return !more.length ? true : more.some((w) => OTHER.has(w)) ? false : 'maybe';
+  }
+
   const isProduce = (item, p) => p.produce || PRODUCE.has(key(item.query));
   const MEAT = /עוף|בשר|בקר|הודו|סלמון|דג|פילה|שניצל|כבש|טחון|סטייק|פרגית/;
   // כמה קונים בדרך כלל מדבר שנמכר במשקל, כשלא כתבו כמות (בק"ג)
@@ -90,7 +118,7 @@
 
   function packPlan(query, item, rows, preferred) {
     if (!/^(?:חלב|קפה|נס קפה|קפסולות קפה|פולי קפה)(?: |$)/.test(query)) return null;
-    const explicit = item.size && item.size.value + item.size.unit;
+    const explicit = item.size && !item.units && item.size.value + item.size.unit;   // במתכון "200 מ\"ל חלב" הם כמה צריך, לא גודל הקרטון
     const groups = new Map();
     for (const [id,row] of Object.entries(rows)) {
       for (const p of row.options) {
@@ -111,6 +139,9 @@
     return {choices,target,explicit};
   }
 
+  const FREE = ['ללא', 'בלי', 'נטול', 'נטולת', 'לא'].map(stem);
+  // "קמח רגיל" הוא קמח. "רגיל" לא כתוב על שום אריזה, ולכן לא מחפשים אותו.
+  const ordinary = (query) => { const all = String(query).split(' '), left = all.filter((w) => !/^(?:רגיל|רגילה|רגילים|רגילות|פשוט|פשוטה|פשוטים|סטנדרטי|סטנדרטית)$/.test(w)); return left.length && left.length < all.length ? left.join(' ') : query; };
   function score(item, p, rank, remembered, wish) {
     const qRaw = words(cleanPercent(item.query));
     const negated = new Set(); qRaw.forEach((w, i) => { if (['לא', 'בלי', 'ללא'].includes(w) && qRaw[i + 1]) negated.add(stem(qRaw[i + 1])); });
@@ -122,11 +153,16 @@
     const nRaw = words(cleanPercent(p.name)), n = all.filter((w) => (!FILLER.has(w) && !liked.has(w)) || q.includes(w));
     const hay = [...n, ...words(`${p.brand} ${p.description}`).map(stem)];
     const hit = q.filter((t) => hay.some((h) => same(t, h))).length / (q.length || 1);
-    const head = !!n[0] && q.some((t) => same(t, n[0]));
-    const extra = n.filter((w) => !q.some((t) => same(t, w)));
+    const lead = n.filter((w, i) => !(brand.some((b) => same(b, w)) && !q.includes(w) && n.slice(0, i).every((x) => brand.some((b) => same(b, x)))));   // "תנובה חלב טרי": שם החברה בהתחלה לא אומר שזה מוצר אחר
+    const plain = p.inStock ? plainOf(item.query, p) : null, first = plain === true ? all.find((w) => q.some((t) => same(t, w))) : lead[0];
+    const head = !!first && q.some((t) => same(t, first));
+    const extra = n.filter((w) => !q.some((t) => same(t, w)) && plain !== true);
+    // "חמאה ללא מלח": מוצר שכתוב בו "ללא מלח" הוא בדיוק מה שביקשו, ו"מלוחה" לא
+    const denied = [...negated].some((w) => all.some((h, i) => (same(w, h) || (w === 'מלח' && h === 'מלוח')) && !FREE.includes(all[i - 1])));
     let s = hit * 50 - rank * .6 + (head ? 15 : 0) - Math.min(extra.length, 4) * 2;
     if (!extra.length && hit === 1) s += 22;
     if (qRaw.every((t) => nRaw.includes(t))) s += 4;
+    if (plain === true) s += 12 - .8 * n.filter((w) => !q.some((t) => same(t, w))).length - (item.units && p.price > 0 ? Math.min(8, p.price / 4) : 0); else if (plain === false) s -= 14;   // מצרך יסוד: קודם המוצר הפשוט, ובמתכון גם לא אריזת ענק
     const special = extra.filter((w) => SPECIAL.includes(w)).length;
     s -= special * 9;
     if (p.method === 'BY_WEIGHT') s += item.size?.unit === 'g' ? 14 : isProduce(item, p) || MEAT.test(p.name) ? 8 : -8;
@@ -140,8 +176,8 @@
     if (remembered === p.code) s += p.inStock ? 200 : 60;
     if (hit === 1) s += wanted.length * 34;   // חזק מהבונוס על שם מדויק, חלש מהזיכרון
     if (shun) s -= 60;
-    if ([...negated].some((w) => hay.some((h) => same(w, h)))) s -= 45;   // "חומוס לא חריף" לא בוחר חריף
-    return { score: s, fit: hit === 1, sure: hit === 1 && head && p.inStock && (!shun || remembered === p.code) && ![...negated].some((w) => hay.some((h) => same(w, h))), special, liked: wanted.length, shun };
+    if (denied) s -= 45; else if (negated.size && FREE.some((w) => all.includes(w))) s += 10;   // "חומוס לא חריף" לא בוחר חריף
+    return { score: s, fit: hit === 1, plain, sure: hit === 1 && head && (plain !== false || remembered === p.code) && p.inStock && (!shun || remembered === p.code) && !denied, special, liked: wanted.length, shun };
   }
 
   function rank(item, products, { cheap = false, remembered = null, prefs = null, intent = item.query } = {}) {
@@ -163,6 +199,32 @@
       }
     }
     return list;
+  }
+
+  // ---- כשהחיפוש הראשון לא הביא את מה שהתכוונו אליו ----
+  // מילים שאפשר לוותר עליהן ועדיין לקנות את אותו מצרך. "יבש", "מלא", "חום", "חריף" ו"ללא" לא כאן: הן משנות את המוצר.
+  const SOFT = new Set('יפני יפנית איטלקי איטלקית צרפתי צרפתית יווני יוונית ספרדי תאילנדי הולנדי בלגי טהור טהורה טבעי טבעית אמיתי אמיתית כהה בהיר בהירה דק דקה גס גסה גרוס גרוסה טחון טחונה כתית מהיר מהירה הכנה ביתי ביתית עדין עדינה עדינים שלם שלמה שלמים לבישול לאפייה להקצפה משובח מרוכז קלאסי קלאסית'.split(' '));
+  function simpler(query) {
+    const all = String(query).split(' ').filter(Boolean), out = [], add = (list, soft) => { const q = list.join(' '); if (list.length && q !== query && !out.some((x) => x.query === q)) out.push({ query: q, soft }); };
+    add(all.filter((w, i) => !i || !SOFT.has(w)), true);
+    for (let n = all.length - 1; n > 0; n--) { const left = all.slice(0, n); if (/^(?:ללא|בלי|עם|של)$/.test(left.at(-1))) continue; add(left, all.slice(n).every((w) => SOFT.has(w))); }
+    return out.slice(0, 3);
+  }
+  // ask: פונקציית החיפוש של הרשת. מחזיר { search, options }: search הוא החיפוש שבו המוצר שנבחר באמת מופיע.
+  async function widen({ item, search, options, ask, opts = {} }) {
+    const good = (list) => list.some((o) => o.sure && o.plain !== false), b = basic(search) ?? basic(item.query), intent = { ...opts, intent: opts.intent ?? item.query };
+    if (b?.seek && !options.some((o) => o.plain === true)) {   // רק מוצרים אחרים שמתחילים באותה מילה, למשל "חמאה מלוחה"
+      const more = await ask(b.seek), codes = new Set(more.map((p) => p.code)), all = rank({ ...item, query: search }, [...more, ...options.filter((o) => !codes.has(o.code))], intent);
+      if (all[0]?.plain && all[0].sure) return { search: codes.has(all[0].code) ? b.seek : search, options: all };
+      if (!options.length && all.length) ({ search, options } = { search: b.seek, options: all });
+    }
+    if (good(options) || (options.length && !item.units)) return { search, options };   // ברשימה רגילה שואלים לפי מה שנמצא. במתכון מנסים קודם שם פשוט יותר
+    for (const x of simpler(search)) {
+      const more = await ask(x.query); if (!more.length) continue;
+      const list = rank({ ...item, query: x.soft ? x.query : search }, more, intent);
+      if (list.length && (good(list) || !options.length)) { ({ search, options } = { search: x.query, options: list }); if (good(list)) break; }
+    }
+    return { search, options };
   }
 
   function wanted(item, p) {
@@ -210,5 +272,5 @@
     const s = fixedStep(p, r.method);
     return s ? { ...r, qty: +(Math.max(1, Math.ceil(r.qty / s - 1e-6)) * s).toFixed(3) } : r;
   }
-  Sal.matcher = { freshMatch, freshRequest, packPlan, detail, packLabel, rank, quantity, step, portions, packPrice, packSize, packUnits, specials, FILLER, key };
+  Sal.matcher = { basic, plainOf, simpler, widen, ordinary, freshMatch, freshRequest, packPlan, detail, packLabel, rank, quantity, step, portions, packPrice, packSize, packUnits, specials, FILLER, key };
 })();

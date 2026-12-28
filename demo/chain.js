@@ -34,7 +34,7 @@
   const code13 = (n) => { const d = '729999' + String(n).padStart(6, '0'); return d + (10 - [...d].reduce((s, c, i) => s + c * (i % 2 ? 3 : 1), 0) % 10) % 10; };
   // rate: יחס המחירים לעומת הרשימה. gone: מוצר שאין ברשת הזו.
   function shop(id, name, needsLogin, rate, gone, own) {
-    let inside = false;
+    let inside = false; const cart = new Map();
     const products = LIST.filter(([n]) => n !== gone).map(([title, base, unit, art, color, method = U, out], i) => ({ code: `${id}_${i}`, barcode: method === U ? code13(LIST.findIndex(([n]) => n === title) + (/אחיד/.test(title) ? own * 1000 : 0)) : null, branch: 'סניף הדגמה', promo: title === 'פסטה פנה' ? { qty: 2, price: 10, from: 0, until: Date.UTC(2030, 0), verified: true } : null, name: title, description: '', brand: '', unit, price: +(base * (1 + rate * ((i % 5) - 1))).toFixed(1), method,
       sellBy: method === W ? [W, U] : [method], qtyStep: null, ppu: 0, ppuBase: '', image: ART[art](color), inStock: !out, produce: method === W, inCart: null }));
     if (id === 'shufersal') products.reverse(); // Opposite result order exercises shared pack selection.
@@ -49,7 +49,8 @@
         return hits.filter(([, c]) => c === max).map(([p]) => ({ ...p }));
       },
       async byBarcode(barcode) { await wait(200); return products.filter((p) => p.barcode === barcode).map((p) => ({ ...p })); },
-      async add(code) { await wait(750); if (!products.find((p) => p.code === code)?.inStock) throw new Error('המוצר אזל מהמלאי'); } };
+      async add(code, method, qty) { await wait(750); const p = products.find((x) => x.code === code); if (!p?.inStock) throw new Error('המוצר אזל מהמלאי'); cart.set(code, { p, qty, method }); },
+      async bill() { await wait(400); const items = [...cart.values()].map(({ p, qty }) => ({ code: p.code, name: p.name, qty, price: p.price, weighed: p.method !== U })), all = Sal.basket.total([...cart.values()].map(({ p, qty, method }) => ({ on: true, pick: p, qty, method }))).sum; return { products: all, delivery: 35.9, total: +(all + 35.9).toFixed(2), items }; } };
   }
   Sal.chains.shufersal = shop('shufersal', 'שופרסל', true, .02, 'חומוס', 1);
   Sal.chains.ramilevy = shop('ramilevy', 'רמי לוי', false, -.04, 'שמנת לבישול 15%', 2);

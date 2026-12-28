@@ -44,10 +44,31 @@ export const SCENES = {
     await h.until('איזו שמנת?'); assert.match(await h.text(), /קוטג/); await h.click('לבישול'); await h.until(async () => /15%|לבישול/.test(await h.row('שמנת') ?? '') && !(await h.text()).includes('איזו שמנת?')); await h.ready();
     await sleep(500); await p.kill(); await p.start(); await h.ready(); assert.match(await h.row('שמנת'), /לבישול/); assert.doesNotMatch(await h.text(), /איזו שמנת\?/);
   },
-  async 'אותו מוצר לפי ברקוד: סלים מלאים, מי זול ובכמה, ומשלוח לא ידוע נאמר לפני שבוחרים'(p, h) {
+  async 'אותו מוצר לפי ברקוד: סלים מלאים, מי זול ובכמה, והמשלוח בתוך הסכום'(p, h) {
     await h.list(BASIC); await h.click('השוואת מחירים'); await h.until('כדאי להתחיל ברמי לוי'); const t = await h.text(); await p.shot('04-compare');
-    assert.match(t, /1\.50 ₪ פחות מהסל המלא בשופרסל במחירי המוצרים בלבד/); assert.match(t, /בכל השורות זה בדיוק אותו מוצר, לפי ברקוד/); assert.match(t, /משלוח לא ידוע/); assert.match(t, /מינימום לא ידוע/);
+    assert.match(t, /1\.50 ₪ פחות מהסל המלא בשופרסל כולל משלוח/); assert.match(t, /בכל השורות זה בדיוק אותו מוצר, לפי ברקוד/); assert.match(t, /76\.40 ₪כולל משלוח · מוצרים 40\.50 ₪ \+ משלוח 35\.90 ₪/); assert.match(t, /מינימום לא ידוע/);
     await h.click('השוואה לפי מוצר'); await h.until('אותו מוצר בדיוק'); await p.shot('05-matrix');
+  },
+  async 'משלוח לא ידוע ברשת אחת: כתוב "לפני משלוח" ליד הסכום, ואין הכרזה מי זול בלי לומר את זה'(p, h) {
+    await p.ui("Sal.registry.find((c)=>c.id==='ramilevy').delivery=null"); await h.list(BASIC); await h.click('השוואת מחירים'); await h.until('לפני משלוח, רמי לוי זול יותר'); const t = await h.text();
+    assert.match(t, /1\.50 ₪ פחות מהסל המלא בשופרסל במחירי המוצרים בלבד\. לא ידוע כמה עולה המשלוח ברמי לוי/); assert.match(t, /40\.50 ₪מוצרים בלבד, לפני משלוח/); assert.doesNotMatch(t, /כדאי להתחיל/);
+    await h.click('השוואה לפי מוצר'); await h.until('זול ב-1.50 ₪, לפני משלוח');
+  },
+  async 'אחרי המילוי: מוצרים, משלוח וסך לתשלום כמו בסל של האתר, ומה ששונה נאמר'(p, h) {
+    p.net.carts.ramilevy.set(idOf('ramilevy', 'פסטה פנה'), 2); await h.list(BASIC); p.net.raised["קוטג' 5%"] = 6.8; await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('סך הכול לתשלום בסל באתר'); const t = await h.text(); await p.shot('26-site-total');
+    assert.match(t, /סך הכול לתשלום בסל באתר88\.40₪מוצרים52\.50 ₪משלוח35\.90 ₪/); assert.match(t, /יש גם מה שלא מילאתי עכשיו: פסטה פנה/); assert.match(t, /מחיר שונה באתר: קוטג' 5% 6\.80 ₪, וכאן 5\.80 ₪/);
+  },
+  async 'הסל באתר לא נקרא: נשאר סכום משוער עם משלוח, ולא סכום שלא מסתדר'(p, h) {
+    p.net.oddTotal = 50; await h.list(BASIC); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסכום הסופי באתר'); assert.match(await h.text(), /סך הכול משוער, כולל משלוח76\.40₪מוצרים40\.50 ₪משלוח35\.90 ₪/);
+  },
+  async 'מתכון: כל המצרכים נמצאים, המוצר הפשוט נבחר, ומה שלא סומן לא נכנס לרשימה ולא לסל'(p, h) {
+    const has = (q) => p.ui(ROOT + `const b=[...top.querySelectorAll('.ing')].find((b)=>b.textContent.includes(${JSON.stringify(q)}));return b&&[b.getAttribute('aria-checked'),b.disabled,b.textContent]`);
+    await h.click('ממתכון'); await p.ui(ROOT + "top.querySelector('textarea').value=['כוס וחצי קמח רגיל','כפית ושלושת רבעי אבקת אפייה','3 כפות סוכר','חצי כפית מלח','ביצה, טרופה','3 כפות (45 גרם) חמאה מומסת','כוס-כוס ורבע חלב'].join('\\n')"); await h.click('למצוא את המרכיבים'); await h.until('מורידים את הסימון'); await p.shot('27-recipe');
+    for (const [q, on] of [['קמח חיטה לבן', 'true'], ['אבקת אפייה', 'true'], ['סוכר לבן', 'false'], ['מלח שולחן', 'false'], ['ביצים L', 'true'], ['חמאה', 'true'], ['חלב 3%', 'true']]) { const b = await has(q); assert.ok(b, `חסר: ${q}`); assert.equal(b[0], on, q); }
+    assert.doesNotMatch(await h.text(), /מלח לימון|סוכר וניל|קמח תופח|לא נמצא בסופר/);
+    await h.click('הוספת 5 מוצרים לרשימה'); await h.ready(); assert.equal(await p.ui('return JSON.parse(localStorage.getItem("sal:items")??"[]").length||null') ?? 5, 5); const t = await h.text(); assert.doesNotMatch(t, /מלח|סוכר/);
+    for (let i = 0; i < 6; i++) if (/איזה חלב|איזה גודל ביצים/.test(await h.text())) { if (await h.can('3%')) await h.click('3%', { first: true }); else if (await h.can('L')) await h.click('L', { first: true }); await sleep(300); }
+    await h.ready(); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until(async () => /הסל מוכן|הסל התמלא/.test(await h.text())); const cart = cartOf(p, 'ramilevy'); for (const q of ['מלח שולחן', 'מלח לימון', 'סוכר לבן', 'סוכר וניל']) assert.equal(cart[idOf('ramilevy', q)], undefined, q); assert.equal(cart[idOf('ramilevy', 'קמח חיטה לבן')], 1); assert.equal(cart[idOf('ramilevy', 'חמאה')], 1); assert.equal(Object.keys(cart).length, 5);
   },
   async 'מוצר של יצרן אחר בכל רשת: אומרים, לא מכריזים על זול, ומשווים רק את מה שזהה'(p, h) {
     await h.list("קוטג' 5%, לחם אחיד"); await h.click('השוואת מחירים'); await h.until('הסלים שונים בהרכב'); const t = await h.text(); assert.match(t, /ב-1 מתוך 2 זה בדיוק אותו מוצר/); assert.match(t, /רמי לוי זול ב-0\.10 ₪ בחלק הזה/); assert.doesNotMatch(t, /פחות מהסל המלא/);
@@ -66,7 +87,7 @@ export const SCENES = {
   async 'שופרסל: כניסה באתר רק לפני המילוי, ואז הסל ודף הסיכום'(p, h) {
     await h.list(BASIC); await fill(p, h, 'שופרסל'); await cards(p, h); await h.until('נכנסים פעם אחת לשופרסל'); assert.equal(p.net.carts.shufersal.size, 0); await h.click('כניסה באתר שופרסל'); await h.until(async () => await p.shown() === 'shufersal'); await h.until(() => p.page('shufersal', "return !!document.getElementById('enter')")); await p.shot('09-shufersal-login'); await p.signIn();
     await h.until('הסל מוכן', 60000); assert.deepEqual(cartOf(p, 'shufersal'), { [idOf('shufersal', 'חלב 3% קרטון')]: 1, [idOf('shufersal', "קוטג' 5%")]: 1, [idOf('shufersal', 'ביצים L')]: 2 });
-    await h.click('לבדיקת הסל באתר שופרסל'); await h.until(() => p.page('shufersal', "return document.getElementById('cart')?.textContent.includes(':2')")); await p.shot('10-shufersal-cart'); await p.back();
+    await h.until('סך הכול לתשלום בסל באתר77.90₪מוצרים42.00 ₪משלוח35.90 ₪'); await h.click('לבדיקת הסל באתר שופרסל'); await h.until(() => p.page('shufersal', "return document.getElementById('cart')?.textContent.includes(':2')")); await p.shot('10-shufersal-cart'); await p.back();
   },
   async 'שופרסל: מוותרים על הכניסה, או סוגרים את דף הכניסה, והרשימה נשארת'(p, h) {
     await h.list(BASIC); await fill(p, h, 'שופרסל'); await cards(p, h); await h.click('כניסה באתר שופרסל'); await h.until(async () => await p.shown() === 'shufersal'); await sleep(1800); await p.back(); await h.until('הכניסה לא הושלמה', 60000); await h.click('להמשיך ברמי לוי'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(p.net.carts.shufersal.size, 0); assert.equal(p.net.carts.ramilevy.size, 3);

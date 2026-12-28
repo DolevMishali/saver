@@ -1,7 +1,7 @@
 // "רגע לפני שממלאים": כרטיס אחד בכל פעם, רק למוצרים שצריכים החלטה, ובסוף סיכום קצר.
 // desk הוא הגשר ל-panel.js: המצב והפעולות נשארים שם. מה צריך החלטה נקבע ב-core/review.js.
 (() => {
-  const Sal = globalThis.Sal, { h, money, sum, icon, picture, heading, TICK } = Sal.ui, { reasons } = Sal.review;
+  const Sal = globalThis.Sal, { h, money, bill, icon, picture, heading, TICK } = Sal.ui, { reasons } = Sal.review;
   const YES = { substitute: 'לקחת את התחליף', cheaper: 'לקחת את הזול', twin: 'בסדר, פעם אחת', cart: 'להחליף את הכמות' };
   const BACK = 'M9 5l7 7-7 7';
 
@@ -71,12 +71,12 @@
     }
 
     function summary() {
-      const on = desk.items.filter((e) => row(e)?.on && !desk.waits(e, id).length), off = desk.items.filter((e) => row(e)?.skip), total = Sal.basket.total(on.map(row)), swaps = on.filter((e) => row(e).substitute);
+      const on = desk.items.filter((e) => row(e)?.on && !desk.waits(e, id).length), off = desk.items.filter((e) => row(e)?.skip), total = Sal.basket.total(on.map(row)), known = desk.shopInfo(id), cost = Sal.basket.bill({ sum: total.sum, delivery: known.delivery, partial: total.unpriced > 0 }), lacks = known.minimum != null && total.sum < known.minimum, swaps = on.filter((e) => row(e).substitute);
       const now = JSON.stringify(['end', on.length, off.length, total]); if (now === sig) return; sig = now;
       count.textContent = off.length ? `${shop.name}, אחרי הבדיקה` : `הכול נראה תקין, ${shop.name}`; fillBar.style.width = '100%';
       const line = (label, text) => h('li', {}, h('b', {}, label), h('span', {}, text)), names = (l) => l.map((e) => row(e).pick && row(e).on ? row(e).pick.name : e.item.query).join(', ');
-      body.replaceChildren(h('div', { className: 'total' }, h('span', {}, 'סכום משוער'), sum(total.sum), total.unpriced > 0 && h('span', { className: 'small' }, total.unpriced === 1 ? 'בלי מוצר אחד שנשקל בחנות' : `בלי ${total.unpriced} מוצרים שנשקלים בחנות`)),
-        h('ul', { className: 'facts-list' }, ...[line('נכנסים לסל', on.length === 1 ? 'מוצר אחד' : on.length ? `${on.length} מוצרים` : 'כלום'), off.length > 0 && line('דולגו', names(off)), swaps.length > 0 && line('תחליפים', names(swaps)), line('משלוח ומינימום הזמנה', 'מופיעים רק באתר של הרשת')].filter(Boolean)));
+      body.replaceChildren(h('div', { className: 'total' }, bill(cost, total.unpriced > 0 && (total.unpriced === 1 ? 'בלי מוצר אחד שנשקל בחנות' : `בלי ${total.unpriced} מוצרים שנשקלים בחנות`))),
+        h('ul', { className: 'facts-list' }, ...[line('נכנסים לסל', on.length === 1 ? 'מוצר אחד' : on.length ? `${on.length} מוצרים` : 'כלום'), off.length > 0 && line('דולגו', names(off)), swaps.length > 0 && line('תחליפים', names(swaps)), line('משלוח', known.delivery != null ? `${money(known.delivery)}, כמו שראיתי ${known.seen}. אחרי המילוי אבדוק את הסכום בסל עצמו.` : 'לא ידוע מראש. יופיע באתר של הרשת.'), line('מינימום הזמנה', known.minimum == null ? 'לא ידוע לי. יופיע באתר של הרשת.' : `${money(known.minimum)}${lacks ? `. חסרים עוד ${money(known.minimum - total.sum)}` : ''}`)].filter(Boolean)));
       foot.replaceChildren(h('button', { className: 'go', 'data-k': 'go', disabled: !on.length, onclick: () => desk.fill(id) }, `למלא סל ב${shop.name}`),
         h('div', { className: 'act' }, h('button', { className: 'side wide', onclick: desk.home }, 'חזרה לרשימה'), !all && h('button', { className: 'side wide', onclick: () => { list = desk.items.filter((e) => row(e)); all = true; ended = false; at = 0; if (list.length) show(); } }, 'לעבור על הכול')));
     }

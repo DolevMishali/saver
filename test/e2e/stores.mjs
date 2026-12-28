@@ -10,21 +10,26 @@ const LIST = [
   ['קפה נמס', 'עלית', '200 גרם', [24.9, 23.9, 25.9]], ['פסטה פנה', 'אוסם', '500 גרם', [6, 5.5, 5.9]],
   ['לחם אחיד', 'מאפייה', '750 גרם', [7.4, 7.2, 8], { own: true }], ['עגבנייה', '', '', [6.9, 5.9, 11.9], { kg: true }],
   ['שמן זית', 'יד מרדכי', '750 מ"ל', [90, 90, 91]], ['נייר טואלט', 'לילי', '32 יחידות', [90, 90, 92]], ['סבון כלים', 'פיירי', '750 מ"ל', [null, 15, 16]], ['ספוגים', 'סנו', '5 יחידות', [null, 15, 16]],
-  ['טחינה גולמית', 'אחוה', '500 גרם', [12.9, 11.9, 13.5], { hidden: 2 }]   // קרפור לא מחזירה אותה בחיפוש לפי שם, רק לפי ברקוד
+  ['טחינה גולמית', 'אחוה', '500 גרם', [12.9, 11.9, 13.5], { hidden: 2 }],   // קרפור לא מחזירה אותה בחיפוש לפי שם, רק לפי ברקוד
+  // למתכון: ליד המוצר הפשוט יש תמיד מוצר אחר שמתחיל באותה מילה, ובראש התוצאות
+  ['מלח לימון', '', '100 גרם', [3.9, 3.9, null]], ['מלח שולחן', '', '1 ק"ג', [2, 1.8, null]], ['סוכר וניל', '', '10 יחידות', [4.9, 4.9, null]], ['סוכר לבן', '', '1 ק"ג', [4.9, 4.7, null]],
+  ['קמח תופח', '', '1 ק"ג', [5.4, 5.2, null]], ['קמח חיטה לבן', '', '1 ק"ג', [4.2, 3.9, null]], ['חמאה מלוחה', '', '200 גרם', [9.9, 9.7, null]], ['חמאה', '', '200 גרם', [8.9, 8.5, null]], ['אבקת אפייה', '', '10 יחידות', [2.5, 2, null]]
 ].map(([name, brand, unit, price, more = {}], i) => ({ n: i + 1, name, brand, unit, price, barcode: more.kg ? null : code13(i + 1), ...more }));
 export const barcode = (name) => LIST.find((p) => p.name === name)?.barcode;
 export const idOf = (shop, name) => { const p = LIST.find((x) => x.name === name); return shop === 'shufersal' ? (p.kg ? 'P_46' : `P_${barOf(p, 0)}`) : String((shop === 'ramilevy' ? 1000 : 5000) + p.n); };
 const barOf = (p, s) => (p.barcode && p.own ? code13(p.n + 1000 * (s + 1)) : p.barcode);
 
 export function stores() {
-  const s = { log: [], refuse: {}, broken: {}, slow: {}, carts: { shufersal: new Map(), ramilevy: new Map(), carrefour: new Map() }, signedIn: false, drop: new Set(), carrefourCarts: 0, soldOut: new Set() };
-  s.reset = () => { s.log = []; s.refuse = {}; s.broken = {}; s.slow = {}; s.signedIn = false; s.drop = new Set(); s.soldOut = new Set(); s.carrefourCarts = 0; for (const c of Object.values(s.carts)) c.clear(); };
+  const s = { log: [], refuse: {}, broken: {}, slow: {}, carts: { shufersal: new Map(), ramilevy: new Map(), carrefour: new Map() }, signedIn: false, drop: new Set(), carrefourCarts: 0, soldOut: new Set(), fee: 35.9, raised: {}, oddTotal: 0 };
+  s.reset = () => { s.log = []; s.refuse = {}; s.broken = {}; s.slow = {}; s.signedIn = false; s.drop = new Set(); s.soldOut = new Set(); s.carrefourCarts = 0; s.fee = 35.9; s.raised = {}; s.oddTotal = 0; for (const c of Object.values(s.carts)) c.clear(); };
   const norm = (t) => String(t).replace(/ות$|ייה$|יה$|ה$|ים$/, ''), words = (q) => String(q).split(/\s+/).filter(Boolean).map(norm);
   const find = (shop, q) => { const at = ['shufersal', 'ramilevy', 'carrefour'].indexOf(shop); return LIST.filter((p) => p.price[at] != null && !(p.hidden === at) && words(q).some((w) => words(p.name).includes(w))).map((p) => ({ ...p, cost: p.price[at], bar: barOf(p, at), at })); };
   const byBar = (shop, b) => { const at = ['shufersal', 'ramilevy', 'carrefour'].indexOf(shop); return LIST.filter((p) => p.price[at] != null && barOf(p, at) === String(b)).map((p) => ({ ...p, cost: p.price[at], bar: barOf(p, at), at })); };
   const page = (title, body, script = '') => ({ type: 'text/html; charset=utf-8', body: `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="_csrf" content="${s.signedIn ? 'in' : 'out'}"><title>${title}</title></head><body><h1>${title}</h1>${body}<script>${script}</script></body></html>` });
   const js = (b, status = 200) => ({ status, type: 'application/json', body: JSON.stringify(b) });
 
+  // שלושת הסכומים בדף הסל של שופרסל. הניסוח מומצא: המבנה האמיתי של הדף לא נבדק.
+  const sums = (cart) => { const p = [...cart].reduce((a, [c, n]) => a + n * (LIST.find((x) => idOf('shufersal', x.name) === c)?.price[0] ?? 0), 0); return `<dl><dt>מוצרים</dt><dd>${p.toFixed(2)} ₪</dd><dt>דמי משלוח</dt><dd>${s.fee.toFixed(2)} ₪</dd><dt>סה"כ לתשלום</dt><dd>${(p + s.fee).toFixed(2)} ₪</dd></dl>`; };
   const SHOPS = {
     shufersal(m, path, q, body) {
       const cart = s.carts.shufersal;
@@ -32,17 +37,22 @@ export function stores() {
       if (path.endsWith('/my-account')) return s.signedIn ? page('החשבון שלי', '') : { status: 302, location: '/online/he/login' };
       if (path.endsWith('/login')) { if (m === 'POST') { s.signedIn = true; return { status: 302, location: '/online/he/' }; } return page('כניסה', '<form method="post" action="/online/he/login"><button id="enter">כניסה לבדיקה</button></form>'); }
       if (path.endsWith('/cart/add')) { if (!s.signedIn) return { status: 403, type: 'text/html', body: 'Forbidden' }; const b = JSON.parse(body); if (!s.drop.has(b.productCode)) cart.set(b.productCode, b.qty); return { type: 'text/html; charset=utf-8', body: [...cart].map(([c, n]) => `<div data-entry-qty="${n}" data-product-code="${c}"></div>`).join('') }; }
-      if (path.endsWith('/cart/cartsummary')) return s.signedIn ? page('סיכום הסל', `<p id="cart">${[...cart].map(([c, n]) => `${c}:${n}`).join(' ')}</p><button id="order">שליחת הזמנה</button>`) : { status: 302, location: '/online/he/login' };
+      if (path.endsWith('/cart/cartsummary')) return s.signedIn ? page('סיכום הסל', `<p id="cart">${[...cart].map(([c, n]) => `${c}:${n}`).join(' ')}</p>${sums(cart)}<button id="order">שליחת הזמנה</button>`) : { status: 302, location: '/online/he/login' };
       return page('שופרסל לבדיקה', '');
     },
     ramilevy(m, path, q, body) {
       if (path === '/api/catalog') { const b = JSON.parse(body), list = /^\d{13}$/.test(b.q) ? byBar('ramilevy', b.q) : find('ramilevy', b.q); return js({ data: list.map((p) => ({ id: +idOf('ramilevy', p.name), name: p.name, barcode: p.bar ? +p.bar : 26804, gs: { BrandName: p.brand, Net_Content: { text: p.unit } }, price: { price: p.cost }, prop: p.kg ? { by_kilo: 1 } : {}, multiplication: p.kg ? .5 : 1, group: p.kg ? { name: 'ירקות' } : {}, available_in: s.soldOut.has(p.name) ? [] : [331] })) }); }
       if (path === '/api/v2/cart') { const b = JSON.parse(body); if (!s.drop.has(String(b.id))) s.carts.ramilevy.set(String(b.id), b.amount); return js({ ok: true }); }
-      if (path === '/api/v2/cart/items') return js([...s.carts.ramilevy]);
+      if (path === '/api/v2/cart/items') return js([...s.carts.ramilevy].map(([id, n]) => { const p = LIST.find((x) => idOf('ramilevy', x.name) === id); return [id, n, p?.name ?? 'מוצר ישן', s.raised[p?.name] ?? p?.price[1] ?? 10, p?.kg ? 1 : 0]; }));
+      if (path === '/api/v2/cart/fee') return js({ fee: s.fee, odd: s.oddTotal });
       // החנות של הדף: מה שהמתאם משתמש בו ב-$nuxt, עם שמירה אצל השרת כמו באתר
-      return page(path.includes('checkout') ? 'תשלום' : 'רמי לוי לבדיקה', '<p id="cart"></p><p id="modal"></p>', `(async()=>{const items=Object.fromEntries((await (await fetch('/api/v2/cart/items')).json()).map(([id,amount])=>[id,{id:+id,amount}]));const cart={items,loadingCart:false},state={cart,authuser:{user:null}};
+      return page(path.includes('checkout') ? 'תשלום' : 'רמי לוי לבדיקה', '<p id="cart"></p><p id="modal"></p><button id="mine">הסל שלי</button><div id="side"></div>', `(async()=>{const of=([id,amount,name,price,kilo])=>[id,{id:+id,amount,name,price:{price},prop:kilo?{by_kilo:1}:{}}],items=Object.fromEntries((await (await fetch('/api/v2/cart/items')).json()).map(of));const cart={items,loadingCart:false},state={cart,authuser:{user:null}};
         document.getElementById('cart').textContent=Object.values(items).map(i=>i.id+':'+i.amount).join(' ');
-        window.$nuxt={$store:{state,getters:{'cart/getStoreId':331},commit(n,p){cart.loadingCart=true;fetch('/api/v2/cart',{method:'POST',body:JSON.stringify({id:p.id,amount:p.amount})}).then(async()=>{const now=await (await fetch('/api/v2/cart/items')).json();for(const [id,amount] of now)cart.items[id]={id:+id,amount};}).finally(()=>{cart.loadingCart=false})}},$root:{$emit(n){document.getElementById('modal').textContent='חלון הכניסה של האתר'}}};})()`);
+        // הסל שבצד, כמו באתר בטלפון: מצויר רק אחרי לחיצה על "הסל שלי", ושורת המשלוח נראית כמו שורת מוצר
+        let open=false;async function draw(){if(!open)return;const {fee,odd}=await (await fetch('/api/v2/cart/fee')).json(),all=Object.values(cart.items),t=all.reduce((a,i)=>a+i.price.price*i.amount,0)+fee+odd,row=(n,q,p)=>'<div role="group" aria-label="'+n+' כמות '+q+' יחידות סך הכל לתשלום '+p.toFixed(2)+' שקלים"><span>'+n+'</span><b>'+p.toFixed(2)+' ₪</b></div>';
+          document.getElementById('side').innerHTML=(fee?row('מחיר משלוח',1,fee):'')+all.map(i=>row(i.name,i.amount,i.price.price*i.amount)).join('')+'<button id="pay"><span>לתשלום</span> <span>'+t.toFixed(2)+'</span><span class="sr-only"> שקלים חדשים</span></button>';}
+        document.getElementById('mine').onclick=()=>{open=true;draw()};
+        window.$nuxt={$store:{state,getters:{'cart/getStoreId':331},commit(n,p){cart.loadingCart=true;fetch('/api/v2/cart',{method:'POST',body:JSON.stringify({id:p.id,amount:p.amount})}).then(async()=>{const now=await (await fetch('/api/v2/cart/items')).json();for(const x of now){const [id,i]=of(x);cart.items[id]=i}draw()}).finally(()=>{cart.loadingCart=false})}},$root:{$emit(n){document.getElementById('modal').textContent='חלון הכניסה של האתר'}}};})()`);
     },
     carrefour(m, path, q, body, headers) {
       const hit = path.match(/^\/v2\/retailers\/1540\/branches\/(\d+)\/(\w+)(?:\/(\d+))?$/), carts = s.carts.carrefour;

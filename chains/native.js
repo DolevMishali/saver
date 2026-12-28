@@ -78,10 +78,10 @@ return {chain:globalThis.Sal.chains[${JSON.stringify(id)}],out:{},notes}})();s.c
     }
     // יציאה: מוחקת את העוגיות והאחסון של אתר הרשת במכשיר, ובודקת מול האתר שזה הצליח.
     async function logout() { N.signOut(id); await wait(800); return !(await loggedIn()); }
-    const shop = { id, name, needsLogin, checkoutUrl, openCheckout, search: (...a) => call('search', ...a), byBarcode: (...a) => call('byBarcode', ...a), add: (...a) => call('add', ...a) };
+    const shop = { id, name, needsLogin, checkoutUrl, openCheckout, search: (...a) => call('search', ...a), byBarcode: (...a) => call('byBarcode', ...a), add: (...a) => call('add', ...a), ...(!ownCart && { bill: () => call('bill') }) };
     return ownCart ? shop : { ...shop, login, loggedIn, logout };
   }
-  const STEP = { search: 'search', byBarcode: 'search', showCart: 'checkout', add: 'fill', loggedIn: 'login', askLogin: 'login' };
+  const STEP = { search: 'search', byBarcode: 'search', showCart: 'checkout', bill: 'checkout', add: 'fill', loggedIn: 'login', askLogin: 'login' };
   const S = 'https://www.shufersal.co.il', R = 'https://www.rami-levy.co.il';
   Sal.chains.shufersal = native({ id: 'shufersal', name: 'שופרסל', origin: S, home: '/online/', needsLogin: true, loginUrl: `${S}/online/he/login`, checkoutUrl: `${S}/online/he/cart/cartsummary` });
   // סל אורח ברמי לוי נשמר ומתמזג לחשבון בכניסה, ולכן נכנסים רק בתשלום

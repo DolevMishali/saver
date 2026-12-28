@@ -1,6 +1,6 @@
 // רץ בלשונית של אתר הרשת ומבצע בה את הבקשות של דף האפליקציה (app.html), עם החיבור הקיים של המשתמש.
 (() => {
-  const chain = globalThis.Sal.chains.shufersal, ALLOWED = ['search', 'add', 'loggedIn'], notes = [];
+  const chain = globalThis.Sal.chains.shufersal, ALLOWED = ['search', 'add', 'loggedIn', 'bill'], notes = [];
   globalThis.Sal.note = (x) => notes.push(x);
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (sender.id !== chrome.runtime.id || m?.sal !== chain.id) return;
