@@ -17,8 +17,8 @@ const names = Object.keys(SCENES).filter((n) => !only.length || only.some((o) =>
 await Promise.all(Array.from({ length: lanes }, async () => {
   while (next < names.length) {
     const name = names[next++], t0 = Date.now(); let p, late = 0;
-    try { p = await open(name); await Promise.race([SCENES[name](p, hands(p)), new Promise((_, no) => { late = setTimeout(() => no(new Error('המסלול נתקע יותר מארבע דקות')), 240000); })]); if (p.out?.errors.length) throw new Error('שגיאה בדף: ' + p.out.errors[0]); console.log(`ok   ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`); }
-    catch (e) { bad.push(name); console.log(`FAIL ${name}\n     ${String(e.stack ?? e).split('\n').slice(0, 9).join('\n     ')}`); await p?.shot?.('fail-' + bad.length).catch(() => {}); }
+    try { await Promise.race([(async () => { p = await open(name); await SCENES[name](p, hands(p)); })(), new Promise((_, no) => { late = setTimeout(() => no(new Error('המסלול נתקע יותר מארבע דקות')), 240000); })]); if (p.out?.errors.length) throw new Error('שגיאה בדף: ' + p.out.errors[0]); console.log(`ok   ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`); }
+    catch (e) { bad.push(name); console.log(`FAIL ${name}\n     ${String(e.stack ?? e).split('\n').slice(0, 9).join('\n     ')}`); await p?.shot?.('fail-' + bad.length).catch(() => {}); p?.why?.(); }
     finally { clearTimeout(late); await p?.close?.(); }
   }
 }));

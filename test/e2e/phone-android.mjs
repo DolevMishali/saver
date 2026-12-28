@@ -3,8 +3,8 @@
 import { execFileSync, spawnSync } from 'node:child_process'; import { createServer } from 'node:https'; import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { HOSTS, stores } from './stores.mjs';
 const PKG = 'io.github.dolevmishali.saver', FAKE = PKG + '.fakes', PORT = 8443, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let DEV = 9333;
-const adb = (...a) => { const r = spawnSync('adb', a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 180000 }); return (r.stdout + r.stderr).trim(); };
+let DEV = 9333, silent = 0;
+const adb = (...a) => { const r = spawnSync('adb', a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: a[0] === 'install' ? 180000 : 40000, killSignal: 'SIGKILL' }); silent = r.error?.code === 'ETIMEDOUT' ? silent + 1 : 0; if (silent === 3) { console.log('FAIL הטלפון הווירטואלי קפא ולא עונה ל-adb. המסלולים שנשארו לא רצו.'); process.exit(2); } return (r.stdout + r.stderr).trim(); };
 const sh = (cmd) => adb('shell', cmd), q = (t) => `'${t.replace(/'/g, `'\\''`)}'`;
 export const kind = 'android';
 
@@ -33,7 +33,7 @@ export async function boot(apk) {
     writeFileSync(dir + '/flags', `_ --ignore-certificate-errors "--host-resolver-rules=${rules}"\n`); adb('push', dir + '/flags', '/data/local/tmp/webview-command-line'); sh('chmod 644 /data/local/tmp/webview-command-line');
   }
   adb('uninstall', PKG); console.log('התקנה:', adb('install', '-g', apk).split('\n').at(-1), '|', sh('getprop ro.product.cpu.abilist'), '|', sh('dumpsys webviewupdate | grep -m1 "Current WebView package"'));
-  if (process.env.FAKES) { console.log('שירותים מדומים:', adb('install', '-r', '-g', process.env.FAKES).split('\n').at(-1)); sh(`settings put secure voice_recognition_service ${FAKE}/.Speech`); console.log(sh(`am start -W -n ${FAKE}/.Draw`).split('\n').at(-1)); await sleep(3000); }
+  if (process.env.FAKES) { console.log('שירותים מדומים:', adb('install', '-r', '-g', process.env.FAKES).split('\n').at(-1)); sh(`settings put secure voice_recognition_service ${FAKE}/.Speech`); sh(`cmd appops set --uid ${FAKE} RECORD_AUDIO allow`);   /* לשירות דיבור אמיתי יש גישה למיקרופון גם מהרקע */ console.log(sh(`am start -W -n ${FAKE}/.Draw`).split('\n').at(-1)); await sleep(3000); }
 
   let ui = null; const pages = new Map();
   const targets = async () => { try { return await (await fetch(`http://127.0.0.1:${DEV}/json`, { signal: AbortSignal.timeout(2500), headers: { connection: 'close' } })).json(); } catch { return []; } };
@@ -68,6 +68,7 @@ export async function boot(apk) {
       const said = adb('install', '-r', '-g', apk).split('\n').at(-1); if (!/Success/.test(said)) throw new Error('ההתקנה מעל 0.9.2 נכשלה: ' + said); net.log.length = 0; await p.start();
     }),
     shot: async (name) => { await sleep(500); const r = spawnSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 }); writeFileSync(join(shots, name + '.png'), r.stdout); },
+    why: () => { const died = sh(`pidof ${PKG}`) ? '' : 'האפליקציה לא רצה. '; console.log('     ' + died + sh(`dumpsys activity exit-info ${PKG} | grep -E 'reason=|description=|status=' | head -6; logcat -d | grep -E 'ActivityManager: (Killing|Process) .*saver|lowmemorykiller.*saver|libc    : Fatal|Force finishing.*saver' | tail -6`).replace(/\n/g, '\n     ')); },
     close: async () => { const crash = adb('logcat', '-d', '-b', 'crash').split('\n').filter((l) => l.includes(PKG)); if (crash.length) { console.log('     קריסה:', crash.slice(0, 4).join('\n     ')); adb('logcat', '-b', 'crash', '-c'); } }
   };
   p.tap = tap; p.sh = sh;

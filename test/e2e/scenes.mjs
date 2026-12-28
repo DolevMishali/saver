@@ -126,7 +126,7 @@ export const SCENES = {
   async 'תוצרת טרייה: עגבנייה במשקל בשתי הרשתות, ולא נחשבת זהה לפי ברקוד'(p, h) { await h.list('חצי קילו עגבניה'); assert.match(await h.row('עגבני'), /3\.45/); await h.click('השוואת מחירים'); await h.until('השוואת מחירים'); assert.doesNotMatch(await h.text(), /אותו מוצר, לפי ברקוד/); },
   async 'שדרוג מ-0.9.2: הרשימה, הבחירה הזכורה, גודל הכתב והרשתות נשארים'(p, h) {
     if (!p.upgrade) { const { OLD } = await import('./old-0.9.2.mjs'); await p.seed(OLD); await p.kill(); await p.start(); } else await p.upgrade();
-    await h.until('הרשימה שלי'); await h.ready(); const t = await h.text(); assert.match(t, /קוטג/); assert.match(await h.row('חלב'), /13\.50|13\.90/); assert.equal(await p.ui("return document.getElementById('sal-auto').shadowRoot.querySelector('.panel').dataset.size"), '1'); assert.deepEqual(await p.ui('return JSON.parse(localStorage.getItem("sal:chains")??"null")'), ['shufersal', 'ramilevy']); assert.equal(p.net.calls('carrefour'), 0);
+    await h.until('הרשימה שלי'); await h.ready(); const t = await h.text(); assert.match(t, /קוטג/); assert.match(await h.row('חלב'), /13\.50|13\.90/); assert.equal(await p.ui("return document.getElementById('sal-auto').shadowRoot.querySelector('.panel').dataset.size"), '1'); assert.match(t, /חיפוש ב־?\s*שופרסל\s*·\s*רמי לוי|שופרסל\s*·\s*רמי לוי/); assert.doesNotMatch(t, /קרפור/); assert.equal(p.net.calls('carrefour'), 0);
     await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(cartOf(p, 'ramilevy')[idOf('ramilevy', 'חלב 3% בקבוק')], 1);
   },
   async 'הקלטה: רק המוצרים שנאמרו נכנסים לרשימה'(p, h) {
