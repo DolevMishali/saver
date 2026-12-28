@@ -16,10 +16,10 @@ process.on('unhandledRejection', (e) => { stray.push(e); }); const stray = [];
 const names = Object.keys(SCENES).filter((n) => !only.length || only.some((o) => n.includes(o))), bad = []; let next = 0;
 await Promise.all(Array.from({ length: lanes }, async () => {
   while (next < names.length) {
-    const name = names[next++], t0 = Date.now(); let p;
-    try { p = await open(name); await SCENES[name](p, hands(p)); if (p.out?.errors.length) throw new Error('שגיאה בדף: ' + p.out.errors[0]); console.log(`ok   ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`); }
+    const name = names[next++], t0 = Date.now(); let p, late = 0;
+    try { p = await open(name); await Promise.race([SCENES[name](p, hands(p)), new Promise((_, no) => { late = setTimeout(() => no(new Error('המסלול נתקע יותר מארבע דקות')), 240000); })]); if (p.out?.errors.length) throw new Error('שגיאה בדף: ' + p.out.errors[0]); console.log(`ok   ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`); }
     catch (e) { bad.push(name); console.log(`FAIL ${name}\n     ${String(e.stack ?? e).split('\n').slice(0, 9).join('\n     ')}`); await p?.shot?.('fail-' + bad.length).catch(() => {}); }
-    finally { await p?.close?.(); }
+    finally { clearTimeout(late); await p?.close?.(); }
   }
 }));
 for (const e of stray) { bad.push('שגיאה שאף אחד לא תפס'); console.log('FAIL שגיאה שאף אחד לא תפס\n    ', String(e?.stack ?? e).slice(0, 600)); }

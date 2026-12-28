@@ -17,9 +17,11 @@
 - `core/labels.js` ו-`core/scan.js` ממה שנקרא בתמונה למוצרים (המודלים: `node android/get-models.mjs`, רישיונות ב-`android/sight-licenses.txt`)
 - `brand/` לוגו, צבעים וגופנים (רישיון OFL)
 - `chains/registry.js` רשימת הרשתות בממשק
+- `chains/selfpoint.js` מתאם אחד לאתרי Self Point, כרגע קרפור בניסיון
+- `core/barcode.js` ו-`core/align.js` אותו מוצר בכל הרשתות לפי ברקוד
 - `chains/shufersal.js` חיפוש והוספה לסל. רשת נוספת = קובץ עם אותו ממשק
 - `panel.js` הממשק: דף מלא ב-`app.html`, ופאנל בתוך אתר הרשת
 - `chains/remote.js` ו-`worker.js` הפעלת לשונית הרשת ברקע מתוך דף האפליקציה
 - `demo/` דף הדגמה עם מוצרים מומצאים: `node demo/build.mjs <קובץ יעד>`
 
-בדיקות: `npm test`
+בדיקות: `npm test`. מסלולים מלאים מהרשימה ועד דף התשלום: `npm run e2e`

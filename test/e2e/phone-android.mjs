@@ -10,7 +10,7 @@ export const kind = 'android';
 // חיבור אחד לכל דף
 class Page {
   constructor(url) { this.url = url; this.n = 0; this.wait = new Map(); }
-  open() { return new Promise((ok, no) => { this.ws = new WebSocket(this.url); this.ws.onopen = () => ok(this); this.ws.onerror = () => no(new Error('DevTools לא ענה')); this.ws.onclose = () => { this.dead = true; for (const f of this.wait.values()) f({ error: { message: 'הדף נסגר' } }); }; this.ws.onmessage = (m) => { const d = JSON.parse(m.data); this.wait.get(d.id)?.(d); this.wait.delete(d.id); }; }); }
+  open() { return new Promise((ok, no) => { setTimeout(() => { if (this.ws.readyState !== 1) { this.dead = true; no(new Error('DevTools לא נפתח')); } }, 8000); this.ws = new WebSocket(this.url); this.ws.onopen = () => ok(this); this.ws.onerror = () => no(new Error('DevTools לא ענה')); this.ws.onclose = () => { this.dead = true; for (const f of this.wait.values()) f({ error: { message: 'הדף נסגר' } }); }; this.ws.onmessage = (m) => { const d = JSON.parse(m.data); this.wait.get(d.id)?.(d); this.wait.delete(d.id); }; }); }
   send(method, params = {}) { return new Promise((done, no) => { const id = ++this.n, t = setTimeout(() => { this.wait.delete(id); no(new Error('אין תשובה מהדף: ' + method)); }, 20000); this.wait.set(id, (d) => { clearTimeout(t); d.error ? no(new Error(d.error.message)) : done(d.result); }); this.ws.send(JSON.stringify({ id, method, params })); }); }
   async run(js) { const r = await this.send('Runtime.evaluate', { expression: `JSON.stringify((()=>{${js}})()??null)`, returnByValue: true }); if (r.exceptionDetails) throw new Error('בדף: ' + (r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)); return JSON.parse(r.result.value ?? 'null'); }
 }
@@ -28,11 +28,11 @@ export async function boot(apk, { live = false } = {}) {
     const rules = Object.keys(HOSTS).map((h) => `MAP ${h}:443 10.0.2.2:${PORT}`).join(',');
     writeFileSync(dir + '/flags', `_ --ignore-certificate-errors "--host-resolver-rules=${rules}"\n`); adb('push', dir + '/flags', '/data/local/tmp/webview-command-line'); sh('chmod 644 /data/local/tmp/webview-command-line');
   } else sh('rm -f /data/local/tmp/webview-command-line');
-  adb('uninstall', PKG); console.log('התקנה:', adb('install', '-g', apk).split('\n').at(-1), '|', sh('getprop ro.product.cpu.abilist'), '|', sh('dumpsys webviewupdate | grep -m1 "Current WebView"'));
+  adb('uninstall', PKG); console.log('התקנה:', adb('install', '-g', apk).split('\n').at(-1), '|', sh('getprop ro.product.cpu.abilist'), '|', sh('dumpsys webviewupdate | grep -m1 "Current WebView package"'));
   if (process.env.FAKES) { console.log('שירותים מדומים:', adb('install', '-r', '-g', process.env.FAKES).split('\n').at(-1)); sh(`settings put secure voice_recognition_service ${FAKE}/.Speech`); console.log(sh(`am start -W -n ${FAKE}/.Draw`).split('\n').at(-1)); await sleep(3000); }
 
   let ui = null; const pages = new Map();
-  const targets = async () => { try { return await (await fetch(`http://127.0.0.1:${DEV}/json`)).json(); } catch { return []; } };
+  const targets = async () => { try { return await (await fetch(`http://127.0.0.1:${DEV}/json`, { signal: AbortSignal.timeout(5000) })).json(); } catch { return []; } };
   async function attach() {
     for (let i = 0; i < 60; i++) {
       const pid = sh(`pidof ${PKG}`).split(/\s+/)[0]; if (pid) { adb('forward', `tcp:${DEV}`, `localabstract:webview_devtools_remote_${pid}`); const t = (await targets()).find((x) => x.url.startsWith('https://app.saver.invalid')); if (t) { ui = await new Page(t.webSocketDebuggerUrl).open(); for (let j = 0; j < 60; j++) { if (await ui.run("return !!document.getElementById('sal-auto')&&!document.getElementById('splash')").catch(() => false)) return; await sleep(250); } } }
@@ -47,7 +47,7 @@ export async function boot(apk, { live = false } = {}) {
     // Chromium כותב את האחסון לדיסק אחרי כמה שניות, ולכן מחכים לו, ואז סוגרים כמו אנדרואיד: בלי הודעה מראש
     kill: async () => { await sleep(6000); sh(`am force-stop ${PKG}`); pages.clear(); ui = null; await sleep(500); },
     seed: async (data) => { await ui.run(`for(const [k,v] of Object.entries(${JSON.stringify(data)}))localStorage.setItem(k,v)`); },
-    page: async (id, js) => { const host = Object.keys(HOSTS).find((h) => HOSTS[h] === id), t = (await targets()).find((x) => x.url.includes('//' + host)); if (!t) return null; let g = pages.get(t.id); if (!g || g.dead) { g = await new Page(t.webSocketDebuggerUrl).open(); pages.set(t.id, g); } return g.run(js).catch(() => null); },
+    page: async (id, js) => { const host = Object.keys(HOSTS).find((h) => HOSTS[h] === id), t = (await targets()).find((x) => x.url.includes('//' + host)); if (!t) return null; let g = pages.get(t.id); if (!g || g.dead) { g = await new Page(t.webSocketDebuggerUrl).open().catch((e) => { console.log(`     ${id}: ${e.message} (${t.url})`); return null; }); if (!g) return null; pages.set(t.id, g); } return g.run(js).catch(() => null); },
     signIn: async () => { await p.page('shufersal', "document.getElementById('enter').click()"); },
     shown: () => ui.run("const s=Sal.log.steps.filter((x)=>x.step==='page').at(-1);return s?.kind==='open'?s.store:null"),
     back: async () => { sh('input keyevent BACK'); await sleep(500); },
