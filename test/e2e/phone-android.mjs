@@ -15,10 +15,13 @@ class Page {
   async run(js) { const r = await this.send('Runtime.evaluate', { expression: `JSON.stringify((()=>{${js}})()??null)`, returnByValue: true }); if (r.exceptionDetails) throw new Error('בדף: ' + (r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)); return JSON.parse(r.result.value ?? 'null'); }
 }
 
-export async function boot(apk, { live = false } = {}) {
+async function tap(re) { sh('uiautomator dump /sdcard/u.xml >/dev/null 2>&1'); const node = sh('cat /sdcard/u.xml').split('<node').find((n) => re.test(n)), b = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/); if (!b) return false; sh(`input tap ${(+b[1] + +b[3]) / 2 | 0} ${(+b[2] + +b[4]) / 2 | 0}`); return true; }
+
+export async function boot(apk) {
   const shots = process.env.SHOTS ?? 'shots'; mkdirSync(shots, { recursive: true }); const net = stores(); let server = null;
-  sh('wm dismiss-keyguard; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put secure show_ime_with_hard_keyboard 0'); adb('root'); await sleep(3000); adb('wait-for-device');
-  if (!live) {
+  sh('wm dismiss-keyguard; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put secure show_ime_with_hard_keyboard 0; settings put global hide_error_dialogs 1'); adb('root'); await sleep(3000); adb('wait-for-device');
+  await sleep(15000); for (let i = 0; i < 3 && await tap(/text="(?:Close app|Wait)"/); i++) await sleep(2000);   // "Pixel Launcher isn't responding": הטלפון הווירטואלי עצמו איטי בהתחלה, והחלון בולע את כפתור החזרה
+  {
     const dir = mkdtempSync(join(tmpdir(), 'tls-')); execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-keyout', dir + '/k', '-out', dir + '/c', '-subj', '/CN=saver-e2e', '-addext', 'subjectAltName=' + Object.keys(HOSTS).map((h) => 'DNS:' + h).join(',')], { stdio: 'ignore' });
     server = createServer({ key: readFileSync(dir + '/k'), cert: readFileSync(dir + '/c') }, async (req, res) => {
       let body = ''; for await (const c of req) body += c; const shop = HOSTS[req.headers.host?.split(':')[0]]; if (!shop) { res.writeHead(404).end(); return; }
@@ -27,7 +30,7 @@ export async function boot(apk, { live = false } = {}) {
     }); await new Promise((r) => server.listen(PORT, '0.0.0.0', r));
     const rules = Object.keys(HOSTS).map((h) => `MAP ${h}:443 10.0.2.2:${PORT}`).join(',');
     writeFileSync(dir + '/flags', `_ --ignore-certificate-errors "--host-resolver-rules=${rules}"\n`); adb('push', dir + '/flags', '/data/local/tmp/webview-command-line'); sh('chmod 644 /data/local/tmp/webview-command-line');
-  } else sh('rm -f /data/local/tmp/webview-command-line');
+  }
   adb('uninstall', PKG); console.log('התקנה:', adb('install', '-g', apk).split('\n').at(-1), '|', sh('getprop ro.product.cpu.abilist'), '|', sh('dumpsys webviewupdate | grep -m1 "Current WebView package"'));
   if (process.env.FAKES) { console.log('שירותים מדומים:', adb('install', '-r', '-g', process.env.FAKES).split('\n').at(-1)); sh(`settings put secure voice_recognition_service ${FAKE}/.Speech`); console.log(sh(`am start -W -n ${FAKE}/.Draw`).split('\n').at(-1)); await sleep(3000); }
 
@@ -35,6 +38,7 @@ export async function boot(apk, { live = false } = {}) {
   const targets = async () => { try { return await (await fetch(`http://127.0.0.1:${DEV}/json`, { signal: AbortSignal.timeout(5000) })).json(); } catch { return []; } };
   async function attach() {
     for (let i = 0; i < 60; i++) {
+      if (i === 25) { console.log('     המסך לא עלה, מפעיל שוב.', sh(`dumpsys activity activities | grep -m3 topResumed`)); sh(`am force-stop ${PKG}`); sh(`am start -W -n ${PKG}/.MainActivity`); }
       const pid = sh(`pidof ${PKG}`).split(/\s+/)[0]; if (pid) { adb('forward', `tcp:${DEV}`, `localabstract:webview_devtools_remote_${pid}`); const t = (await targets()).find((x) => x.url.startsWith('https://app.saver.invalid')); if (t) { ui = await new Page(t.webSocketDebuggerUrl).open(); for (let j = 0; j < 60; j++) { if (await ui.run("return !!document.getElementById('sal-auto')&&!document.getElementById('splash')").catch(() => false)) return; await sleep(250); } } }
       await sleep(500);
     }
@@ -64,7 +68,6 @@ export async function boot(apk, { live = false } = {}) {
     shot: async (name) => { await sleep(500); const r = spawnSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 }); writeFileSync(join(shots, name + '.png'), r.stdout); },
     close: async () => { const crash = adb('logcat', '-d', '-b', 'crash').split('\n').filter((l) => l.includes(PKG)); if (crash.length) { console.log('     קריסה:', crash.slice(0, 4).join('\n     ')); adb('logcat', '-b', 'crash', '-c'); } }
   };
-  async function tap(re) { sh('uiautomator dump /sdcard/u.xml >/dev/null 2>&1'); const node = sh('cat /sdcard/u.xml').split('<node').find((n) => re.test(n)), b = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/); if (!b) return false; sh(`input tap ${(+b[1] + +b[3]) / 2 | 0} ${(+b[2] + +b[4]) / 2 | 0}`); return true; }
   p.tap = tap; p.sh = sh;
   return { fresh: async () => { net.reset(); ui = null; pages.clear(); sh(`am force-stop ${PKG}; pm clear ${PKG}; pm grant ${PKG} android.permission.RECORD_AUDIO`); await p.start(); return p; }, close: async () => { server?.close(); server?.closeAllConnections?.(); } };
 }
