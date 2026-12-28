@@ -54,10 +54,14 @@ import org.json.JSONObject;
 /** Our screen (list, products, loader) above one WebView per store. A store is shown only for sign-in and checkout. */
 public class MainActivity extends Activity {
     private static final String APP = "https://app.saver.invalid/";
-    private static final Map<String, String> SITES = Map.of("shufersal", "https://www.shufersal.co.il/", "ramilevy", "https://www.rami-levy.co.il/");
+    private static final Map<String, String> SITES = new HashMap<>();
+    static {
+        SITES.put("shufersal", "https://www.shufersal.co.il/");
+        SITES.put("ramilevy", "https://www.rami-levy.co.il/");
+    }
     private static final int MIC = 7;
     private static final int MAX_PAGE = 4_000_000;
-    private static final int SUN = Color.rgb(255, 233, 74), INK = Color.rgb(43, 15, 58);
+    private static final int SUN = Color.rgb(255, 223, 82), INK = Color.rgb(33, 24, 67);
     private final Map<String, WebView> shops = new HashMap<>();
     private WebView ui;
     private FrameLayout root, shopHolder;

@@ -142,8 +142,8 @@ final class Faults {
 
     /** Android's own share window. Saver also accepts shared text, so it is left out of the choices. */
     static Intent share(Context c, String text) {
-        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "דיווח על תקלה ב-Saver").putExtra(Intent.EXTRA_TEXT, text);
-        return Intent.createChooser(send, "לאן לשתף את הדיווח").putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[] {new ComponentName(c, MainActivity.class)});
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "SAVER").putExtra(Intent.EXTRA_TEXT, text);
+        return Intent.createChooser(send, "שיתוף באמצעות").putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, new ComponentName[] {new ComponentName(c, MainActivity.class)});
     }
 
     static void copy(Context c, String text) {

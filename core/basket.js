@@ -2,12 +2,47 @@
 (() => {
   const Sal = globalThis.Sal;
   // מחיר BY_PACKAGE מוצג לק"ג, ומוצר במשקל שנקנה ביחידות נשקל רק בחנות: שניהם מחוץ לסכום.
-  const priced = (r) => r.pick.price != null && (r.pick.method === 'BY_UNIT' || r.method === 'BY_WEIGHT');
+  const priced = (r) => Number.isFinite(r.pick.price) && r.pick.price >= 0 && Number.isFinite(r.qty) && r.qty > 0 && (r.pick.method === 'BY_UNIT' || r.method === 'BY_WEIGHT');
+
+  // A quote never assumes club eligibility or stacks deals on an already discounted price.
+  function line(r, now = Date.now()) {
+    const { price, promo: deal, discounted } = r.pick;
+    const base = Math.round(price * 100), regular = Math.round(base * r.qty);
+    const valid = deal?.verified && !discounted && deal.from <= now && now < deal.until &&
+      (!deal.club || r.memberVerified === true) && Number.isInteger(deal.qty) && deal.qty > 0 &&
+      Number.isFinite(deal.price) && deal.price >= 0 && Number.isInteger(r.qty) && r.method === 'BY_UNIT';
+    if (!valid) return regular / 100;
+    const pairs = Math.floor(r.qty / deal.qty);
+    return Math.min(regular, pairs * Math.round(deal.price * 100) + r.qty % deal.qty * base) / 100;
+  }
+  function quote({ rows, delivery = null, minimum = null, ...shop }) {
+    const t = total(rows);
+    const full = rows.length > 0 && rows.every(r => r?.on && r.pick?.inStock && priced(r));
+    const short = full && minimum != null && t.sum < minimum;
+    return { ...shop, rows, ...t, full, minimum, short, delivery,
+      payable: !full || short || delivery == null ? null : +(t.sum + delivery).toFixed(2),
+      clubUnknown: rows.some(r => r?.pick?.promo?.club && !r.memberVerified) };
+  }
+  function rankQuotes(shops) {
+    const quotes = shops.map(quote);
+    const full = quotes.filter(q => q.full && !q.short), partial = quotes.filter(q => !q.full || q.short);
+    const delivered = full.every(q => q.payable != null);
+    const value = q => delivered ? q.payable : q.sum;
+    full.sort((a,b) => value(a) - value(b));
+    partial.sort((a,b) => b.count - a.count || a.sum - b.sum);
+    const [a,b] = full;
+    const same = b && a.rows.length === b.rows.length && a.rows.every((r,i) => {
+      const s = b.rows[i];
+      return r.pick.barcode && String(r.pick.barcode) === String(s.pick.barcode)
+        && (r.pick.unit === s.pick.unit || (Sal.matcher?.detail(r.pick) && Sal.matcher.detail(r.pick) === Sal.matcher.detail(s.pick))) && r.method === s.method && r.qty === s.qty;
+    });
+    return { full, partial, delivered, gap: same ? +(value(b) - value(a)).toFixed(2) : null };
+  }
 
   function total(rows) {
     const on = rows.filter((r) => r?.on && r.pick), known = on.filter(priced);
     return {
-      sum: +known.reduce((a, r) => a + r.pick.price * r.qty, 0).toFixed(2),
+      sum: +known.reduce((a, r) => a + line(r), 0).toFixed(2),
       count: on.length,
       unpriced: on.length - known.length,
       missing: rows.filter((r) => !r?.pick || !r.pick.inStock).length
@@ -17,7 +52,7 @@
   function compare(baskets) {
     const list = baskets.map(({ id, name, rows }) => {
       const t = total(rows);
-      return { id, name, ...t, complete: t.count > 0 && !t.missing && !t.unpriced };
+      return { id, name, ...t, complete: t.count > 0 && t.count === rows.length && !t.missing && !t.unpriced };
     });
     const full = list.filter((b) => b.complete);
     const min = full.length > 1 ? Math.min(...full.map((b) => b.sum)) : null;
@@ -37,7 +72,8 @@
   // פיצול: כל פריט ברשת שבה הוא הזול ביותר. lists מיושרות לפי מיקום הפריט.
   // מחזיר null אם אי אפשר להכריע: רשת אחת, פריט בלי מחיר ידוע באף רשת,
   // או שכל הזולים באותה רשת (אז אין חיסכון מפיצול). saving מול הסל השלם הזול ביותר.
-  function split(lists) {
+  function split(lists, { skip = [], extraDelivery = null } = {}) {
+    if (skip.length) return null;   // אריזות שונות בין רשתות: הפיצול לא משווה אותה כמות
     if (lists.length < 2 || !lists[0].length) return null;
     const parts = lists.map(() => ({ count: 0, sum: 0 }));
     for (let i = 0; i < lists[0].length; i++) {
@@ -45,7 +81,7 @@
       lists.forEach((rows, j) => {
         const r = rows[i];
         if (!r?.on || !r.pick || !priced(r)) return;
-        const c = r.pick.price * r.qty;
+        const c = line(r);
         if (c < bestCost) { bestCost = c; best = j; }
       });
       if (best < 0) return null;
@@ -53,10 +89,10 @@
     }
     const used = parts.filter((p) => p.count);
     if (used.length < 2) return null;
-    const sums = lists.map((rows) => total(rows)).filter((t) => t.count > 0 && !t.missing && !t.unpriced).map((t) => t.sum);
+    const sums = lists.map((rows) => total(rows)).filter((t) => t.count > 0 && t.count === lists[0].length && !t.missing && !t.unpriced).map((t) => t.sum);
     if (sums.length < 2) return null;
     const sum = +used.reduce((a, p) => a + p.sum, 0).toFixed(2);
-    const saving = +(Math.min(...sums) - sum).toFixed(2);
+    const saving = +(Math.min(...sums) - sum - (extraDelivery ?? 0)).toFixed(2);   // משלוח נוסף ידוע נגרע מהחיסכון
     if (saving <= 0) return null;
     return { sum, saving, parts: parts.map((p) => ({ count: p.count, sum: +p.sum.toFixed(2) })) };
   }
@@ -71,7 +107,7 @@
     for (let i = 0; i < lists[0].length; i++) {
       const rows = lists.map((l) => l[i]);
       if (rows.some((r) => !r?.on || !r.pick || !priced(r)) || odd.has(rows[0].item?.query)) continue;
-      rows.forEach((r, j) => { sums[j] += r.pick.price * r.qty; });
+      rows.forEach((r, j) => { sums[j] += line(r); });
       count++;
     }
     if (!count || count === lists[0].length) return null;
@@ -100,5 +136,5 @@
     if (new Set(found.map(sig)).size < 2) return null;
     return picks.map((p) => (p ? { name: p.name, unit: p.unit ?? '', per: perUnit(p) } : null));
   }
-  Sal.basket = { total, compare, uneven, split, common, perUnit, variants };
+  Sal.basket = { line, quote, rankQuotes, total, compare, uneven, split, common, perUnit, variants };
 })();

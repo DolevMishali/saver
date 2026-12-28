@@ -12,7 +12,7 @@
   const kindOf = (r) => ({ status: r.status, type: r.headers?.get?.('content-type') ?? null, redirected: !!r.redirected || null });
   async function ask(url, options) {
     const t0 = Date.now();
-    try { return await fetch(url, options); } catch (e) { throw fail('אין חיבור לאתר. בדקו את האינטרנט ונסו שוב', { kind: 'net', ms: Date.now() - t0 }); }
+    try { return await fetch(url, { ...options, signal: options?.signal ?? AbortSignal.timeout?.(25000) }); } catch (e) { throw fail(e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'האתר לא ענה בזמן. נסו שוב' : 'אין חיבור לאתר. בדקו את האינטרנט ונסו שוב', { kind: e?.name === 'TimeoutError' ? 'timeout' : 'net', ms: Date.now() - t0 }); }
   }
   async function refused(r, text) { const page = look(await r.text().catch(() => ''), r.url); return fail(text, { kind: 'http', ...kindOf(r), page }); }
   async function json(r) { const t = await r.text(); try { return JSON.parse(t); } catch { throw fail('האתר החזיר תשובה לא צפויה. נסו שוב עוד מעט', { kind: 'not-json', ...kindOf(r), page: look(t, r.url) }); } }

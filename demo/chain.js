@@ -25,14 +25,17 @@
     ['לחם אחיד פרוס', 7.1, '750 גרם', 'loaf', '#b9783c'], ['לחם מלא', 13.9, '700 גרם', 'loaf', '#8d5a2e'], ['פיתות', 9.9, '10 יחידות', 'loaf', '#d9b37d'], ['חלה', 8.9, '500 גרם', 'loaf', '#c5853d'],
     ['פתיתים אפויים', 6.5, '500 גרם', 'bag', '#d6912f'], ['אורז לבן', 9.9, '1 ק"ג', 'bag', '#5f8fb8'], ['פסטה ספגטי', 5.9, '500 גרם', 'bag', '#2f5fa3'], ['קמח לבן', 5.2, '1 ק"ג', 'bag', '#b7a98d'], ['סוכר לבן', 4.9, '1 ק"ג', 'bag', '#7aa6c8'], ['קפה נמס', 21.9, '200 גרם', 'tub', '#6b4227'], ['טונה בשמן', 19.9, '4 יחידות', 'tub', '#3a6d8f'], ['חומוס', 9.9, '400 גרם', 'tub', '#c99b4a'], ['קורנפלקס', 17.9, '750 גרם', 'bag', '#d8582f'],
     ['שמן זית', 39.9, '750 מ"ל', 'bottle', '#7d8c2c'], ['שמן קנולה', 11.9, '1 ליטר', 'bottle', '#e2b93a'], ['קולה', 8.5, '1.5 ליטר', 'bottle', '#5a2b22'], ['מים מינרלים', 12.9, '6 יחידות', 'bottle', '#6fb3dc'],
+    ['קפה שחור', 13, '100 גרם', 'bag', '#674732'], ['קפסולות קפה', 20, '10 יחידות', 'bag', '#975345'], ['פסטה פנה', 7, '500 גרם', 'bag', '#bf4538'], ['פסטה פוזילי', 8, '500 גרם', 'bag', '#3b8d69'],
+    ['קפה נמס', 13, '100 גרם', 'tub', '#945339'],
     ['חזה עוף טרי', 39.9, '', 'bag', '#e3a08f', K], ['בשר בקר טחון', 54.9, '', 'bag', '#a8372f', K], ['נייר טואלט', 34.9, '32 יחידות', 'bag', '#a9b9d6'], ['סבון כלים', 9.9, '750 מ"ל', 'bottle', '#3fa07a']
   ];
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // rate: יחס המחירים לעומת הרשימה. gone: מוצר שאין ברשת הזו.
   function shop(id, name, needsLogin, rate, gone) {
     let inside = false;
-    const products = LIST.filter(([n]) => n !== gone).map(([title, base, unit, art, color, method = U, out], i) => ({ code: `${id}_${i}`, name: title, description: '', brand: '', unit, price: +(base * (1 + rate * ((i % 5) - 1))).toFixed(1), method,
+    const products = LIST.filter(([n]) => n !== gone).map(([title, base, unit, art, color, method = U, out], i) => ({ code: id + '_' + i, barcode: 'demo-' + title, branch: 'סניף הדגמה', promo: title === 'פסטה פנה' ? { qty: 2, price: 10, from: 0, until: Date.UTC(2030, 0), verified: true } : null, name: title, description: '', brand: '', unit, price: +(base * (1 + rate * ((i % 5) - 1))).toFixed(1), method,
       sellBy: method === W ? [W, U] : [method], qtyStep: null, ppu: 0, ppuBase: '', image: ART[art](color), inStock: !out, produce: method === W, inCart: null }));
+    if (id === 'shufersal') products.reverse(); // Opposite result order exercises shared pack selection.
     return { id, name, needsLogin, checkoutUrl: '#',
       async loggedIn() { await wait(300); return inside; },
       login(done) { setTimeout(() => { inside = true; done(); }, 1200); },   // בהדגמה אין דף כניסה: מחקים כניסה מוצלחת
