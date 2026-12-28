@@ -160,6 +160,16 @@ export const SCENES = {
     if (p.kind === 'android') await p.ui('Sal.camera.limit=170000');   // הטלפון הווירטואלי מתרגם את הזיהוי ממעבד אחר ולכן איטי. באפליקציה המגבלה היא 45 שניות, והיא נבדקת במסלול הבא
     await h.click('מוצרים מתמונה'); await p.takePhoto(h); const t0 = Date.now(); await h.until('זה מה שמצאתי', 180000); if (p.kind === 'android') console.log(`     הזיהוי לקח ${((Date.now() - t0) / 1000).toFixed(0)} שניות בטלפון הווירטואלי`); await p.shot('18-photo'); assert.match(await h.text(), /פסטה/); assert.equal(await p.ui('return JSON.parse(localStorage.getItem("sal:items")??"[]").length'), 0); if (await h.can('כן, נכון')) await h.click('כן, נכון'); await h.click('לרשימה'); await h.until('הרשימה שלי'); assert.match(await h.text(), /פסטה/);
   },
+  async 'צילום של Javel: נמצאת אקונומיקה סנו, וברשת שאין בה כתוב מה חיפשנו'(p, h) {
+    if (p.kind === 'fast') { await p.ui("Sal.camera.look=async()=>({turn:0,ms:[1,1,1],items:[{k:26,s:.9,b:[.2,.1,.8,.9]}],texts:[{t:'JAVEL',c:.96,x:.5,y:.4,w:.4,h:.12}]})"); await h.click('מוצרים מתמונה'); await p.takePhoto(h); await h.until('זה מה שמצאתי'); assert.match(await h.text(), /אקונומיקה סנו ג'אבל/); await h.click('לרשימה'); }
+    else await h.list('Javel');
+    const at = async (shop) => { await p.ui(ROOT + `[...root.querySelectorAll('.storeLine')].find((b)=>b.textContent.startsWith(${JSON.stringify(shop)})).click()`); await sleep(80); };
+    await h.ready(); await at('רמי לוי'); assert.match(await h.row('JAVEL'), /16\.90/); await at('שופרסל'); await p.shot('18c-javel'); assert.match(await h.text(), /חיפשנו: .*"אקונומיקה סנו"/);
+    await h.list("קוטג' 5%"); await h.until('נדרשת בדיקה של פריט אחד בהשוואה');
+  },
+  async "כותבים ז'אוול ביד: נמצא אותו מוצר, וכתוב מה חיפשנו"(p, h) {
+    await h.list("ז'אוול"); await p.ui(ROOT + "[...root.querySelectorAll('.storeLine')].find((b)=>b.textContent.startsWith('רמי לוי')).click()"); await sleep(80); const t = await h.text(); assert.match(t, /סנו JAVEL אקונומיקה/); assert.match(t, /חיפשנו: "אקונומיקה סנו ג'אבל"/);
+  },
   async 'תמונה שהזיהוי שלה איטי, או שמבטלים אותו: הודעה ברורה, והרשימה נשמרת'(p, h) {
     await h.list("קוטג' 5%"); p.hold?.(true); await p.ui('Sal.camera.limit=600'); await h.click('מוצרים מתמונה'); await p.takePhoto(h); await h.until('לוקח יותר מדי זמן', 60000); assert.ok((await h.faults()).some((f) => f.step === 'photo' && f.kind === 'slow')); await p.ui('Sal.camera.limit=60000'); await p.takePhoto(h); await h.until('מזהה מוצרים'); await p.shot('18b-photo-wait'); await h.click('ביטול'); await h.until('הזיהוי בוטל'); await p.back(); p.hold?.(false); await h.list('ביצים L'); const t = await h.text(); assert.match(t, /קוטג/); assert.match(t, /ביצים/);
   },

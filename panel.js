@@ -91,11 +91,12 @@
         }
       }
       // לא נמצא, או שנמצאו רק מוצרים אחרים שמתחילים באותה מילה: מחפשים שוב בשם מתאים או פשוט יותר
-      if (!known) ({ search, options } = await Sal.matcher.widen({ item: search === name ? { ...item, query: name } : item, search, options, ask: (q) => chain(id).search(q), opts: { cheap: cheapest, prefs, intent: item.query } }));
+      let tried = [search];
+      if (!known) ({ search, options, tried } = await Sal.matcher.widen({ item: search === name ? { ...item, query: name } : item, search, options, ask: (q) => chain(id).search(q), opts: { cheap: cheapest, prefs, intent: item.query } }));
       if (!options.length) Sal.log.fault('search', { kind: 'notfound', store: id, item: { q: search } });
       // הרגיל אזל או נעלם: המדיניות של הפריט קובעת אם לקחת תחליף, לדלג או לשאול. בכל מקרה השורה מסומנת.
       const d = decide(options, { known, policy: policyOf(item.query) });
-      return { item, search, options, ...d, paid: known?.price ?? null, ...(d.pick ? quantity(item, d.pick) : {}) };
+      return { item, search, options, tried, ...d, paid: known?.price ?? null, ...(d.pick ? quantity(item, d.pick) : {}) };
     } catch (e) { return { item, search: item.query, options: [], pick: null, error: e.message, fault: Sal.log.fault('search', { store: id, item: item.query, error: e, ms: Date.now() - t0 }) }; }
   }
   // עד שלושה חיפושים במקביל בכל רשת
@@ -436,6 +437,8 @@
     }},h('b',{},chain(id).name),h('span',{},issue || amount(r)+' · '+costText(r)),
       r?.error && h('b',{},'לנסות שוב'));
   }
+  // מה חיפשנו בפועל, כשזה לא מה שנכתב: "Javel" מחפשים כ"אקונומיקה סנו ג'אבל"
+  const searched = (r, all) => { const list = (all && r.tried?.length ? r.tried : [r.search]).filter((q) => q && key(q) !== key(r.item.query)); return list.length ? `חיפשנו: ${list.map((q) => `"${q}"`).join(', ')}. ` : ''; };
   function rowView(e) {
     const r = e.rows[cur], p = r?.pick, shown = p && r.on ? p : null, label = shown?.name ?? e.item.query, [sub, bad] = status(r), open = isOpen(e), act = (fn) => () => { fn(); paint(); };
     const q = open && r && !r.busy ? question(e, r) : null, both = p?.produce && p.sellBy?.includes('BY_WEIGHT') && p.sellBy.includes('BY_UNIT');
@@ -447,11 +450,12 @@
     h('div',{className:'storeLines'},ids.map(id=>storeLine(e,id))),
     open && r && h('div', { className: 'more' },
       r.error && h('p', { className: 'bad', role: 'alert' }, r.error),
-      !p && !r.error && h('p', {}, `לא נמצאה התאמה בחיפוש ${inStore(cur)}. אפשר לכתוב את זה אחרת:`),
+      !p && !r.error && h('p', {}, `לא נמצאה התאמה בחיפוש ${inStore(cur)}. ${searched(r, true)}אפשר לכתוב את זה אחרת:`),
       q && [h('p', {}, q.title), ...q.chips.map(([t, on, go]) => h('button', { className: 'chip', 'data-k': 'c' + t, 'aria-pressed': String(on), onclick: go }, t))],
       text && h('div', { className: 'edit' }, text, h('button', { onclick: () => edit(e, text.value) }, 'חיפוש')),
       r.note && h('p', { className: 'light' }, r.note),
       shown && key(shown.name) !== key(e.item.query) && h('p', { className: 'light' }, `ביקשת: ${asText(e.item)}`),
+      p && searched(r) && h('p', { className: 'light' }, searched(r)),
       r.error && h('button', { className: 'chip', onclick: act(() => { delete e.rows[cur]; e.open = null; search(e, [cur]); }) }, 'לנסות שוב'),
       r.error && h('button', { className: 'chip quiet', 'data-k': 'rep', onclick: () => report(r.fault) }, 'דיווח על תקלה'),
       !r.skip && !r.on && !r.busy && h('button',{className:'chip quiet',onclick:()=>{
@@ -647,7 +651,7 @@
       ui.foot.replaceChildren(ui.note,ui.compare);
     }
     ui.note.textContent = busy ? 'בודקים מחירים…' : pendingCount ?
-      items.length===1 ? 'לחצו על שם הרשת לבדיקת המחיר והאפשרויות' : 'נדרשת בדיקה של '+pendingCount+' פריטים בהשוואה' :
+      items.length===1 ? 'לחצו על שם הרשת לבדיקת המחיר והאפשרויות' : 'נדרשת בדיקה של '+(pendingCount===1?'פריט אחד':pendingCount+' פריטים')+' בהשוואה' :
       (items.length===1?'פריט אחד':items.length+' פריטים')+' · הרשימה נשמרת במכשיר';
     ui.compare.disabled = busy;
     ui.compare.textContent = 'השוואת מחירים';

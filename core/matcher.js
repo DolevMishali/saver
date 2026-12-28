@@ -142,16 +142,17 @@
   const FREE = ['ללא', 'בלי', 'נטול', 'נטולת', 'לא'].map(stem);
   // "קמח רגיל" הוא קמח. "רגיל" לא כתוב על שום אריזה, ולכן לא מחפשים אותו.
   const ordinary = (query) => { const all = String(query).split(' '), left = all.filter((w) => !/^(?:רגיל|רגילה|רגילים|רגילות|פשוט|פשוטה|פשוטים|סטנדרטי|סטנדרטית)$/.test(w)); return left.length && left.length < all.length ? left.join(' ') : query; };
+  const spelled = (t) => (Sal.ranges ? Sal.ranges.norm(t) : t);   // JAVEL, ז'אוול וג'אבל הם אותה מילה (core/ranges.js)
   function score(item, p, rank, remembered, wish) {
-    const qRaw = words(cleanPercent(item.query));
+    const qRaw = words(cleanPercent(spelled(item.query))), pName = spelled(p.name), pBrand = spelled(p.brand), implied = Sal.ranges?.implied(item.query, `${pName} ${pBrand}`) ?? [];
     const negated = new Set(); qRaw.forEach((w, i) => { if (['לא', 'בלי', 'ללא'].includes(w) && qRaw[i + 1]) negated.add(stem(qRaw[i + 1])); });
     const q = qRaw.filter((w, i) => !['לא', 'בלי', 'ללא'].includes(w) && !['לא', 'בלי', 'ללא'].includes(qRaw[i - 1])).map(stem);   // המילה שנשללה אינה חלק מהבקשה
-    const all = words(cleanPercent(p.name)).map(stem), brand = words(p.brand).map(stem), text = [...all, '|', ...brand, '|', ...words(p.description).map(stem)];
+    const all = words(cleanPercent(pName)).map(stem), brand = words(pBrand).map(stem), text = [...all, '|', ...brand, '|', ...words(p.description).map(stem)];
     // מה שביקשו בהגדרות הוא לא "גרסה מיוחדת שלא ביקשו", ומה שביקשו להימנע ממנו לא נבחר לבד, אלא אם הרשימה עצמה מבקשת אותו
     const wanted = wish ? [...wish.likes.map((l) => (l.id === 'whole' && MILK.some((w) => all.includes(w)) ? null : l.list.find((w) => inside(text, w)))), wish.brands.find((w) => inside(text, w))].filter(Boolean) : [], liked = new Set(wanted.flat());
     const shun = !!wish && wish.avoid.some((w) => inside(text, w) && !inside(q, w));
-    const nRaw = words(cleanPercent(p.name)), n = all.filter((w) => (!FILLER.has(w) && !liked.has(w)) || q.includes(w));
-    const hay = [...n, ...words(`${p.brand} ${p.description}`).map(stem)];
+    const nRaw = words(cleanPercent(pName)), n = all.filter((w) => (!FILLER.has(w) && !liked.has(w)) || q.includes(w));
+    const hay = [...n, ...implied, ...words(`${pBrand} ${p.description}`).map(stem)];
     const hit = q.filter((t) => hay.some((h) => same(t, h))).length / (q.length || 1);
     const lead = n.filter((w, i) => !(brand.some((b) => same(b, w)) && !q.includes(w) && n.slice(0, i).every((x) => brand.some((b) => same(b, x)))));   // "תנובה חלב טרי": שם החברה בהתחלה לא אומר שזה מוצר אחר
     const plain = p.inStock ? plainOf(item.query, p) : null, first = plain === true ? all.find((w) => q.some((t) => same(t, w))) : lead[0];
@@ -224,7 +225,13 @@
       const list = rank({ ...item, query: x.soft ? x.query : search }, more, intent);
       if (list.length && (good(list) || !options.length)) { ({ search, options } = { search: x.query, options: list }); if (good(list)) break; }
     }
-    return { search, options };
+    // שום דבר לא נמצא: כתיב עברי, חברה וסוג, או הסוג לבדו. מה שנמצא כך הוא הצעה, ולא נבחר בלי אישור
+    const tried = options.length ? [] : [...new Set([search, ...simpler(search).map((x) => x.query)])];
+    for (const f of options.length ? [] : Sal.ranges?.forms(item.query) ?? []) {
+      if (tried.includes(f)) continue; tried.push(f); const more = await ask(f); if (!more.length) continue;
+      const list = rank({ ...item, query: f }, more, intent).map((p) => ({ ...p, sure: false })); if (list.length) return { search: f, options: list, tried };
+    }
+    return { search, options, tried };
   }
 
   function wanted(item, p) {

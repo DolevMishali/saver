@@ -24,6 +24,9 @@
   for (const [kind, table] of [['hard', HARD], ['soft', SOFT], ['named', NAMED], ['brand', BRANDS]]) for (const t of table) for (const f of t.forms) { const ws = words(f).map(plain).filter(Boolean); if (ws.length) book.push({ kind, name: t.name, ws, len: ws.join('').length, he: /[\u05D0-\u05EA]/.test(f) }); }
   // מילה שהיא כבר מילה של סופר נקראת כמו שהיא, ולא "מתוקנת" למילה דומה ("פרסי" הוא אורז פרסי, לא פרסיל)
   const real = new Set(book.flatMap((f) => f.ws)), known = (w) => real.has(w) || MODS.has(stem(w)) || HEADS.has(stem(w));
+  // שמות סדרה ("Javel" הוא אקונומיקה של סנו). סדרה בשם של מילה רגילה נחשבת רק כשגם החברה כתובה על האריזה.
+  const RANGES = new Map(Sal.ranges.LIST.map((e) => [e.name, e]));
+  for (const e of Sal.ranges.LIST) if (e.brand) for (const f of e.forms) { const ws = words(f).map(plain).filter(Boolean); book.push({ kind: 'range', name: e.name, ws, len: ws.join('').length, he: /[\u05D0-\u05EA]/.test(f), brand: e.brand, strict: e.strict }); }
   const byLen = [...book].sort((a, b) => b.len - a.len);
 
   const FINE = /רכיב|מכיל|עלול|אלרג|סימון|תזונ|קלורי|אנרגי|חלבונ|פחמימ|נתרן|רווי|כמות|גבוהה|מתוכנ|כשר|השגחת|בדצ|רבנות|יצרנ|מיוצר|יבואנ|לשמור|אחסונ|תאריכ|ingredient|nutrition/;
@@ -66,6 +69,8 @@
         if (f.len <= 3 && (s.d || l.c < .8 || size(l) < .45)) continue;
         if (!f.he && f.len <= 5 && (s.d || size(l) < .5)) continue;
         if (f.kind === 'brand' && s.d && size(l) < .55) continue;
+        if (f.kind === 'range' && s.d > (f.len > 6 ? 1 : .5)) continue;              // שם סדרה או חברה קצר דומה מדי למילים אחרות
+        if (f.kind === 'brand' && s.d && f.len <= 5 && (RANGES.has(f.name) || /^(?:ניקול|קרמה|כיף|סיף|רייד|קלגון)$/.test(f.name))) continue;
         const before = l.ws[s.at - 1], w = l.ws[s.at] ?? '';
         let v = size(l) * (.35 + .65 * l.c) * (1 - .22 * s.d) * (1 + .22 * (f.ws.length - 1)) * (1 + .02 * Math.min(f.len, 10));
         const taste = before && TASTE.has(before); if (taste) v *= .3;
@@ -78,8 +83,12 @@
     // כתיב ארוך בולע את הקצר שבתוכו
     const covers = (a, b) => a !== b && a.l === b.l && a.s.at <= b.s.at && a.s.at + a.s.n >= b.s.at + b.s.n && a.f.len > b.f.len && a.v >= b.v * .7;
     const left = found.filter((b) => !found.some((a) => a.f.kind !== 'brand' && b.f.kind !== 'brand' && covers(a, b)));
-    const types = left.filter((x) => x.f.kind !== 'brand').sort((a, b) => b.v - a.v), brands = left.filter((x) => x.f.kind === 'brand' && !x.l.fine).sort((a, b) => b.v - a.v);
-    const t = types[0], brand = brands.find((b) => b.v > .3)?.f.name ?? null;
+    const types = left.filter((x) => x.f.kind !== 'brand' && x.f.kind !== 'range').sort((a, b) => b.v - a.v), brands = left.filter((x) => x.f.kind === 'brand' && !x.l.fine).sort((a, b) => b.v - a.v);
+    const line = left.filter((x) => x.f.kind === 'range' && !x.l.fine && x.v > .3 && (!x.f.strict || brands.some((b) => b.f.name === x.f.brand))).sort((a, b) => b.v - a.v)[0], own = line && RANGES.get(line.f.name);
+    // גם לקרפור יש "Javel": כשכתובה על האריזה חברה אחרת, הסוג נשאר והחברה היא זו שכתובה
+    const other = own && !brands.some((b) => b.f.name === own.brand) ? brands.find((b) => b.v > .3)?.f.name : null, range = own && (other ? { ...own, brand: '', name: other } : own);
+    // בלי סוג מוצר ברור, גם חברה וסוג שנקראו חלש עדיפים על שם שאף חנות לא מכירה
+    const t = types[0], brand = other ?? range?.brand ?? brands.find((b) => b.v > (t?.v > .22 ? .3 : .12))?.f.name ?? null;
 
     // מספר בתוך שורה עברית נאמן רק אחרי קריאה חוזרת מילה מילה (n), כי הקורא משמיט שם ספרות
     const digits = (l) => (l.n && l.nc > .55 ? { ...lineOf({ ...l, t: l.n }), c: /[a-z]\d|\d[a-z]*\d*[א-ת]\d/i.test(l.n) ? 0 : l.nc } : /[א-ת]/.test(l.t) ? { ...l, c: l.c * .7 } : l);
@@ -96,9 +105,15 @@
       });
     }
     const pack = weight && weight.c > .7 ? weight.size : null, conf = (x) => x.l.c * (1 - .18 * x.s.d);
+    // שם של סדרה או של חברה שמוכרת סוג אחד: הסוג מהטבלה, אלא אם כתוב סוג אחר. כמה סוגים אפשריים: לא מנחשים, והרשימה שואלת
+    const known = range ?? RANGES.get(brand), typed = types.find((x) => x.f.kind === 'hard' && x.v > .22 && !x.taste);
+    if (known && !typed && (range || brands.some((b) => b.f.name === brand && b.v > .3)) && !(t?.f.kind === 'named' && t.v > .42) && (range || !t || t.v < .42)) {
+      const type = known.types.length === 1 ? known.types[0] : null, from = line ?? brands.find((b) => b.f.name === brand);
+      return { query: Sal.ranges.named(known, type ?? ''), size: pack, status: type && from.v > .6 && !from.s.d && from.l.c > .85 ? 'sure' : 'check', type, brand, score: +from.v.toFixed(2) };
+    }
     if (t && t.v > .22) {
       const name = describe(t, lines), fat = percent && DAIRY.test(name) && !/%/.test(name) ? ` ${percent.v}%` : '';
-      const query = [name + fat, brand && !same(brand, name) ? brand : null].filter(Boolean).join(' '), rival = types.find((x) => x.f.name !== t.f.name && x.f.kind !== 'soft' && !name.includes(x.f.name) && !x.taste && x.l !== t.l);
+      const query = [name + fat, brand && !same(brand, name) ? brand : null, other ? null : range?.name].filter(Boolean).join(' '), rival = types.find((x) => x.f.name !== t.f.name && x.f.kind !== 'soft' && !name.includes(x.f.name) && !x.taste && x.l !== t.l);
       // "עגבניות קנור" או סתם "עוף": כנראה הטעם של משהו אחר
       const half = (t.f.kind === 'soft' && brand) || /^(?:עוף|הודו|בשר|דג|דגים)$/.test(query.replace(brand ?? ' ', '').trim());
       const sure = !half && conf(t) > .8 && t.v > .42 && !t.s.inner && !(rival && rival.v > t.v * .8);
@@ -106,7 +121,7 @@
     }
     // אין מוצר מוכר: הכיתוב הגדול והברור ביותר, תמיד לבדיקה
     const big = lines.filter((l) => !l.fine && l.c > .8 && l.ws.some((w) => /[א-ת]{3,}|[a-z]{4,}/.test(w))).sort((a, b) => b.h * b.c - a.h * a.c)[0];
-    const name = big ? big.raw.filter((w) => /[א-תa-z]{2,}/i.test(w) && !TASTE.has(plain(w))).slice(0, 3).join(' ') : '';
+    const name = big ? Sal.ranges.norm(big.raw.filter((w) => /[א-תa-z]{2,}/i.test(w) && !TASTE.has(plain(w))).slice(0, 3).join(' ')) : '';
     const query = [name, brand && !same(brand, name) ? brand : null].filter(Boolean).join(' ');
     return query ? { query, size: pack, status: 'check', type: null, brand, score: 0 } : null;
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import '../core/text.js'; import '../core/log.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/matcher.js'; import '../core/barcode.js';
+import '../core/text.js'; import '../core/log.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/ranges.js'; import '../core/matcher.js'; import '../core/barcode.js';
 import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/align.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/live.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
@@ -238,7 +238,7 @@ asked.qty = 2; assert.equal(R.pending(asked, S0).length, 1);
 const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), manifest = JSON.parse(file('manifest.json'));
 assert.equal(manifest.version, globalThis.Sal.version); assert.ok(file('android/app/build.gradle').includes(`versionName '${globalThis.Sal.version}'`));
 for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_scripts[0].js)], ['app.html', file('app.html')], ['build-assets', file('android/build-assets.mjs')], ['demo', file('demo/build.mjs')]]) {
-  const at = ['core/text.js', 'core/log.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map((f) => text.lastIndexOf(f));
+  const at = ['core/text.js', 'core/log.js', 'core/ranges.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map((f) => text.lastIndexOf(f));
   assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), name);
 }
 // ---- 0.9.0: הקלטה ----
@@ -453,5 +453,31 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   assert.equal(rankQuotes([{ name: 'א', rows: [R(10)], delivery: 40 }, { name: 'ב', rows: [R(12)], delivery: 30 }]).full[0].name, 'ב');   // המשלוח הופך את הסדר
   assert.deepEqual(rankQuotes([{ name: 'א', rows: [R(10)], delivery: 40 }, { name: 'ב', rows: [R(12)] }]).unknown, ['ב']);
   const two = [[R(10), R(80)], [R(60), R(20)]]; assert.equal(split(two).saving, 50); assert.equal(split(two, { deliveries: [30, 30] }).saving, 20); assert.equal(split(two, { deliveries: [60, 60] }), null); assert.equal(split(two, { deliveries: [1, 1], minimums: [50, null] }), null);
+}
+// ---- שמות סדרה ושמות לועזיים (core/ranges.js) ----
+{
+  const R = globalThis.Sal.ranges, C = globalThis.Sal.clarify, M = globalThis.Sal.matcher, FULL = "אקונומיקה סנו ג'אבל", said = (t) => globalThis.Sal.speech.split(t).map((x) => x.item.query);
+  for (const q of ['javel', 'JAVEL', 'Sano Javel', "ג'אבל", 'ג׳אבל', "סנו ז'אוול", "ז'אבל", "אקונומיקה ז'אוול"]) assert.equal(C.alias(q), FULL, q);
+  assert.equal(C.alias(FULL), null); assert.equal(C.alias('אקונומיקה סנו'), null); assert.equal(C.alias('סופט'), null); assert.equal(C.alias('קרפור javel'), "אקונומיקה קרפור ג'אבל");   // גם לקרפור יש כזאת
+  for (const q of ['חלב 3%', 'שוקולד מילקה אוראו', 'קמח', 'נייר טואלט לילי', 'במבה', 'סושי']) assert.equal(C.alias(q), null, q);
+  assert.equal(C.alias('head & shoulders'), 'שמפו הד אנד שולדרס'); assert.equal(C.alias('nivea'), 'ניוואה'); assert.equal(C.alias('סנו מקסימה'), null);
+  assert.deepEqual(C.ask('sano maxima').options.map((o) => o.query), ["ג'ל כביסה סנו מקסימה", 'אבקת כביסה סנו מקסימה', 'מרכך כביסה סנו מקסימה']); assert.equal(C.ask('מרכך כביסה מקסימה'), null); assert.equal(C.ask('סנו'), null);   // לא מנחשים סוג
+  // כך רמי לוי וקרפור כותבות את אותו מוצר (נבדק באתרים, 29.12.2026)
+  const rl = P('r1', 'סנו JAVEL אקונומיקה בריח לימון', 16.9, 'BY_UNIT', '4 ליטר', { brand: 'סנו' }), cf = P('c1', 'אקונומיקה סמיכה מבושמת', 16.9, 'BY_UNIT', '4 ליטר', { brand: "סנו ז'אוול" }), blue = P('b', 'סנו אקונומיקה כחולה', 11, 'BY_UNIT', '4 ליטר', { brand: 'סנו' }), item = parse(FULL)[0];
+  for (const p of [rl, cf]) { const top = rank(item, [blue, p])[0]; assert.equal(top.code, p.code); assert.equal(top.sure, true); } assert.equal(rank(item, [blue])[0].sure, false);
+  assert.equal(rank(parse('נוזל כלים סנו ספארק')[0], [P('s', 'נוזל לניקוי כלים לימון', 10, 'BY_UNIT', '700 מ"ל', { brand: 'ספארק' })])[0].sure, true);   // בקרפור "ספארק" בלי "סנו"
+  // אין תוצאה: כתיב עברי, חברה וסוג, ואז הסוג. מה שנמצא כך לא נבחר בלי אישור
+  const shop = (books) => async (q) => (books[q] ?? []).map((x) => ({ ...x })), wide = (q, books) => M.widen({ item: { query: q }, search: q, options: [], ask: shop(books) });
+  let w = await wide('javel', { 'אקונומיקה סנו': [blue] }); assert.equal(w.search, 'אקונומיקה סנו'); assert.equal(w.options[0].sure, false); assert.deepEqual(w.tried, ['javel', FULL, 'אקונומיקה סנו']);
+  w = await wide('bonjur', { 'בונגור': [], "בונג'ור": [P('x', "בונג'ור", 5)] }); assert.equal(w.search, "בונג'ור"); assert.equal(w.options[0].sure, false);
+  w = await wide('xyloo סנו', { 'סנו': [blue] }); assert.equal(w.search, 'סנו'); assert.equal(w.options[0].sure, false);
+  w = await wide('בלהבלה', {}); assert.deepEqual([w.search, w.options.length, w.tried], ['בלהבלה', 0, ['בלהבלה']]);
+  // בהקלטה זה מוצר אחד
+  assert.deepEqual(said("אקונומיקה סנו ג'אבל וחלב"), [FULL, 'חלב']); assert.deepEqual(said("סנו ז'אוול ושתי חבילות פסטה"), ["סנו ז'אוול", 'פסטה']); assert.deepEqual(said('סנו מקסימה וביצים'), ['סנו מקסימה', 'ביצים']);
+  // ועל האריזה: "Javel" הגדול לבדו, עם החברה, ועם חברה אחרת
+  const pack = (...l) => { const r = readOne(l); return r && [r.query, r.status]; };
+  assert.deepEqual(pack(ink('JAVEL', .4, .12)), [FULL, 'sure']); assert.deepEqual(pack(ink('JAVEL', .4, .12), ink('סנו', .2, .08), ink('בריח לימון', .6, .04)), [FULL, 'sure']);
+  assert.equal(pack(ink('EXPERT', .3, .1), ink('CARREFOUR', .2, .09), ink('JAVEL', .4, .08))[0], 'אקונומיקה קרפור'); assert.deepEqual(pack(ink('MAXIMA', .4, .12), ink('סנו', .2, .08)), ['סנו מקסימה', 'check']);
+  assert.equal(pack(ink('MAXIMA', .4, .12), ink('סנו', .2, .08), ink('מרכך כביסה', .6, .06))[0], 'מרכך כביסה סנו מקסימה'); assert.equal(pack(ink('SOFT', .4, .12), ink('עוגיות', .6, .06))[0], 'עוגיות');
 }
 console.log('ok');
