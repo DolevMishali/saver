@@ -48,6 +48,16 @@
   Sal.chains.shufersal = shop('shufersal', 'שופרסל', true, .02, 'חומוס');
   Sal.chains.ramilevy = shop('ramilevy', 'רמי לוי', false, -.04, 'שמנת לבישול 15%');
   Sal.fetchPage = async () => { await wait(500); return `<script type="application/ld+json">${JSON.stringify({ '@type': 'Recipe', name: 'שקשוקה', recipeIngredient: ['4 עגבניות', '6 ביצים L', '1 פלפל אדום', '1 בצל', '3 כפות שמן זית', 'כפית מלח'] })}</script>`; };
+  // הקלטה מדומה: אין מיקרופון, ו"נשמעים" המשפטים שב-Sal.demo.heard, מילה אחרי מילה
+  Sal.voice = {
+    async info() { return { available: true, allowed: Sal.demo.allowed, onDevice: false, service: 'הדגמה' }; }, async allow() { Sal.demo.allowed = true; return 'granted'; }, settings() {},
+    start(lang, onDevice, cb) {
+      const words = (Sal.demo.heard.shift() ?? '').split(' ').filter(Boolean), said = []; let over = false, timer = setTimeout(next, 500); cb({ type: 'ready' });
+      const end = (e) => { if (!over) { over = true; clearTimeout(timer); cb(e); } }, final = () => end(said.length ? { type: 'final', text: said.join(' '), confidence: .9 } : { type: 'error', code: 'no-match' });
+      function next() { if (over) return; if (!words.length) { timer = setTimeout(final, said.length ? 500 : 4000); return; } said.push(words.shift()); cb({ type: 'level', level: Math.random() }); cb({ type: 'partial', text: said.join(' ') }); timer = setTimeout(next, 260); }
+      return { stop: final, cancel() { over = true; clearTimeout(timer); } };
+    }
+  };
   Sal.shared = () => null; Sal.app = Sal.native = true;
-  Sal.demo = { note(text) { const e = document.getElementById('note'); e.firstElementChild.textContent = text; e.hidden = false; e.querySelector('button').focus(); } };
+  Sal.demo = { allowed: false, heard: ['חלב 3% שתי חבילות פסטה', 'חצי קילו עגבניות וביצים L'], note(text) { const e = document.getElementById('note'); e.firstElementChild.textContent = text; e.hidden = false; e.querySelector('button').focus(); } };
 })();

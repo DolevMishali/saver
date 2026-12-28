@@ -27,6 +27,14 @@
         i > 0 && h('button', { className: 'round up', 'data-k': 'u' + id, 'aria-label': `להעלות את ${name(id)} בסדר`, onclick: () => { const l = [...on]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; desk.setStores(l, true); draw(); } }, icon(UP)));
       return part('רשתות', h('ul', {}, on.map(row), off.map((id) => row(id, -1))));
     }
+    const said = h('p', { className: 'small soft' });
+    function speech() {
+      if (!Sal.voice) return null;
+      const { LANGS, where } = Sal.voiceInfo, now = LANGS[desk.prefs.voice] ? desk.prefs.voice : 'he-IL';
+      Sal.voice.info(now).then((i) => { said.textContent = i?.available ? where(i) : 'בטלפון הזה אין שירות לזיהוי דיבור.'; }, () => {});
+      return part('הקלטת רשימה', h('p', { className: 'lead' }, 'באיזו שפה מקליטים:'), h('div', { className: 'more', role: 'group', 'aria-label': 'שפת ההקלטה' }, Object.entries(LANGS).map(([id, label]) => chip(label, id === now, () => desk.setPrefs({ voice: id }, false), 'v' + id))),
+        now !== 'he-IL' && h('p', { className: 'small soft' }, 'שמות המוצרים באתרים כתובים בעברית, ולכן באנגלית כל שורה נבדקת לפני החיפוש.'), said);
+    }
     function accounts() {
       const list = desk.ready().filter((id) => desk.chain(id).logout); if (!list.length) return null;
       return part('חשבונות', h('p', { className: 'small soft' }, 'הכניסה היא לאתר של הרשת, והסיסמה לא נשמרת כאן.'), ...list.map((id) => {
@@ -63,7 +71,7 @@
     function draw() {
       if (!body.isConnected) return;
       const at = body.contains(desk.root.activeElement) ? desk.root.activeElement.dataset.k : null, top = body.scrollTop;
-      body.replaceChildren(...[stores(), taste(), before(), part('איך לקרוא לי', text('who', 'השם שיופיע באפליקציה', desk.name, 'לא חובה', desk.setName)), accounts(), data(), h('p', { className: 'small soft mid' }, `Saver ${Sal.version}`)].filter(Boolean));
+      body.replaceChildren(...[stores(), taste(), before(), speech(), part('איך לקרוא לי', text('who', 'השם שיופיע באפליקציה', desk.name, 'לא חובה', desk.setName)), accounts(), data(), h('p', { className: 'small soft mid' }, `Saver ${Sal.version}`)].filter(Boolean));
       body.scrollTop = top; if (at) [...body.querySelectorAll('[data-k]')].find((b) => b.dataset.k === at)?.focus({ preventScroll: true });
       desk.countMemory().then((n) => { known.textContent = n ? ` (${n})` : ''; forgetBtn.disabled = !n; });
     }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import '../core/text.js'; import '../core/parser.js'; import '../core/matcher.js';
-import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
+import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
 const cases = [
@@ -238,7 +238,48 @@ asked.qty = 2; assert.equal(R.pending(asked, S0).length, 1);
 const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), manifest = JSON.parse(file('manifest.json'));
 assert.equal(manifest.version, globalThis.Sal.version); assert.ok(file('android/app/build.gradle').includes(`versionName '${globalThis.Sal.version}'`));
 for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_scripts[0].js)], ['app.html', file('app.html')], ['build-assets', file('android/build-assets.mjs')], ['demo', file('demo/build.mjs')]]) {
-  const at = ['core/text.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/version.js', 'chains/registry.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'panel.js'].map((f) => text.indexOf(f));
+  const at = ['core/text.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/version.js', 'chains/registry.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'panel.js'].map((f) => text.indexOf(f));
   assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), name);
+}
+// ---- 0.9.0: הקלטה ----
+const V = globalThis.Sal.speech, { asText } = globalThis.Sal.parser, said = (r) => (!r.item ? `<${r.said}>` : [r.item.count, r.item.size && r.item.size.value + r.item.size.unit, r.item.query].filter(Boolean).join(' '));
+for (const l of file('test/spoken.txt').split('\n').filter((x) => x && !x.startsWith('#'))) {
+  const [t, want] = l.replace(/^\? /, '').split('=>').map((x) => x.trim()), rows = V.split(t), got = rows.map(said).join(' + ');
+  if (l.startsWith('? ')) assert.ok(got === want || rows.some((r) => r.why.length || r.whose), `לא מסומן: ${t}\n${got}`); else assert.equal(got, want, t);
+  for (const r of rows) if (r.item) assert.deepEqual({ ...parse(asText(r.item))[0], ...(r.item.count === 1 && { count: 1 }) }, r.item, `נקרא אחרת בעריכה: ${asText(r.item)}`);   // מה שמוצג לעריכה נקרא בחזרה לאותו פריט
+  const flat = (list) => list.filter((r) => r.item).map((r) => said({ item: { ...r.item, count: r.item.count === 1 ? null : r.item.count } }));
+  assert.deepEqual(flat(V.split(rows.filter((r) => r.item).map((r) => asText(r.item)).join(', '))), flat(rows), t);   // אותה רשימה עם פסיקים
+}
+// הפסקה באמצע מוצר, מחיקת המשפט האחרון, ומילים שהמשתמש כבר קונה
+const talk = (...parts) => parts.reduce((rows, text, seg) => V.extend(rows, { text, seg }), []), spoken = (...p) => talk(...p).map(said);
+assert.deepEqual(spoken('חלב', 'שתי חבילות', 'פסטה וגבינה', 'צהובה', '28 אחוז', 'לחם'), ['חלב', '2 פסטה', 'גבינה צהובה 28%', 'לחם']);
+assert.deepEqual(spoken('מיץ', 'תפוזים', 'שום'), ['מיץ תפוזים', 'שום']); assert.deepEqual(spoken('לחם', 'שום'), ['לחם', 'שום']); assert.deepEqual(spoken('לחם שום'), ['לחם שום']);
+assert.deepEqual(V.dropLast(talk('חלב ולחם', 'במבה וביסלי')).rows.map(said), ['חלב', 'לחם']); assert.deepEqual(V.dropLast(talk('חצי קילו', 'עגבניות')).rows.map(said), ['<חצי קילו>']);
+assert.ok(V.split('חלב פלוניקס')[0].why.length); assert.equal(V.split('חלב פלוניקס לחם', { known: V.vocabulary(['פלוניקס']) }).map(said).join(), 'חלב,פלוניקס,לחם');
+assert.ok(V.extend([], { text: 'חלב', seg: 1, unclear: true })[0].why.length); assert.deepEqual(['', '   ', 'אה', 'זהו תודה'].flatMap((x) => V.split(x)), []);
+assert.deepEqual(V.split('two milk, bread and 1.5 kg tomatoes', { lang: 'en-US' }).map(said), ['2 milk', 'bread', '1500g tomatoes']);
+// הלולאה מול שירות הדיבור, עם שעון מדומה
+function studio() {
+  const s = { t: 0, jobs: [], log: [], got: [], turns: [] }, tick = (ms) => { const end = s.t + ms; for (;;) { const j = s.jobs.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0]; if (!j) break; s.jobs.splice(s.jobs.indexOf(j), 1); s.t = Math.max(s.t, j.at); j.f(); } s.t = end; };
+  const engine = { start(lang, onDevice, cb) { const x = { cb, stopped: 0, cancelled: 0 }; s.turns.push(x); return { stop() { x.stopped++; }, cancel() { x.cancelled++; } }; } };
+  s.rec = globalThis.Sal.recorder(engine, { lang: 'he-IL', onDevice: false, onstate: (x, why) => s.log.push(why ? `${x}:${why}` : x), onpartial: () => {}, onsegment: (x) => s.got.push([x.text, !!x.cut, !!x.unclear]), now: () => s.t, later: (f, ms) => { const j = { f, at: s.t + ms }; s.jobs.push(j); return j; }, clear: (j) => { const i = s.jobs.indexOf(j); if (i >= 0) s.jobs.splice(i, 1); } });
+  return Object.assign(s, { tick, send: (type, x = {}) => s.turns.at(-1).cb({ type, ...x }), err: (code) => s.turns.at(-1).cb({ type: 'error', code }) });
+}
+{ // הפסקות קצרות ממשיכות, ו-45 שניות של שקט עוצרות
+  const s = studio(); s.rec.start(); s.send('ready'); s.send('final', { text: 'חלב', confidence: .9 }); s.tick(50); assert.equal(s.turns.length, 2);
+  for (let i = 0; i < 20 && s.rec.state !== 'paused'; i++) { s.tick(5000); s.err('no-speech'); s.tick(50); }
+  assert.equal(s.log.at(-1), 'paused:quiet'); assert.ok(s.t > 45000 && s.t < 52000); assert.equal(s.jobs.length, 0); assert.deepEqual(s.got, [['חלב', false, false]]);
+}
+{ // עצירה מחכה לסוף המשפט, ואם אין תשובה המילים נשמרות ומסומנות
+  const s = studio(); s.rec.start(); s.send('ready'); s.send('partial', { text: 'שתי חבילות' }); s.rec.stop(); assert.equal(s.turns[0].stopped, 1); s.send('final', { text: 'שתי חבילות קפה', confidence: .3 }); assert.equal(s.log.at(-1), 'paused'); assert.deepEqual(s.got, [['שתי חבילות קפה', false, true]]);
+  const u = studio(); u.rec.start(); u.send('partial', { text: 'לחם' }); u.rec.stop(); u.tick(3000); assert.deepEqual(u.got, [['לחם', true, false]]); assert.equal(u.turns[0].cancelled, 1); u.turns[0].cb({ type: 'final', text: 'לחמניה' }); assert.equal(u.got.length, 1); assert.equal(u.turns.length, 1);
+}
+{ // תקלה חולפת: מנסים שוב, אבל לא בלי סוף
+  const s = studio(); s.rec.start(); s.err('busy'); s.tick(400); s.err('client'); s.tick(700); s.err('gone'); assert.equal(s.log.at(-1), 'paused:failed'); assert.equal(s.turns.length, 3);
+  const q = studio(); q.rec.start(); for (let i = 0; i < 3; i++) { q.err('no-match'); q.tick(300 * (i + 1)); } assert.equal(q.log.at(-1), 'paused:failed');   // נכשל מיד שוב ושוב
+  for (const code of ['network', 'language', 'service-permission', 'audio', 'too-many', 'server']) { const n = studio(); n.rec.start(); n.err(code); n.tick(5000); assert.equal(n.log.at(-1), `paused:${code}`); assert.equal(n.turns.length, 1); }
+}
+{ // סגירה משתיקה הכול, ודילוג על מה שנאמר עכשיו מתחיל סיבוב חדש
+  const s = studio(); s.rec.start(); s.send('ready'); s.send('partial', { text: 'קולה' }); s.rec.skip(); assert.equal(s.turns[0].cancelled, 1); assert.equal(s.turns.length, 2); s.send('partial', { text: 'סודה' }); s.rec.close(); s.tick(9000); s.send('final', { text: 'סודה' }); assert.deepEqual(s.got, []); assert.equal(s.turns.length, 2);
 }
 console.log('ok');

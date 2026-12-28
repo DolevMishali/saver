@@ -2,7 +2,7 @@
   const Sal = globalThis.Sal;
   if (document.getElementById('sal-auto')) return;
   const app = !!Sal.app;   // דף אפליקציה מלא, לעומת פאנל בתוך אתר הרשת
-  const { parse } = Sal.parser, { rank, quantity, step, portions, packPrice, packSize, key } = Sal.matcher;
+  const { parse, asText } = Sal.parser, { rank, quantity, step, portions, packPrice, packSize, key } = Sal.matcher;
   const { decide, certain, isLoose, asks, reasons, approve, pending } = Sal.review;
   const { ask, alias, recall, remember } = Sal.clarify, { compare, uneven, split, common, variants } = Sal.basket;
 
@@ -29,7 +29,7 @@
   function toggle(on = panel.hidden) {
     if (app) return;
     panel.hidden = !on; tab.hidden = on;
-    if (on) stage.querySelector('h1')?.focus({ preventScroll: true }); else { stopVoice(); tab.focus({ preventScroll: true }); }
+    if (on) stage.querySelector('h1')?.focus({ preventScroll: true }); else { closeSheet?.(); tab.focus({ preventScroll: true }); }
   }
   const SIZES = ['רגיל', 'גדול', 'גדול מאוד'], sizeBtn = h('button', { className: 'round a', onclick: () => { const i = (+panel.dataset.size + 1) % 3; resize(i); store.set('size', i); } }, 'א');
   function resize(i) { panel.dataset.size = i; sizeBtn.setAttribute('aria-label', `גודל הכתב: ${SIZES[i]}. לחיצה מחליפה`); }
@@ -37,7 +37,7 @@
 
   let screen = '';
   const view = (name, el) => {
-    stopVoice(); closeSheet?.(); screen = name; stage.replaceChildren(el);
+    closeSheet?.(); screen = name; stage.replaceChildren(el);
     if (!panel.hidden && [document.body, null].includes(document.activeElement)) el.querySelector('h1')?.focus({ preventScroll: true });   // הכפתור שנלחץ נעלם עם המסך הקודם
   };
 
@@ -52,36 +52,6 @@
     veil.append(h('button', { 'aria-label': 'סגירה', onclick: leave }), h('section', { className: 'sheet ' + className, role: 'dialog', 'aria-modal': 'true', 'aria-label': name }, ...build(close)));
     stage.inert = true; Sal.back = closeSheet = leave; panel.append(veil); veil.querySelector('h2')?.focus();
     return close;
-  }
-
-  // ---- קלט קולי (בתוסף; בטלפון יש מיקרופון במקלדת) ----
-  let voice = null;
-  function stopVoice() { voice?.stop(); }
-  const VOICE_ERR = {
-    'not-allowed': 'הגישה למיקרופון חסומה. אפשר להתיר אותה בסמל שליד כתובת האתר.',
-    'service-not-allowed': 'הדפדפן או האתר חוסמים הקלטה כאן.',
-    'audio-capture': 'לא נמצא מיקרופון.',
-    'network': 'אין חיבור לשירות זיהוי הדיבור. נסו שוב.',
-    'no-speech': 'לא שמעתי כלום. לחצו ונסו שוב.',
-    'language-not-supported': 'הדפדפן לא תומך בזיהוי דיבור בעברית.'
-  };
-  function voiceButton() {
-    const Rec = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
-    if (Sal.native || !Rec) return null;
-    const text = h('span'), btn = h('button', { className: 'mic', title: 'הדיבור מומר לטקסט בשירות של הדפדפן', onclick: () => (voice ? stopVoice() : start()) }, icon(MIC, 2.5), text);
-    const paint = (on) => { btn.setAttribute('aria-pressed', String(on)); text.textContent = on ? 'מקשיב, לחצו לסיום' : 'הקראה'; };
-    function start() {
-      const rec = new Rec();
-      Object.assign(rec, { lang: 'he-IL', continuous: true });
-      rec.onresult = (e) => {
-        // כל משפט עד הפסקה בדיבור הוא מוצר. "פסיק" בקול מפריד מוצרים.
-        for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) add(e.results[i][0].transcript.trim().replace(/\s*(?:^|\s)פסיק(?=\s|$)\s*/g, ', ').replace(/^[,\s]+|[,\s]+$/g, ''));
-      };
-      rec.onerror = (e) => { if (e.error !== 'aborted') say(VOICE_ERR[e.error] ?? 'ההקלטה נכשלה. נסו שוב.'); };
-      rec.onend = () => { if (voice === rec) voice = null; paint(false); };
-      try { rec.start(); voice = rec; paint(true); } catch { say('ההקלטה נכשלה. נסו שוב.'); }
-    }
-    paint(false); return btn;
   }
 
   // ---- הרשימה: פריט אחד, ולכל רשת שורה משלו ----
@@ -144,7 +114,6 @@
   }
   const grow = (r, by) => { r.qty = +(r.qty + by).toFixed(3); r.touched = true; };
 
-  const asText = ({ count, size, query }) => [count > 1 ? count : null, size && (size.unit === 'g' ? (size.value >= 1000 ? `${size.value / 1000} ק"ג` : `${size.value} גרם`) : size.value >= 1000 ? `${size.value / 1000} ליטר` : `${size.value} מ"ל`), query].filter(Boolean).join(' ');
   // מוסיף לרשימה ומחזיר פעולת ביטול. rows: תוצאות חיפוש שכבר יש (ממתכון).
   function put(list, rows = []) {
     const undo = [], fresh = [];
@@ -312,28 +281,33 @@
   const snapshot = () => items.map((e) => ({ item: e.item, q: keep(e) }));
   function load(list) { toast?.el.remove(); items = list.map((x, i) => ({ n: seq + list.length - i, item: x.item, saved: x.q, rows: {} })); seq += list.length; settle(); items.forEach((e) => search(e)); }
   function paint() { timer ??= setTimeout(() => { timer = null; render(); }, 16); saveTimer ??= setTimeout(() => { saveTimer = null; store.set('items', snapshot()); }, 300); }
-  function say(text, undo) {
+  function say(text, undo, label = 'ביטול') {
     clearTimeout(toast?.t); toast?.el.remove();
-    const el = h('div', { className: 'toast', role: 'status' }, h('span', {}, text), undo && h('button', { onclick: () => { el.remove(); undo(); } }, 'ביטול'));
+    const el = h('div', { className: 'toast', role: 'status' }, h('span', {}, text), undo && h('button', { onclick: () => { el.remove(); undo(); } }, label));
     toast = { el, t: setTimeout(() => el.remove(), undo ? 6000 : 4500) }; (stage.querySelector('.dock') ?? ui?.dock)?.append(el);
   }
 
   function home() {
     Sal.back = null;
-    const input = h('textarea', { rows: 1, 'aria-label': 'מוצר, רשימה או קישור למתכון', placeholder: 'מוצר, רשימה או קישור', enterkeyhint: 'done', autocomplete: 'off', oninput: fit, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }, onbeforeinput: (e) => { if (e.inputType === 'insertLineBreak') { e.preventDefault(); submit(); } } });
+    const input = h('textarea', { rows: 1, 'aria-label': 'מוצר, רשימה או קישור למתכון', placeholder: 'מוצר, רשימה או קישור', enterkeyhint: 'done', autocomplete: 'off', oninput: () => { fit(); slot(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }, onbeforeinput: (e) => { if (e.inputType === 'insertLineBreak') { e.preventDefault(); submit(); } } });
     function fit() { input.style.height = 'auto'; input.style.height = Math.max(48, input.scrollHeight) + 'px'; }
+    // כפתור אחד ליד השדה: מיקרופון כשהוא ריק, והוספה כשכתבו משהו
+    const button = h('button', { className: 'act1', onclick: () => (Sal.voice && !input.value.trim() ? Sal.screens.voice(desk) : submit()) });
+    let kind = null;
+    function slot() { const next = Sal.voice && !input.value.trim() ? 'mic' : 'plus'; if (next === kind) return; kind = next; button.classList.toggle('mic', next === 'mic'); button.setAttribute('aria-label', next === 'mic' ? 'הקלטת רשימה' : 'הוספה לרשימה'); button.replaceChildren(icon(next === 'mic' ? MIC : PLUS, next === 'mic' ? 2.2 : 3)); }
+    slot();
     function submit() {
       const text = input.value.trim(); if (!text) { input.focus(); return; }
-      if (Sal.fetchPage && Sal.recipe.link(text)) { input.value = ''; fit(); recipe(text); return; }
+      if (Sal.fetchPage && Sal.recipe.link(text)) { input.value = ''; fit(); slot(); recipe(text); return; }
       if (!add(text)) return;
-      input.value = ''; fit(); ui.list.scrollTop = 0;
+      input.value = ''; fit(); slot(); ui.list.scrollTop = 0;
     }
     ui = { rows: new Map(), quick: h('div', { className: 'quick' }), ul: h('ul'), none: h('div', { className: 'none' }), foot: h('footer'), tail: h('div', { className: 'tail' }, h('button', { className: 'link small', onclick: () => { const old = items; items = []; settle(); say('הרשימה נוקתה', () => { items = old; settle(); }); } }, 'ניקוי הרשימה')) };
     ui.dock = h('div', { className: 'dock' }, ui.foot); ui.list = h('main', { className: 'list roll' }, ui.none, ui.ul, ui.tail);
     view('home', h('div', { className: 'screen' },
       h('header', { className: 'head' }, h('div', { className: 'bar' }, heading('h1', 'מה חסר בבית?'), h('button', { className: 'round gear', 'aria-label': 'הגדרות', onclick: settings }, icon(GEAR, 2.2)), sizeBtn, !app && h('button', { className: 'round', 'aria-label': 'סגירה', onclick: () => toggle(false) }, '×')),
-        h('div', { className: 'add' }, input, h('button', { 'aria-label': 'הוספה לרשימה', onclick: submit }, icon(PLUS))), ui.quick), ui.list, ui.dock));
-    ui.mic = voiceButton(); render();
+        h('div', { className: 'add' }, input, button), ui.quick), ui.list, ui.dock));
+    ui.input = input; render();
   }
 
   function render() {
@@ -357,7 +331,7 @@
     const chips = JSON.stringify([quick, cheapest]);
     if (chips !== ui.chips) {
       ui.chips = chips;
-      ui.quick.replaceChildren(...[Sal.fetchPage && h('button', { className: 'ink', onclick: () => recipe() }, 'ממתכון'), ui.mic,
+      ui.quick.replaceChildren(...[Sal.fetchPage && h('button', { className: 'ink', onclick: () => recipe() }, 'ממתכון'),
         ...quick.map((q) => h('button', { 'aria-label': `הוספת ${q}`, onclick: () => add(q) }, icon(PLUS, 4), q)),
         h('button', { 'aria-pressed': String(cheapest), title: 'לפי מחיר ליחידת מידה', onclick: () => { setCheap(!cheapest); say(cheapest ? 'מעכשיו אבחר את הזול ביותר ליחידת מידה' : 'מעכשיו אבחר את המתאים ביותר'); } }, 'הכי זול')].filter(Boolean));
     }
@@ -572,7 +546,7 @@
   function clearList() { const old = items; items = []; settle(); return () => { items = old; settle(); }; }
   async function wipe() {
     items = []; clearTimeout(saveTimer); saveTimer = null;
-    await Promise.all(['items', 'list', 'last', 'often', 'policy', 'prefs', 'name', 'chains', 'ordered', 'cur', 'cheap', 'size', 'welcomed', ...Sal.registry.map((c) => 'picks:' + c.id)].map((k) => store.del(k)));
+    await Promise.all(['items', 'list', 'last', 'often', 'policy', 'prefs', 'name', 'chains', 'ordered', 'cur', 'cheap', 'size', 'welcomed', 'heard', ...Sal.registry.map((c) => 'picks:' + c.id)].map((k) => store.del(k)));
     for (const id of Object.keys(mem)) delete mem[id];
     [prefs, policies, often, last, name, cheapest, ids] = [{}, {}, {}, null, '', false, ready()]; cur = ids[0]; resize(0);
     await Promise.all(ids.map(memory)); home(); say('הכול נמחק');
@@ -581,6 +555,8 @@
 
   // מה שהמסכים בתיקיית ui צריכים מכאן
   const desk = {
+    addItems(list) { const undo = put(list); if (ui) ui.list.scrollTop = 0; say(list.length === 1 ? 'מוצר אחד נוסף לרשימה' : `${list.length} מוצרים נוספו לרשימה`, undo); },
+    write() { ui?.input.focus(); }, usual: () => [...Object.keys(often), ...items.map((e) => e.item.query), ...(last ?? []).map((x) => x.item.query)],
     view, sheet, home, fill, say, settle, chain, ready, choose, change, edit, search, accept, otherList, policyChips, question, waits, toCheck, costText, amount, status, asText, perUnit: Sal.basket.perUnit, kg,
     rule: (e) => policyOf(e.item.query),
     setStores, setCheap, setPrefs, countMemory, forget, clearList, wipe, root, store, info,

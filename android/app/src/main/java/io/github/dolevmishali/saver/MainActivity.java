@@ -1,8 +1,10 @@
 package io.github.dolevmishali.saver;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Typeface;
@@ -10,10 +12,12 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
@@ -48,6 +52,7 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
     private static final String APP = "https://app.saver.invalid/";
     private static final Map<String, String> SITES = Map.of("shufersal", "https://www.shufersal.co.il/", "ramilevy", "https://www.rami-levy.co.il/");
+    private static final int MIC = 7;
     private static final int MAX_PAGE = 4_000_000;
     private static final int SUN = Color.rgb(255, 233, 74), INK = Color.rgb(43, 15, 58);
     private final Map<String, WebView> shops = new HashMap<>();
@@ -57,6 +62,9 @@ public class MainActivity extends Activity {
     private LinearLayout shopPane;
     private TextView title;
     private boolean shopShown;
+    private Voice voice;
+    private boolean resumed;
+    private int micAsk; // the screen's question that waits for the permission answer
 
     @Override
     protected void onCreate(Bundle state) {
@@ -72,6 +80,7 @@ public class MainActivity extends Activity {
             }
             return in;
         });
+        voice = new Voice(this, e -> ui.evaluateJavascript("__saverVoice(" + e + ")", null), this::keepAwake);
         ui = web();
         ui.setBackgroundColor(SUN); // no white flash between the system splash and ours
         userAgent = ui.getSettings().getUserAgentString();
@@ -207,8 +216,12 @@ public class MainActivity extends Activity {
     }
 
     private void open(Uri uri) {
+        open(new Intent(Intent.ACTION_VIEW, uri));
+    }
+
+    private void open(Intent i) {
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            startActivity(i);
         } catch (RuntimeException ignored) {
             // no app can handle it
         }
@@ -250,14 +263,47 @@ public class MainActivity extends Activity {
         else ui.evaluateJavascript("__saverBack()", r -> { if (!"true".equals(r)) moveTaskToBack(true); });
     }
 
+    /** Looking in the fridge takes longer than the screen's timeout, and a dark screen would stop the recording. */
+    private void keepAwake(boolean on) {
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private boolean micAllowed() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        super.onRequestPermissionsResult(code, names, results);
+        if (code != MIC || micAsk == 0) return;
+        // Without a rationale to show, Android has probably stopped asking, and only the settings screen helps.
+        String said = micAllowed() ? "granted" : results.length > 0 && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) ? "blocked" : "denied";
+        answer(micAsk, JSONObject.quote(said));
+        micAsk = 0;
+    }
+
+    private void answer(int id, Object value) {
+        ui.evaluateJavascript("__saver(" + id + "," + value + ")", null);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
+        voice.leave("left"); // never listen while another screen is in front
         CookieManager.getInstance().flush(); // stay signed in
     }
 
     @Override
     protected void onDestroy() {
+        voice.destroy();
         ui.destroy();
         for (WebView w : shops.values()) w.destroy();
         super.onDestroy();
@@ -311,6 +357,56 @@ public class MainActivity extends Activity {
 
     /** Reachable only from our own screen, which never leaves its address. */
     private class Bridge {
+        @JavascriptInterface
+        public void voiceInfo(int id, String lang) {
+            runOnUiThread(() -> voice.info(lang, r -> {
+                try {
+                    r.put("allowed", micAllowed());
+                } catch (JSONException e) {
+                    throw new IllegalStateException(e);
+                }
+                answer(id, r);
+            }));
+        }
+
+        /** Asks for the microphone. Called only from the recording screen, after it explained why. */
+        @JavascriptInterface
+        public void voiceAllow(int id) {
+            runOnUiThread(() -> {
+                if (micAllowed()) {
+                    answer(id, "\"granted\"");
+                    return;
+                }
+                if (micAsk != 0) answer(micAsk, "\"denied\"");
+                micAsk = id;
+                requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, MIC);
+            });
+        }
+
+        @JavascriptInterface
+        public void voiceStart(int turn, String lang, boolean onDevice) {
+            runOnUiThread(() -> {
+                voice.start(turn, lang, onDevice);
+                if (!resumed) voice.leave("left"); // the screen went away while the request was on its way
+            });
+        }
+
+        @JavascriptInterface
+        public void voiceStop(int turn) {
+            runOnUiThread(() -> voice.stop(turn));
+        }
+
+        @JavascriptInterface
+        public void voiceCancel(int turn) {
+            runOnUiThread(() -> voice.cancel(turn));
+        }
+
+        /** This app's page in the phone's settings, where a refused microphone can be turned on. */
+        @JavascriptInterface
+        public void appSettings() {
+            runOnUiThread(() -> MainActivity.this.open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))));
+        }
+
         @JavascriptInterface
         public void eval(String shop, int id, String js) {
             if (SITES.containsKey(shop)) runOnUiThread(() -> shop(shop).evaluateJavascript(js, r -> ui.evaluateJavascript("__saver(" + id + "," + r + ")", null)));

@@ -12,7 +12,8 @@
     [/^(?:ליטר|ליטרים|ל')$/, 'ml', 1000],
     [/^(?:מ"ל|מל|ml)$/, 'ml', 1]
   ];
-  const CONTAINER = /^(?:חבילה|חבילת|חבילות|בקבוק|בקבוקי|בקבוקים|קרטון|קרטוני|קרטונים|שקית|שקיות|קופסה|קופסת|קופסאות|פחית|פחיות|יחידה|יחידות|יח'|יח|מארז|מארזים|מארזי|צנצנת|צנצנות)$/;
+  const CONTAINER = /^(?:חבילה|חבילת|חבילות|חפיסה|חפיסת|חפיסות|בקבוק|בקבוקי|בקבוקים|קרטון|קרטוני|קרטונים|שקית|שקיות|קופסה|קופסת|קופסאות|קופסות|פחית|פחיות|גביע|גביעי|גביעים|מיכל|מיכלי|מיכלים|תבנית|תבניות|כיכר|כיכרות|צרור|צרורות|ראש|ראשי|יחידה|יחידות|יח'|יח|מארז|מארזים|מארזי|צנצנת|צנצנות)$/;
+  const BAGS = /^(?:זבל|אשפה|סנדוויץ'?|סנדוויצ'ים|אוכל|הקפאה|ואקום|אחסון|קרח|תה)$/;   // "שקיות אשפה" הן המוצר, לא אריזה שלו
   const unitOf = (w) => { const u = UNIT.find(([re]) => re.test(w)); return u && { unit: u[1], mul: u[2] }; };
   const numOf = (w) => /^\d+(?:\.\d+)?$/.test(w) ? +w : /^\d+\/\d+$/.test(w) ? w.split('/').reduce((a, b) => a / b) : w === 'חצי' ? .5 : w === 'רבע' ? .25 : NUM[w] ?? null;
 
@@ -50,8 +51,8 @@
       const only = unitOf(ws[i]);
       if (only && ws.length > 1 && size === null) { size = { value: only.mul, unit: only.unit }; if (ws[i + 1] === 'וחצי') { size.value *= 1.5; i++; } continue; }
       const edge = keep.length === 0 || i === ws.length - 1 || CONTAINER.test(next ?? '');
-      if (n !== null && n >= 1 && Number.isInteger(n) && count === null && edge && ws.length > 1) { count = n; continue; }
-      if (CONTAINER.test(ws[i]) && (keep.length === 0 ? i < ws.length - 1 : i === ws.length - 1)) { count ??= 1; continue; }
+      if (n !== null && n >= 1 && Number.isInteger(n) && count === null && edge && ws.length > 1 && !/^(?:מידה|גודל|מספר)$/.test(ws[i - 1] ?? '')) { count = n; continue; }
+      if (CONTAINER.test(ws[i]) && !BAGS.test(next ?? '') && (keep.length === 0 ? i < ws.length - 1 : i === ws.length - 1)) { count ??= 1; continue; }
       keep.push(ws[i]);
     }
     const query = keep.join(' ');
@@ -77,5 +78,9 @@
     }
     return out;
   }
-  Sal.parser = { parse };
+  // הכמות של פריט כמו שהיא מוצגת, והפריט כטקסט ש-parse קורא בחזרה לאותו דבר
+  const sizeText = (size) => (size.unit === 'g' ? (size.value >= 1000 ? `${size.value / 1000} ק"ג` : `${size.value} גרם`) : size.value >= 1000 ? `${size.value / 1000} ליטר` : `${size.value} מ"ל`);
+  const asText = ({ count, size, query }) => [count > 1 ? count : null, size && sizeText(size), query].filter(Boolean).join(' ');
+  const amountText = ({ count, size }) => [count > 1 && count, size && sizeText(size)].filter(Boolean).join(' × ');
+  Sal.parser = { parse, asText, amountText, unitOf, isContainer: (w) => CONTAINER.test(w) };
 })();

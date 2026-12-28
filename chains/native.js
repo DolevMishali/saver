@@ -69,5 +69,12 @@ return globalThis.Sal.chains[${JSON.stringify(id)}]})(),out:{}});s.chain[${JSON.
   Sal.chains.ramilevy = native({ id: 'ramilevy', name: 'רמי לוי', origin: R, home: '/he', needsLogin: false, checkoutUrl: `${R}/he/dashboard/checkout` });
   Sal.fetchPage = async (url) => { const r = await ask((n) => N.fetchPage(n, url), 30000); if (r?.error || !r?.html) throw new Error('לא הצלחתי לפתוח את הקישור. בדקו אותו, או הדביקו כאן את רשימת המרכיבים.'); return r.html; };
   Sal.shared = () => N.shared() || null;
+  // הקלטה: סיבוב אחד של שירות הדיבור בכל פעם. הקול לא עובר כאן, רק מילים (Voice.java).
+  const turns = new Map(); let turn = 0;
+  globalThis.__saverVoice = (e) => { const go = turns.get(e.turn); if (['final', 'error', 'left'].includes(e.type)) turns.delete(e.turn); go?.(e); };
+  Sal.voice = {
+    info: (lang) => ask((n) => N.voiceInfo(n, lang)), allow: () => ask((n) => N.voiceAllow(n), 6e5), settings: () => N.appSettings(),
+    start(lang, onDevice, cb) { const id = ++turn; turns.set(id, cb); N.voiceStart(id, lang, onDevice); return { stop: () => N.voiceStop(id), cancel: () => { turns.delete(id); N.voiceCancel(id); } }; }
+  };
   Sal.app = Sal.native = true;
 })();
