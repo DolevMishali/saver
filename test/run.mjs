@@ -72,6 +72,14 @@ assert.deepEqual(total([row(milk, 2), row(kg({}), 1.5), row(pack, 1), row(kg({})
   { sum: 21.5, count: 4, unpriced: 2, missing: 1 });
 assert.equal(compare([{ id: 'a', name: 'a', rows: [row(milk, 1)] }])[0].diff, null);
 assert.deepEqual(compare([{ id: 'a', name: 'a', rows: [row(milk, 1)] }, { id: 'b', name: 'b', rows: [row(milk, 2)] }, { id: 'c', name: 'c', rows: [row(null, 1, null, false)] }]).map((b) => b.diff), [0, 7, null]);
+// פיצול בין רשתות: כל פריט איפה שזול, חיסכון מול הסל השלם הזול
+const { split } = globalThis.Sal.basket, pricedRow = (price) => row(P('x', 'מוצר', price, 'BY_UNIT', ''), 1);
+assert.deepEqual(split([[pricedRow(10), pricedRow(20)], [pricedRow(14), pricedRow(12)]]),
+  { sum: 22, saving: 4, parts: [{ count: 1, sum: 10 }, { count: 1, sum: 12 }] });
+assert.equal(split([[pricedRow(10), pricedRow(20)], [pricedRow(14), pricedRow(22)]]), null); // הכול זול באותה רשת
+assert.equal(split([[pricedRow(10)]]), null);
+assert.equal(split([[pricedRow(10), row(null, 1, null, false)], [pricedRow(14), row(null, 1, null, false)]]), null); // פריט בלי מחיר
+assert.equal(split([[pricedRow(10), pricedRow(20)], [pricedRow(14), row(pack, 1)]]), null); // סל שני לא שלם
 assert.equal(globalThis.Sal.registry.length, 6); assert.ok(globalThis.Sal.registry.every((c) => !c.ready));
 // מתכונים: שורות אמיתיות מאתרי מתכונים
 const { ingredients, link } = globalThis.Sal.recipe, ing = (...l) => ingredients(l).map((i) => i.line);

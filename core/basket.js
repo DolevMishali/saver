@@ -5,12 +5,12 @@
   const priced = (r) => r.pick.price != null && (r.pick.method === 'BY_UNIT' || r.method === 'BY_WEIGHT');
 
   function total(rows) {
-    const on = rows.filter((r) => r.on && r.pick), known = on.filter(priced);
+    const on = rows.filter((r) => r?.on && r.pick), known = on.filter(priced);
     return {
       sum: +known.reduce((a, r) => a + r.pick.price * r.qty, 0).toFixed(2),
       count: on.length,
       unpriced: on.length - known.length,
-      missing: rows.filter((r) => !r.pick || !r.pick.inStock).length
+      missing: rows.filter((r) => !r?.pick || !r.pick.inStock).length
     };
   }
   // baskets: [{ id, name, rows }]. הפער מחושב רק בין סלים שלמים, כדי שסל חסר לא ייראה זול.
@@ -34,5 +34,31 @@
     }
     return [...out];
   }
-  Sal.basket = { total, compare, uneven };
+  // פיצול: כל פריט ברשת שבה הוא הזול ביותר. lists מיושרות לפי מיקום הפריט.
+  // מחזיר null אם אי אפשר להכריע: רשת אחת, פריט בלי מחיר ידוע באף רשת,
+  // או שכל הזולים באותה רשת (אז אין חיסכון מפיצול). saving מול הסל השלם הזול ביותר.
+  function split(lists) {
+    if (lists.length < 2 || !lists[0].length) return null;
+    const parts = lists.map(() => ({ count: 0, sum: 0 }));
+    for (let i = 0; i < lists[0].length; i++) {
+      let best = -1, bestCost = Infinity;
+      lists.forEach((rows, j) => {
+        const r = rows[i];
+        if (!r?.on || !r.pick || !priced(r)) return;
+        const c = r.pick.price * r.qty;
+        if (c < bestCost) { bestCost = c; best = j; }
+      });
+      if (best < 0) return null;
+      parts[best].count++; parts[best].sum += bestCost;
+    }
+    const used = parts.filter((p) => p.count);
+    if (used.length < 2) return null;
+    const sums = lists.map((rows) => total(rows)).filter((t) => t.count > 0 && !t.missing && !t.unpriced).map((t) => t.sum);
+    if (sums.length < 2) return null;
+    const sum = +used.reduce((a, p) => a + p.sum, 0).toFixed(2);
+    const saving = +(Math.min(...sums) - sum).toFixed(2);
+    if (saving <= 0) return null;
+    return { sum, saving, parts: parts.map((p) => ({ count: p.count, sum: +p.sum.toFixed(2) })) };
+  }
+  Sal.basket = { total, compare, uneven, split };
 })();

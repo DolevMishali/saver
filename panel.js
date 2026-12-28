@@ -3,7 +3,7 @@
   if (document.getElementById('sal-auto')) return;
   const app = !!Sal.app;   // דף אפליקציה מלא, לעומת פאנל בתוך אתר הרשת
   const { parse } = Sal.parser, { rank, quantity, step, portions, packPrice, packSize, key } = Sal.matcher;
-  const { ask, alias, recall, remember } = Sal.clarify, { compare, uneven } = Sal.basket;
+  const { ask, alias, recall, remember } = Sal.clarify, { compare, uneven, split } = Sal.basket;
 
   const store = globalThis.chrome?.storage?.local
     ? { get: async (k) => (await chrome.storage.local.get(k))[k], set: (k, v) => chrome.storage.local.set({ [k]: v }) }
@@ -464,8 +464,12 @@
           return h('div', { className: 'grid r', style: cols }, h('span', {}, h('span', { className: 'name' }, r?.on ? r.pick.name : e.item.query), r?.on && h('span', { className: 'sub' }, kg(r) ? weight(r.qty) : r.qty > 1 ? `${r.qty} יחידות` : r.pick.unit)),
             rows.map((x, i) => h('span', { className: costs[i] != null && costs[i] === min ? 'cost win' : 'cost' }, !x ? '…' : !x.pick || !x.pick.inStock ? 'אין' : x.twin ? '–' : !x.on ? '?' : costs[i] == null ? 'בשקילה' : (about(x) ? 'כ-' : '') + costs[i].toFixed(2))));
         }));
-        end.replaceChildren(h('div', { className: 'picks' }, list.map((x) => h('button', { disabled: !x.count || loading(x.id), onclick: () => { shut(); cur = x.id; store.set('cur', cur); render(); start(); } }, `לסל ב${x.name}`, sum(x.sum)))),
-          Sal.native && h('div', { className: 'cut' }, list.map((x) => h('button', { className: 'link', onclick: () => { shut(); leave(x.id); } }, `בלי ${x.name}`))));
+        // פיצול שווה רק כשהחיסכון גדול מדמי משלוח נוספים אפשריים
+        const sp = fair ? split(ids.map((id) => items.map((e) => e.rows[id]))) : null;
+        end.replaceChildren(...[sp && sp.saving >= 10 && h('p', { className: 'small', role: 'status' },
+          `אם מפצלים (${sp.parts.map((p, i) => p.count ? `${p.count} ב${list[i].name}` : null).filter(Boolean).join(', ')}): ${money(sp.sum)}, חיסכון של ${money(sp.saving)} מול הסל הזול. לפני דמי משלוח נוספים, שיכולים למחוק את החיסכון.`),
+          h('div', { className: 'picks' }, list.map((x) => h('button', { disabled: !x.count || loading(x.id), onclick: () => { shut(); cur = x.id; store.set('cur', cur); render(); start(); } }, `לסל ב${x.name}`, sum(x.sum)))),
+          Sal.native && h('div', { className: 'cut' }, list.map((x) => h('button', { className: 'link', onclick: () => { shut(); leave(x.id); } }, `בלי ${x.name}`)))].filter(Boolean));
       };
       compareDraw(); return [top, h('div', { className: 'grid hd', style: cols }, h('span'), ids.map((id) => h('span', {}, chain(id).name))), grid, end];
     });
