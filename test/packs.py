@@ -42,5 +42,5 @@ with sync_playwright() as pw:
  expect(a.locator('.row.off')).to_have_count(1)
  click('השוואת מחירים')
  expect(a.locator('.flow')).to_contain_text('סל מלא ברמי לוי')
- expect(a.locator('.offer').last).to_contain_text('תומחרו 0 מתוך 1')
+ expect(a.locator('.offer').last).to_contain_text('האריזה המבוקשת לא נמצאה ברשת הזו')
  print('Shared size, coffee, preference and missing pack OK')

@@ -68,11 +68,26 @@
   const rowsOf = (id) => items.map((e) => e.rows[id]).filter(Boolean);
 
   async function find(id, item, query, code) { return rank({ ...item, query }, await chain(id).search(query), { cheap: cheapest, remembered: code, prefs }); }
+  const produceForms = ['בננה בננות','עגבנייה עגבניות','מלפפון מלפפונים','תפוח תפוחים','גזר גזרים','בצל בצלים','לימון לימונים','פלפל פלפלים','תפוז תפוזים'].map(pair=>pair.split(' '));
   async function lookup(id, item, saved) {
     const known = saved?.chosen ? { query:saved.search, code:saved.code } : prefs.remember === false ? null : recall(await memory(id), item.query), t0 = Date.now();
     try {
       let search = known?.query ?? alias(item.query) ?? item.query, options = await find(id, item, search, known?.code);
       if (!options.length && search !== item.query) { search = item.query; options = await find(id, item, search); }
+      const alternate = produceForms.find(pair=>pair.includes(item.query))?.find(q=>q!==item.query);
+      if (alternate && search === item.query && !options.some(p=>p.sure && (p.produce || p.method==='BY_WEIGHT'))) {
+        const more = await find(id,item,alternate,known?.code);
+        if (more.some(p=>p.sure && (p.produce || p.method==='BY_WEIGHT')) || !options.length) {
+          search = alternate;
+          options = more;
+        }
+      }
+      if (alternate) {
+        // Don't silently turn a fresh fruit request into a banana snack.
+        for (const p of options) {
+          if (!p.produce && p.method==='BY_UNIT' && key(p.name)!==key(item.query)) p.sure=false;
+        }
+      }
       if (!options.length) Sal.log.fault('search', { kind: 'notfound', store: id, item: { q: search } });
       // הרגיל אזל או נעלם: המדיניות של הפריט קובעת אם לקחת תחליף, לדלג או לשאול. בכל מקרה השורה מסומנת.
       const d = decide(options, { known, policy: policyOf(item.query) });
@@ -98,6 +113,13 @@
       return;
     }
     const s = e.saved?.[id]; if (s && s.code === r.pick?.code) Object.assign(r, { method: s.method, qty: s.qty, touched: s.touched ?? true });
+    // A retry may finish after the shopper has changed the weight in another store.
+    const peer = ids.map(other=>e.rows[other]).find(a=>a?.touched && a.method==='BY_WEIGHT' && a.on);
+    if (peer && r.method==='BY_WEIGHT' && r.pick && !r.touched) {
+      const increment=step(r.pick,r.method);
+      r.qty=+(Math.ceil(peer.qty/increment-1e-6)*increment).toFixed(3);
+      r.touched=true;
+    }
     r.checkedAt = Date.now(); e.rows[id] = r;
     alignBarcode(e);
     settle();
@@ -229,8 +251,8 @@
     if (r.busy) return ['מחפש…'];
     if (r.skip) return [r.skip === 'policy' ? 'אזל. מדלגים, כמו שביקשתם' : 'לא נכנס לסל הפעם', 1];
     if (r.error) return ['לא הצלחתי לבדוק. לוחצים לפרטים', 1];
-    if (!r.pick) return [r.only ? `${r.substitute}. ביקשתם רק אותו` : `לא נמצא ${inStore(cur)}. לוחצים לתיקון`, 1];
-    if (!r.pick.inStock) return [`אזל ${inStore(cur)}${r.only ? '. ביקשתם רק אותו' : ''}`, 1];
+    if (!r.pick) return [r.only ? `${r.substitute}. ביקשתם רק אותו` : `לא נמצאה התאמה בחיפוש ${inStore(cur)}. לוחצים לתיקון`, 1];
+    if (!r.pick.inStock) return [`לא זמין בסניף שנבדק ${inStore(cur)}${r.only ? '. ביקשתם רק אותו' : ''}`, 1];
     if (r.twin) return ['כבר ברשימה, בשורה אחרת', 1];
     if (r.packIssue) return ['ממתין לבחירה · לא נכלל במחיר',1];
     if (!r.on && asks(r)) return ['ממתין לבחירה · לא נכלל במחיר', 1];
@@ -323,17 +345,40 @@
     settle();
   }
 
+  function priceIssue(r) {
+    if (!r || r.busy) return 'בודקים מחיר…';
+    if (r.error) return 'החיפוש נכשל';
+    if (r.skip) return 'דילגתם על המוצר';
+    if (r.packIssue) return r.packIssue;
+    if (!r.pick) return 'לא נמצאה התאמה בחיפוש';
+    if (!r.pick.inStock) return 'לא זמין בסניף שנבדק';
+    if (r.twin) return 'כבר נכלל בשורה אחרת';
+    if (!r.on) return 'דרושה בחירה';
+    if (r.pick.price == null) return 'הרשת לא החזירה מחיר';
+    if (about(r)) return money(r.pick.price)+' לק"ג · הסכום ייקבע בשקילה';
+    return '';
+  }
+  function storeLine(e,id) {
+    const r = e.rows[id], issue = priceIssue(r), active = id === cur;
+    return h('button',{className:'storeLine','aria-pressed':String(active),onclick:()=>{
+      cur=id; store.set('cur',id); e.open=true; e.editing=e.others=false;
+      if (r?.error && !r.busy) { delete e.rows[id]; search(e,[id]); }
+      paint();
+    }},h('b',{},chain(id).name),h('span',{},issue || amount(r)+' · '+costText(r)),
+      r?.error && h('b',{},'לנסות שוב'));
+  }
   function rowView(e) {
     const r = e.rows[cur], p = r?.pick, shown = p && r.on ? p : null, label = shown?.name ?? e.item.query, [sub, bad] = status(r), open = isOpen(e), act = (fn) => () => { fn(); paint(); };
     const q = open && r && !r.busy ? question(e, r) : null, both = p?.produce && p.sellBy?.includes('BY_WEIGHT') && p.sellBy.includes('BY_UNIT');
     const text = open && (e.editing || (r && !p)) && h('input', { className: 'field', type: 'text', 'data-k': 'edit', value: e.draft ?? asText(e.item), 'aria-label': `תיקון: ${e.item.query}`, enterkeyhint: 'search', oninput: () => { e.draft = text.value; }, onkeydown: (x) => { if (x.key === 'Enter') { x.preventDefault(); edit(e, text.value); } } });
     return [h('div', { className: 'line' },
       h('button', { className: 'main', 'data-k': 'row', 'aria-expanded': String(open), onclick: act(() => { e.open = !open; e.editing = e.others = false; }) }, thumb(label, shown?.image),
-        h('span', {}, h('span', { className: 'name' }, label), h('span', { className: bad ? 'sub bad' : 'sub' }, sub), p?.inCart != null && !sentNow(r) && h('span', { className: 'sub' }, `כבר בסל באתר (${p.inCart}). הכמות תוחלף`))),
+        h('span', {}, h('span', { className: 'name' }, label), h('strong',{className:'source'},chain(cur).name), h('span', { className: bad ? 'sub bad' : 'sub' }, sub), p?.inCart != null && !sentNow(r) && h('span', { className: 'sub' }, `כבר בסל באתר (${p.inCart}). הכמות תוחלף`))),
       h('div', { className: 'step' }, p && h('button', { 'data-k': '+', 'aria-label': `עוד ${label}`, onclick: () => change(e, 1) }, '+'), p && h('b', { className: kg(r) ? 'w' : '', 'aria-live': 'polite' }, amount(r)), h('button', { 'data-k': '-', 'aria-label': p ? `פחות ${label}` : `הסרת ${label}`, onclick: () => change(e, -1) }, p ? '−' : '×'))),
+    h('div',{className:'storeLines'},ids.map(id=>storeLine(e,id))),
     open && r && h('div', { className: 'more' },
       r.error && h('p', { className: 'bad', role: 'alert' }, r.error),
-      !p && !r.error && h('p', {}, `לא נמצא ${inStore(cur)}. אפשר לכתוב את זה אחרת:`),
+      !p && !r.error && h('p', {}, `לא נמצאה התאמה בחיפוש ${inStore(cur)}. אפשר לכתוב את זה אחרת:`),
       q && [h('p', {}, q.title), ...q.chips.map(([t, on, go]) => h('button', { className: 'chip', 'data-k': 'c' + t, 'aria-pressed': String(on), onclick: go }, t))],
       text && h('div', { className: 'edit' }, text, h('button', { onclick: () => edit(e, text.value) }, 'חיפוש')),
       r.note && h('p', { className: 'light' }, r.note),
@@ -490,7 +535,7 @@
     for (const [e, x] of ui.rows) if (!alive.has(e)) { x.li.remove(); ui.rows.delete(e); }
     items.forEach((e, i) => {
       const x = ui.rows.get(e) ?? { li: h('li') }, r = e.rows[cur]; ui.rows.set(e, x);
-      const sig = JSON.stringify([cur, e.item, r?.packIssue,e.packPlan?.choices.map(c=>c.token), isOpen(e), e.editing, e.others, e.rule, e.rule && policyOf(e.item.query), r?.skip, status(r), r?.pick?.code, r?.qty, r?.method, r?.error, r?.search, r?.options?.length, r && certain(r), r?.note, r?.pick?.inCart]);
+      const sig = JSON.stringify([cur, ids.map(id=>{const a=e.rows[id];return [id,priceIssue(a),a?.qty,a?.method,a?.pick?.price,a?.on && costText(a)];}), e.item, r?.packIssue,e.packPlan?.choices.map(c=>c.token), isOpen(e), e.editing, e.others, e.rule, e.rule && policyOf(e.item.query), r?.skip, status(r), r?.pick?.code, r?.qty, r?.method, r?.error, r?.search, r?.options?.length, r && certain(r), r?.note, r?.pick?.inCart]);
       if (ui.ul.children[i] !== x.li) ui.ul.insertBefore(x.li, ui.ul.children[i] ?? null);
       if (sig === x.sig) return;
       const at = x.li.contains(root.activeElement) ? root.activeElement.dataset.k : null, want = e.focus || at;
@@ -523,7 +568,7 @@
         last?.length && h('button',{onclick:()=>load(last)},'להתחיל מהקנייה הקודמת')].filter(Boolean));
       return;
     }
-    const pendingCount = items.filter(e=>ids.some(id=>e.rows[id] && !e.rows[id].on)).length;
+    const pendingCount = items.filter(e=>ids.some(id=>priceIssue(e.rows[id]))).length;
     const busy = ids.some(loading);
     if (!ui.compare) {
       ui.note = h('p',{className:'small',role:'status'});
@@ -531,8 +576,8 @@
       ui.foot.replaceChildren(ui.note,ui.compare);
     }
     ui.note.textContent = busy ? 'בודקים מחירים…' : pendingCount ?
-      'פריטים שלא נכללו בכל הסלים: '+pendingCount+' · אפשר להשלים או לדלג' :
-      items.length+' פריטים · הרשימה נשמרת במכשיר';
+      items.length===1 ? 'לחצו על שם הרשת לבדיקת המחיר והאפשרויות' : 'נדרשת בדיקה של '+pendingCount+' פריטים בהשוואה' :
+      (items.length===1?'פריט אחד':items.length+' פריטים')+' · הרשימה נשמרת במכשיר';
     ui.compare.disabled = busy;
     ui.compare.textContent = 'השוואת מחירים';
   }
@@ -636,6 +681,7 @@
     const explain = !first ? 'פתחו את הפירוט כדי לראות מה חסר. אפשר לחזור לרשימה ולבחור חלופה.' :
       gap > 0 ? money(gap) + ' פחות מהסל המלא ב' + full[1].name + (delivered ? ' כולל משלוח.' : ' במחירי המוצרים בלבד.') :
       full.length > 1 && gap == null ? 'זהות המוצרים, הכמויות או הברקודים לא אומתה. בדקו את הפירוט לפני בחירה.' :
+      partial.length && full.length===1 ? 'רק ב'+first.name+' יש מחיר לכל הרשימה. אי אפשר לקבוע איזו רשת זולה יותר.' :
       'כל הפריטים תומחרו. הזמינות והמחיר הסופי נקבעים באתר הרשת.';
     sheet('השוואת מחירים','journey',close=>{
       function offer(q) {
@@ -652,11 +698,16 @@
             return h('div',{className:'detail'},h('b',{},e.item.query,' · ',r?.on ? costText(r)||'מחיר לא ידוע' : 'לא נכלל'),
               h('p',{className:'small'},r?.on ? [p.name,p.brand,p.unit,'× '+amount(r),per && money(per.value)+' ל־'+per.base,
                 p.promo && Sal.basket.line(r)<p.price*r.qty && 'כולל מבצע '+p.promo.qty+' ב־'+money(p.promo.price)].filter(Boolean).join(' · ') :
-                r?.error?'החיפוש נכשל':r?.packIssue || (r?.skip?'דילגתם':!p?'לא נמצא':!p.inStock?'אזל':'דרושה בחירה')));
+                priceIssue(r)));
           }));
         const count=q.count-q.unpriced;
-        return h('article',{className:'offer'},h('div',{className:'between'},h('strong',{},q.name),h('b',{},count?money(delivered && q.payable!=null ? q.payable : q.sum):'אין מחיר')),
-          h('p',{className:'small'},'תומחרו '+count+' מתוך '+items.length+(q.short?' · מתחת למינימום':'')+(q.unpriced?' · חסר מחיר סופי':''),
+        const issues=rows.map((r,i)=>priceIssue(r) && items[i].item.query+' · '+priceIssue(r)).filter(Boolean);
+        const failed=items.filter(e=>e.rows[id]?.error);
+        const retry=()=>{ close(); for(const e of failed){ delete e.rows[id]; search(e,[id]); } paint(); };
+        return h('article',{className:'offer'},h('div',{className:'between'},h('strong',{},q.name),h('b',{},count?money(delivered && q.payable!=null ? q.payable : q.sum):'לא ניתן לחשב סך הכול')),
+          issues.length>0 && h('div',{className:'issues'},issues.map(t=>h('p',{},t))),
+          failed.length>0 && h('button',{className:'link',onclick:retry},'לנסות שוב ב'+q.name),
+          count>0 && h('p',{className:'small'},'תומחרו '+count+' מתוך '+items.length+(q.short?' · מתחת למינימום':'')+(q.unpriced?' · חסר מחיר סופי':''),
             q.clubUnknown && ' · הטבת מועדון לא אומתה'),
           h('p',{className:'small'},'משלוח '+(q.delivery==null?'לא ידוע':money(q.delivery))+' · מינימום '+(q.minimum==null?'לא ידוע':money(q.minimum))),
           details,
@@ -665,13 +716,16 @@
             h('a',{className:'link',href:site,target:'_blank',rel:'noopener noreferrer'},'פתיחת אתר הרשת'))),
           h('button',{className:q===first?'go':'alt',onclick:()=>{
             chooseShop();
-            if(q.short || !q.count) { items.forEach(e=>{if(!e.rows[id]?.on)e.open=true;}); return; }
+            if(q.short || !q.count) { items.forEach(e=>{if(!e.rows[id]?.on)e.open=true;}); paint(); return; }
             if(toCheck(id).length) check(id,toCheck(id),false);
             else if(!q.full) check(id,[...items],true);
             else start(id);
           }},q.short || !q.count?'חזרה להשלמה':!q.full || toCheck(id).length?'בדיקת הסל ב'+q.name:Sal.demo?'הדמיית מילוי סל ב'+q.name:'ניסיון מילוי סל ב'+q.name));
       }
-      return [h('div',{className:'flow'},heading('h2',title),h('p',{},explain),
+      return [h('div',{className:'flow'},heading('h2',title),
+        partial.length>0 && [...full,...partial].map(q=>h('div',{className:'overview'},h('b',{},q.name),
+          h('span',{},q.full ? money(q.sum)+(q.short?' · מתחת למינימום':'') : items.length===1 ? priceIssue(q.rows[0]) : 'חסר מחיר ל־'+(items.length-q.count+q.unpriced)+' פריטים'))),
+        h('p',{},explain),
         h('p',{className:'small'},Sal.demo?'הדגמה בלבד · המחירים והמבצעים מומצאים.':'מלאי, מבצעים ומועדון לא אומתו. משלוח עשוי לשנות את הדירוג.'),
         h('p',{className:'small'},'פתיחת האתר לבד דורשת הוספה ידנית. הזמנה, תשלום, ביטול והחזר מתבצעים מול הרשת.'),
         full.length>0 && h('h3',{},'סלים מלאים'),full.map(offer),

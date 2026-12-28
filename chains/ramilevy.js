@@ -10,10 +10,10 @@
   const inCart = (s, code) => Object.values(s.state.cart.items ?? {}).find((i) => String(i.id) === code);
 
   function map(p, s, storeId) {
-    const kilo = p.prop?.by_kilo === 1, each = p.prop?.by_kilo_content > 0;
+    const kilo = Number(p.prop?.by_kilo) === 1, each = p.prop?.by_kilo_content > 0;
     // נמכר ביחידות אבל נשקל: המחיר לק"ג, ולכן מחוץ לסכום המשוער
     const method = !kilo ? 'BY_UNIT' : each ? 'BY_PACKAGE' : 'BY_WEIGHT';
-    const unit = p.gs?.Net_Content?.text ?? '', price = p.price?.price ?? null, n = parseFloat(unit);
+    const unit = p.gs?.Net_Content?.text ?? '', rawPrice = p.price?.price, price = Number(rawPrice) > 0 && Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : null, n = parseFloat(unit);
     const [mul, base] = /ליטר/.test(unit) ? [1, 'ליטר'] : /מ"?ל/.test(unit) ? [1000, 'ליטר'] : /ק"?ג/.test(unit) ? [.1, '100 גרם'] : /גרם/.test(unit) ? [100, '100 גרם'] : [0, ''];
     return {
       code: String(p.id), name: p.name ?? '', description: '', brand: p.gs?.BrandName ?? '', unit, price, method,
@@ -21,7 +21,7 @@
       sellBy: [method], qtyStep: p.multiplication > 0 ? p.multiplication : null,
       ppu: method === 'BY_UNIT' && n > 0 && mul && price ? +(price / n * mul).toFixed(2) : 0, ppuBase: base,
       image: p.images?.small ? 'https://img.rami-levy.co.il' + p.images.small : '',
-      inStock: !p.available_in || p.available_in.includes(storeId),
+      inStock: !Array.isArray(p.available_in) || p.available_in.some(id => String(id) === String(storeId)),
       produce: ['ירקות', 'פירות'].includes(p.group?.name),
       inCart: inCart(s, String(p.id))?.amount ?? null
     };
@@ -30,7 +30,7 @@
     const s = await shop(), store = s.getters['cart/getStoreId'] ?? 331;
     const r = await ask('/api/catalog?', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q, store: String(store), aggs: 0 }) });
     if (!r.ok) throw await refused(r, `החיפוש נכשל (${r.status})`);
-    const found = await json(r); if (!Array.isArray(found?.data)) Sal.note?.({ kind: 'shape', status: r.status });
+    const found = await json(r); if (!Array.isArray(found?.data)) throw fail('לא ניתן לקרוא את תוצאות החיפוש ברמי לוי', { kind: 'shape', status: r.status });
     return (found?.data ?? []).map((p) => { raw.set(String(p.id), p); asked.set(p.id, q); return map(p, s, +store); });
   }
   // amount הוא הכמות הסופית. עדכון חדש מבטל עדכון שעוד לא נשמר, ולכן מחכים לסיום.

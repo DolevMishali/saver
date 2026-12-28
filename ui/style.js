@@ -109,6 +109,12 @@
   .shopping .none .quick button[aria-pressed=true]{background:var(--sun)}
   .shopping .list>.link{display:block;margin:4px auto;color:var(--soft)}
   .shopping .row{border-bottom:1px solid #eeeaf4}
+  .source{display:block;font-size:var(--t1);color:var(--pink)}
+  .storeLines{display:grid;gap:4px}
+  .storeLine,.overview{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:9px 12px;min-height:44px;border-radius:12px;background:#f6f5fa;font-size:var(--t1);text-align:end}
+  .storeLine b,.overview b{flex:none}
+  .storeLine[aria-pressed=true]{background:#efebff;color:var(--pink);box-shadow:inset 0 0 0 1px #c7baf6}
+  .issues{background:#fff3d4;color:#563a08;border-radius:12px;padding:10px;font-size:var(--t1)}
   .shopping .row.off{background:#fffaeb}
   .shopping .more{padding-inline-start:0}
   .shopping .chip{min-height:44px}

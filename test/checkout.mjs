@@ -105,3 +105,20 @@ test('coffee type and brand survive size matching, different barcodes stay separ
   assert.equal(result.choices[0].products.ramilevy.code,'222');
   assert.equal(plan('קפה נמס עלית 200 גרם',[other,coffee],[coffee,small]).target.products.shufersal.code,'222');
 });
+
+test('Rami Levy matches numeric and text branch IDs and distinguishes unreadable responses', async () => {
+  const {runInNewContext}=await import('node:vm');
+  const {readFileSync}=await import('node:fs');
+  let data;
+  const context={window:{$nuxt:{$store:{state:{cart:{}},getters:{'cart/getStoreId':331}}}},
+    Sal:{site:{ask:async()=>({ok:true}),json:async()=>data,fail:message=>new Error(message)}}};
+  runInNewContext(readFileSync('chains/ramilevy.js','utf8'),context);
+  const {search}=context.Sal.chains.ramilevy;
+  data={data:['331',331,332].map((id,i)=>({id:i,name:'בננה',available_in:[id],prop:{by_kilo:'1'},price:{price:'8.90'}}))};
+  const results=await search('בננה');
+  assert.deepEqual(Array.from(results,p=>p.inStock),[true,true,false]);
+  assert.equal(results[0].method,'BY_WEIGHT');
+  assert.equal(results[0].price,8.9);
+  data={};
+  await assert.rejects(search('בננה'),/לא ניתן לקרוא/);
+});
