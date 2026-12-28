@@ -64,12 +64,12 @@
   function asks(r) {
     if (!r.pick) return null;
     if (Sal.clarify.ask(r.item.query) && !r.answered && !settled(r)) return 'kind';
-    if (!certain(r)) return 'match';
+    if (!certain(r) || (r.item.repeat && !settled(r))) return 'match';
     return isLoose(r) && !settled(r) && !r.touched ? 'amount' : null;
   }
   // שתי אריזות שמתאימות באותה מידה, והרשימה לא אומרת איזו
   function rival(r) {
-    const p = r.pick, a = packSize(p.unit); if (!a || r.item.size || settled(r) || r.answered || p.cheaper) return null;
+    const p = r.pick, a = packSize(p.unit); if (!a || r.packIssue || r.item.size || settled(r) || r.answered || p.cheaper) return null;
     return r.options.find((o) => { const b = o !== p && o.inStock && o.sure && o.special === p.special && Math.abs(p.score - o.score) <= 1.5 ? packSize(o.unit) : null; return b && b.unit === a.unit && Math.max(a.value, b.value) / Math.min(a.value, b.value) >= 1.5; }) ?? null;
   }
   const big = (v, unit) => (unit === 'g' ? (v >= 1000 ? `${+(v / 1000).toFixed(2)} ק"ג` : `${Math.round(v)} גרם`) : v >= 1000 ? `${+(v / 1000).toFixed(2)} ליטר` : `${Math.round(v)} מ"ל`);
@@ -79,6 +79,7 @@
     if (!r || r.busy || r.skip) return [];
     const p = r.pick, out = [], add = (kind, text) => out.push({ kind, text });
     const there = others.filter((o) => o.row?.pick?.inStock && certain(o.row)), also = there.length ? ` יש ב${there.map((o) => o.name).join(' וב')}.` : '';
+    if (r.packIssue) return [{kind:'pack',text:r.packIssue}];
     if (r.error && !p) return [{ kind: 'error', text: r.error }];
     if (!p) return [{ kind: 'missing', text: `${r.only ? `${r.substitute}, וביקשתם רק אותו.` : `לא נמצא ב${shop}.`}${also}` }];
     if (!p.inStock) return [{ kind: 'out', text: `אזל ב${shop}${r.only ? ', וביקשתם רק אותו' : ''}.${also}` }];

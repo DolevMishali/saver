@@ -32,7 +32,7 @@
       if (!title.isConnected) return;
       if (ended) { summary(); return; }
       let e = list[at]; if (!live(e)) { next(); return; }
-      const r = row(e) ?? { busy: true, item: e.item, options: [] }, p = r.pick, now = JSON.stringify([at, list.length, p?.code, r.qty, r.method, r.busy, r.error, r.skip, r.substitute, r.options.length, r.search, e.item, e.others, e.editing, e.rule, Sal.review.asks(r), p?.price, p?.inCart, desk.prefs.policy, desk.rule(e)]);
+      const r = row(e) ?? { busy: true, item: e.item, options: [] }, p = r.pick, now = JSON.stringify([at, list.length, p?.code, r.qty, r.method, r.busy, r.error, r.skip, r.packIssue, r.substitute, r.options.length, r.search, e.item, e.others, e.editing, e.rule, Sal.review.asks(r), p?.price, p?.inCart, desk.prefs.policy, desk.rule(e)]);
       if (now === sig) return;
       const keep = body.contains(desk.root.activeElement) || foot.contains(desk.root.activeElement) ? desk.root.activeElement.dataset.k : null, typed = drawn === e ? body.querySelector('[data-k=edit]')?.value : null;
       sig = now; drawn = e; count.textContent = `${at + 1} מתוך ${list.length} ${all ? 'ברשימה' : 'לבדיקה'}, ${shop.name}`; fillBar.style.width = `${Math.round((at + 1) / list.length * 100)}%`;
@@ -41,7 +41,7 @@
       const q = !r.busy && !gone ? desk.question(e, r) : null, o = r.options, use = (x) => [x.name, x === p, () => desk.choose(e, r, x)];
       const spare = main === 'out' || (r.only && !p) ? o.filter((x) => x.inStock).slice(0, 3) : main === 'substitute' ? o.filter((x) => x.inStock && x !== p).slice(0, 2) : main === 'close' ? [Sal.review.rival(r)].filter(Boolean) : main === 'cheaper' ? o.filter((x) => x.name === p.cheaper.than).slice(0, 1) : [];
       const chips = q?.must ? q : spare.length ? { title: main === 'cheaper' ? 'או להישאר עם:' : main === 'close' ? 'או האריזה השנייה:' : 'או במקומו:', chips: spare.map(main === 'close' ? (x) => [`${x.name}, ${x.unit}`, false, () => desk.choose(e, r, x)] : use) } : null;
-      const press = (go) => () => { go(); if (!r.busy) ok(e); };   // בחירה במוצר מסוים היא גם האישור. שאלת סוג מחפשת קודם, והכרטיס מראה מה נמצא
+      const press = (go) => () => { go(); if (!r.busy && !r.packIssue) ok(e); };   // בחירה במוצר מסוים היא גם האישור. שאלת סוג מחפשת קודם, והכרטיס מראה מה נמצא
       const editing = e.editing || (!p && !r.busy && !r.error), field = editing && h('input', { className: 'field', type: 'text', 'data-k': 'edit', value: typed ?? desk.asText(e.item), 'aria-label': `תיקון: ${e.item.query}`, enterkeyhint: 'search', onkeydown: (x) => { if (x.key === 'Enter') { x.preventDefault(); find(); } } }), find = () => { desk.edit(e, field.value); };
       const per = p && p.method === 'BY_UNIT' ? desk.perUnit(p) : null, facts = p ? [p.brand, p.unit, per && `${money(per.value)} ${per.base === 'ליטר' ? 'לליטר' : `ל-${per.base}`}`, desk.kg(r) && p.price != null && `${money(p.price)} לק"ג`].filter(Boolean).join(' · ') : '';
       const ruled = !r.error && !r.busy && (e.rule || r.only || ['substitute', 'out'].includes(main));   // המדיניות מוצגת מעצמה רק כשמשהו אזל
@@ -56,13 +56,14 @@
         field && h('div', { className: 'more' }, !p && h('p', {}, 'אפשר לכתוב את זה אחרת:'), h('div', { className: 'edit' }, field, h('button', { onclick: find }, 'חיפוש'))),
         r.error && p && h('p', { className: 'bad mid', role: 'alert' }, r.error),
         h('div', { className: 'more tools' }, o.length > 1 && h('button', { className: 'chip quiet', 'data-k': 'alt', 'aria-expanded': String(!!e.others), onclick: () => { e.others = !e.others; draw(); } }, 'מוצר אחר'), p && h('button', { className: 'chip quiet', 'data-k': 'pen', 'aria-expanded': String(!!e.editing), onclick: () => { e.editing = !e.editing; draw(); body.querySelector('[data-k=edit]')?.focus(); } }, 'עריכה'), !ruled && h('button', { className: 'chip quiet', 'data-k': 'rule', onclick: () => { e.rule = true; draw(); } }, 'אם אזל'), r.error && h('button', { className: 'chip quiet', 'data-k': 'rep', onclick: () => desk.report(r.fault) }, 'דיווח על תקלה')),
-        e.others && h('div', { className: 'more' }, desk.otherList(e, r, (x) => { e.others = false; desk.choose(e, r, x); ok(e); })),
+        e.others && h('div', { className: 'more' }, desk.otherList(e, r, (x) => { e.others = false; desk.choose(e, r, x); if (!r.packIssue) ok(e); })),
         ruled && desk.policyChips(e, why.length && gone || main === 'substitute' ? 'ובפעם הבאה שהוא אוזל:' : undefined)
       ].filter(Boolean));
 
       const skip = (cls, text = 'לדלג הפעם') => h('button', { className: cls, 'data-k': 'skip', onclick: () => pass(e) }, text);
       foot.replaceChildren(h('div', { className: 'act' }, ...(r.busy ? [h('button', { className: 'go', disabled: true }, 'מחפש…')]
         : r.skip ? [h('button', { className: 'go', 'data-k': 'go', onclick: next }, 'להמשיך'), h('button', { className: 'side', 'data-k': 'back', onclick: () => desk.unskip(e, id) }, 'להחזיר לקנייה')]
+          : r.packIssue ? [skip('go','לדלג הפעם')]
           : main === 'error' ? [h('button', { className: 'go', 'data-k': 'go', onclick: () => { r.busy = true; desk.search(e, [id]); draw(); } }, 'לנסות שוב'), skip('side')]
             : gone ? [skip('go', 'לדלג על זה ולהמשיך')]
               : [h('button', { className: 'go', 'data-k': 'go', onclick: () => ok(e) }, YES[main] ?? (why.length ? 'אישור' : 'בסדר')), main !== 'twin' && skip('side', main === 'cart' ? `להשאיר ${p.inCart}` : 'לדלג הפעם')].filter(Boolean))));

@@ -37,7 +37,7 @@
 
   let screen = '';
   const view = (name, el) => {
-    closeSheet?.(); if (screen !== name) Sal.log.step('view', { kind: name }); screen = name; stage.replaceChildren(el);
+    ui?.live?.stop?.(); closeSheet?.(); if (screen !== name) Sal.log.step('view', { kind: name }); screen = name; stage.replaceChildren(el);
     if (!panel.hidden && [document.body, null].includes(document.activeElement)) el.querySelector('h1')?.focus({ preventScroll: true });   // הכפתור שנלחץ נעלם עם המסך הקודם
   };
 
@@ -45,6 +45,7 @@
   let closeSheet = null;
   function sheet(name, className, build, onclose) {
     closeSheet?.();
+    ui?.live?.stop?.();
     const back = Sal.back, from = root.activeElement;
     const close = () => { veil.remove(); stage.inert = false; Sal.back = back; closeSheet = null; if (from?.isConnected) from.focus({ preventScroll: true }); return true; };
     const leave = () => { close(); onclose?.(); return true; };
@@ -61,14 +62,14 @@
   const mem = {}, chain = (id) => Sal.chains[id], ready = () => Sal.registry.filter((c) => c.ready).map((c) => c.id);
   const memory = async (id) => (mem[id] ??= (await store.get('picks:' + id)) ?? {});
   // תחליף חד-פעמי לא מוחק את המוצר הרגיל: כשהרגיל יחזור למלאי, הוא ייבחר שוב.
-  const learn = (id, query, r) => { if (r.usual && !r.usual.gone && r.pick.code !== r.usual.code) return; remember(mem[id], query, r.pick.code, r.search, r.pick); return store.set('picks:' + id, mem[id]); };
+  const learn = (id, query, r) => { if (prefs.remember === false) return; if (r.usual && !r.usual.gone && r.pick.code !== r.usual.code) return; remember(mem[id], query, r.pick.code, r.search, r.pick); return store.set('picks:' + id, mem[id]); };
   const policyOf = (query) => policies[key(query)] ?? prefs.policy ?? null;
   function setPolicy(query, policy) { if (policy || prefs.policy) policies[key(query)] = policy ?? 'ask'; else delete policies[key(query)]; store.set('policy', policies); paint(); }
   const rowsOf = (id) => items.map((e) => e.rows[id]).filter(Boolean);
 
   async function find(id, item, query, code) { return rank({ ...item, query }, await chain(id).search(query), { cheap: cheapest, remembered: code, prefs }); }
-  async function lookup(id, item) {
-    const known = recall(await memory(id), item.query), t0 = Date.now();
+  async function lookup(id, item, saved) {
+    const known = saved?.chosen ? { query:saved.search, code:saved.code } : prefs.remember === false ? null : recall(await memory(id), item.query), t0 = Date.now();
     try {
       let search = known?.query ?? alias(item.query) ?? item.query, options = await find(id, item, search, known?.code);
       if (!options.length && search !== item.query) { search = item.query; options = await find(id, item, search); }
@@ -88,19 +89,99 @@
     });
   }
   const search = (e, list = ids) => Promise.all(list.map(async (id) => {
-    const { item } = e, r = await lane(id, () => lookup(id, item));
-    if (e.item !== item || !items.includes(e)) return;   // נערך או נמחק בינתיים
+    const { item } = e, saved = e.saved?.[id];
+    const r = await lane(id, () => lookup(id, item, saved));
+    if (e.item !== item || !items.includes(e) || !ids.includes(id)) return;   // נערך או נמחק בינתיים
+    if (e.refinement && !saved?.chosen && r.search !== e.refinement) {
+      e.rows[id] = r;
+      await refine(e, e.refinement, [id]);
+      return;
+    }
     const s = e.saved?.[id]; if (s && s.code === r.pick?.code) Object.assign(r, { method: s.method, qty: s.qty, touched: s.touched ?? true });
-    e.rows[id] = r; settle();
+    r.checkedAt = Date.now(); e.rows[id] = r;
+    alignBarcode(e);
+    settle();
   }));
 
+  // Match the same pack when both stores have it. Never replace a manual choice.
+  function alignBarcode(e) {
+    const reference = e.rows[cur];
+    if (!reference?.pick?.barcode || !reference.pick.inStock || asks(reference) || reference.substitute) return;
+    for (const id of ids) {
+      const r = e.rows[id];
+      if (!r || r === reference || r.busy || r.chosen || r.learned || r.touched || r.skip || r.substitute || r.sent || asks(r)) continue;
+      const match = r.options.find(p => p.inStock && p.sure && p.barcode &&
+        String(p.barcode) === String(reference.pick.barcode) && p.unit === reference.pick.unit && p.method === reference.pick.method);
+      if (match && match !== r.pick) Object.assign(r, {pick:match,note:null}, quantity(e.item,match));
+    }
+  }
+
   // קובע מה ייכנס לסל: מוצר ודאי, במלאי, ופעם אחת בלבד, כי האתר דורס כמות קודמת.
+  // Resolve the requested variant once, after every active store has answered.
+  function resolvePack(e, selected) {
+    const rows = ids.map(id => e.rows[id]);
+    if (rows.some(r => !r || r.busy)) return;
+    const queries = new Set(rows.filter(r => r.pick).map(r => r.search));
+    const query = e.refinement || (ask(e.item.query) && queries.size === 1 ? [...queries][0] : e.item.query);
+    if (ask(query)) {
+      if (queries.size > 1 && /^(חלב|קפה)$/.test(query)) {
+        for (const r of rows) r.learned = r.chosen = r.answered = false;
+      }
+      return;
+    }
+    const prefKey = key(query) + '|' + (e.item.size ? e.item.size.value + e.item.size.unit : '');
+    const remembered = prefs.remember !== false && prefs.packs?.[prefKey];
+    const token = selected || e.packToken || remembered;
+    const plan = Sal.matcher.packPlan(query,e.item,Object.fromEntries(ids.map(id=>[id,e.rows[id]])),token);
+    if (!plan) return;
+    if (selected) {
+      e.packToken = selected;
+      if (prefs.remember !== false) setPrefs({packs:{...prefs.packs,[prefKey]:selected}},false);
+    }
+    e.packPlan = plan;
+    for (const id of ids) {
+      const r = e.rows[id], match = plan.target?.products[id];
+      if (r.error || (!selected && (r.manualPack || r.sent))) continue;
+      if (selected) { r.manualPack = false; r.skip = null; }
+      r.packIssue = match ? null : plan.target || token || plan.explicit ?
+        'האריזה המבוקשת לא נמצאה ברשת הזו' : 'בחרו אריזה אחת להשוואה';
+      if (!match || (!selected && r.pick === match)) continue;
+      if (!selected && r.substitute) { r.packIssue = 'נדרש אישור לתחליף'; continue; }
+      const qty = r.touched && r.method === match.method ? r.qty : null;
+      Object.assign(r,quantity(e.item,match),{pick:match, note:null, okay:null,
+        substitute:null, chosen:!!selected, learned:!!token, answered:true});
+      if (qty) r.qty = qty;
+      if (selected) learn(id,e.item.query,r);
+    }
+  }
+
+  function packQuestion(e,r) {
+    const plan = e.packPlan;
+    if (!plan || !plan.choices.length) return null;
+    const labels = plan.choices.map(c => Sal.matcher.packLabel(c.size));
+    const choices = plan.choices.map((c,i) => {
+      const stores = Object.keys(c.products);
+      const scope = stores.length === ids.length ? '' : ' · רק ב' + chain(stores[0]).name;
+      const product = c.brand || labels.indexOf(labels[i]) !== labels.lastIndexOf(labels[i]) ?
+        ' · ' + [c.name,c.brand].filter(Boolean).join(' ') : '';
+      return [labels[i]+product+scope,plan.target===c,()=>{
+        resolvePack(e,c.token);
+        e.open=null; settle();
+      }];
+    });
+    const question = r.packIssue === 'בחרו אריזה אחת להשוואה' && e.refinement ?
+      e.refinement + ' · איזו אריזה להשוות?' : r.packIssue;
+    return {title:question || 'שינוי האריזה בכל הרשתות',must:!!r.packIssue,chips:choices};
+  }
+
   function settle() {
+    for (const e of items) resolvePack(e);
     for (const id of ids) {
       const seen = new Map();
       for (const e of [...items].sort((a, b) => a.n - b.n)) {
         const r = e.rows[id]; if (!r) continue;
-        r.on = certain(r) && r.pick.inStock && !r.skip; r.twin = null;
+        r.on = !r.packIssue && certain(r) && r.pick.inStock && !r.skip && !r.busy && !r.error && !asks(r)
+          && (!r.substitute || r.chosen || r.granted) && (!r.item.repeat || r.learned || r.chosen); r.twin = null;
         if (r.on && seen.has(r.pick.code)) { r.on = false; r.twin = seen.get(r.pick.code); } else if (r.on) seen.set(r.pick.code, e);
       }
     }
@@ -119,7 +200,8 @@
   function put(list, rows = []) {
     const undo = [], fresh = [];
     list.forEach((item, i) => {
-      const same = items.find((e) => key(e.item.query) === key(item.query)) ?? fresh.find((e) => key(e.item.query) === key(item.query));
+      const matches = e => key(e.item.query) === key(item.query) && e.item.size?.unit === item.size?.unit && e.item.size?.value === item.size?.value;
+      const same = items.find(matches) ?? fresh.find(matches);
       if (!same) { fresh.push({ n: ++seq, item, rows: rows[i] ?? {} }); return; }
       const old = same.item; let grew = false;
       for (const id of ids) { const r = same.rows[id]; if (!r?.pick) continue; const q = quantity(item, r.pick); if (q.method === r.method) { grow(r, q.qty); undo.push(() => grow(r, -q.qty)); grew = true; } }
@@ -138,7 +220,7 @@
 
   // ---- שורה: כמות, מחיר, שאלות ----
   const kg = (r) => r.method === 'BY_WEIGHT', weight = (q) => (q < 1 ? `${Math.round(q * 1000)} גרם` : `${q} ק"ג`), amount = (r) => (kg(r) ? weight(r.qty) : String(r.qty));
-  const cost = (r) => { const p = r.pick; return p?.price == null ? null : kg(r) || p.method === 'BY_UNIT' ? p.price * r.qty : packPrice(p) != null && r.method === p.method ? packPrice(p) * r.qty : null; };
+  const cost = (r) => { const p = r.pick; return p?.price == null ? null : kg(r) || p.method === 'BY_UNIT' ? Sal.basket.line(r) : packPrice(p) != null && r.method === p.method ? packPrice(p) * r.qty : null; };
   const about = (r) => !kg(r) && r.pick.method !== 'BY_UNIT';   // נשקל בחנות, ולכן המחיר משוער
   const costText = (r) => { const c = cost(r); return c == null ? (r.pick.price == null ? '' : `${money(r.pick.price)} לק"ג`) : (about(r) ? 'כ-' : '') + money(c); };
   const inStore = (id) => `ב${chain(id).name}`;
@@ -146,19 +228,30 @@
     if (!r) return ['מחפש…'];
     if (r.busy) return ['מחפש…'];
     if (r.skip) return [r.skip === 'policy' ? 'אזל. מדלגים, כמו שביקשתם' : 'לא נכנס לסל הפעם', 1];
-    if (r.error && !r.pick) return ['לא הצלחתי לבדוק. לוחצים לפרטים', 1];
+    if (r.error) return ['לא הצלחתי לבדוק. לוחצים לפרטים', 1];
     if (!r.pick) return [r.only ? `${r.substitute}. ביקשתם רק אותו` : `לא נמצא ${inStore(cur)}. לוחצים לתיקון`, 1];
     if (!r.pick.inStock) return [`אזל ${inStore(cur)}${r.only ? '. ביקשתם רק אותו' : ''}`, 1];
     if (r.twin) return ['כבר ברשימה, בשורה אחרת', 1];
+    if (r.packIssue) return ['ממתין לבחירה · לא נכלל במחיר',1];
+    if (!r.on && asks(r)) return ['ממתין לבחירה · לא נכלל במחיר', 1];
     if (!r.on) return [r.substitute ? `${r.substitute}. לא בטוח שזה התחליף` : 'לא בטוח שזה המוצר', 1];
-    const p = r.pick; return [[r.substitute && `${r.substitute}, נבחר תחליף${r.granted ? ' כמו שביקשתם' : ''}`, p.cheaper && `הכי זול ליחידה, ${p.cheaper.pct}% פחות מ${p.cheaper.than}`, kg(r) ? '' : p.unit, kg(r) && r.qty === 1 ? '' : costText(r), kg(r) && p.price != null ? `${money(p.price)} לק"ג` : ''].filter(Boolean).join(', '), r.substitute ? 1 : 0];
+    const p = r.pick; return [[p.brand, r.substitute && `${r.substitute}, נבחר תחליף${r.granted ? ' כמו שביקשתם' : ''}`, p.cheaper && `הכי זול ליחידה, ${p.cheaper.pct}% פחות מ${p.cheaper.than}`, kg(r) ? '' : p.unit, kg(r) && r.qty === 1 ? '' : costText(r), kg(r) && p.price != null ? `${money(p.price)} לק"ג` : ''].filter(Boolean).join(', '), r.substitute ? 1 : 0];
   }
   // השאלה הבאה על הפריט, אם יש: סוג, מוצר לא ודאי, או כמות במעדנייה
   function question(e, r) {
-    const rule = ask(e.item.query), kinds = rule && { title: rule.question, chips: rule.options.map((o) => [o.label, r.search === o.query, () => refine(e, o.query)]) };
-    if (kinds && !r.answered && !r.learned) return { ...kinds, must: true };
+    const rule = ask(e.item.query), kinds = rule && { title: (e.item.repeat && !r.learned ? 'אין בחירה קודמת. ' : '') + rule.question, chips: rule.options.map((o) => [o.label, r.search === o.query, () => refine(e, o.query)]) };
+    if (kinds && !r.answered && !r.learned && !r.chosen) return { ...kinds, must: true };
+    if (r.packIssue || e.packPlan?.choices.length > 1) {
+      const pack = packQuestion(e,r);
+      if (pack) return pack;
+    }
+    if (r.packIssue && !e.packPlan?.choices.length) return {
+      title:'לא נמצאה התאמה מדויקת. אפשר לערוך את הבקשה או לבחור תחליף במפורש.',
+      must:true, chips:r.options.filter(p=>p.inStock).slice(0,3).map(p=>[
+        [p.name,p.brand,p.unit].filter(Boolean).join(' · '),false,()=>choose(e,r,p)])
+    };
     const top = r.options.filter((o) => o.inStock).slice(0, 3);
-    if (r.pick && !certain(r) && top.length) return { title: 'למה התכוונתם?', must: true, chips: top.map((o) => [o.name, false, () => choose(e, r, o)]) };
+    if (r.pick && (!certain(r) || (e.item.repeat && !r.learned && !r.chosen)) && top.length) return { title: 'למה התכוונתם?', must: true, chips: top.map((o) => [o.name, false, () => choose(e, r, o)]) };
     if (isLoose(r)) return { title: 'איזו כמות?', must: true, chips: portionsOf(e, r) };
     return kinds;
   }
@@ -168,38 +261,52 @@
     return [...packs.sort((a, b) => a[0] - b[0]).slice(0, 4).map(([, o]) => [`אריזה ${o.unit.replace(/^כ-?\s*/, 'כ-')} · ${money(packPrice(o) ?? o.price)}`, o === r.pick, () => choose(e, r, o)]),
       ...(now ? portions(loose) : [Math.max(.2, portions(loose)[0] ?? .2)]).map((q) => [`${now ? '' : 'במשקל '}${weight(q)} · ${money(loose.price * q)}`, now && r.qty === q, () => choose(e, r, now ? r.pick : loose, { method: 'BY_WEIGHT', qty: q, note: null, touched: true })])];
   }
-  const isOpen = (e) => { const r = e.rows[cur]; return e.open ?? !!(r && !r.busy && (r.pick ? !r.chosen && !r.learned && question(e, r)?.must : !r.error && ids.every((id) => e.rows[id] && !e.rows[id].pick))); };
+  const isOpen = (e) => { const r = e.rows[cur]; return e.open ?? !!(r && !r.busy && (r.pick ? !r.skip && (r.packIssue || !r.chosen && !r.learned && question(e, r)?.must) : !r.error && ids.every((id) => e.rows[id] && !e.rows[id].pick))); };
 
   function choose(e, r, p, extra = {}) {
+    if (!p.inStock) return;
+    const pack = e.packPlan?.choices.find(c => ids.some(id => e.rows[id] === r && c.products[id] === p));
+    if (pack) { resolvePack(e,pack.token); e.open=null; settle(); return; }
+    if (e.packPlan) { r.manualPack = true; r.packIssue = null; }
     const old = { qty: r.qty, method: r.method };
     delete p.cheaper;
     Object.assign(r, { note: null, pick: p, learned: false, chosen: true, error: null, substitute: null, granted: false, only: false, skip: null }, quantity(r.item, p));
     if (r.touched && old.method === r.method && step(p, r.method) === 1) r.qty = Math.ceil(old.qty);
-    Object.assign(r, extra); e.open = null; learn(ids.find((id) => e.rows[id] === r), e.item.query, r); settle();
+    Object.assign(r, extra); e.open = null; learn(ids.find((id) => e.rows[id] === r), e.item.query, r); alignBarcode(e); settle();
   }
   // תשובה על סוג המוצר חלה על כל הרשתות
-  async function refine(e, query) {
-    await Promise.all(ids.map(async (id) => {
+  async function refine(e, query, targets = ids) {
+    if (query !== e.refinement) {
+      e.packToken = null; e.packPlan = null;
+      for (const r of Object.values(e.rows)) { r.manualPack = false; r.packIssue = null; }
+    }
+    e.refinement = query;
+    await Promise.all(targets.map(async (id) => {
       const r = e.rows[id]; if (!r) return;
-      r.busy = true; paint();
+      r.busy = true; settle();
       try {
         const options = await lane(id, () => find(id, e.item, query).catch((x) => x));
+        if (e.refinement !== query || e.rows[id] !== r) return;
         if (options instanceof Error) throw options;
         if (!options.length) throw Sal.site.fail('לא נמצאו מוצרים כאלה. נסו אפשרות אחרת.', { kind: 'notfound' });
         const p = options[0], old = r.touched && r.qty;
-        Object.assign(r, { search: query, options, pick: p, learned: false, chosen: false, answered: true, error: null, substitute: null, usual: null, granted: false, only: false, skip: null }, quantity(e.item, p));
+        Object.assign(r, { checkedAt: Date.now(), search: query, options, pick: p, learned: false, chosen: false, answered: true, error: null, substitute: null, usual: null, granted: false, only: false, skip: null }, quantity(e.item, p));
         if (old && !kg(r)) r.qty = Math.ceil(old);
-        if (p.sure && !isLoose(r)) { r.chosen = true; learn(id, e.item.query, r); }
-      } catch (x) { r.error = x.message; r.fault = Sal.log.fault('search', { store: id, item: query, error: x }); }
+        if (p.inStock && p.sure && !isLoose(r)) r.chosen = true;
+      } catch (x) { r.pick = null; r.options = []; r.error = x.message; r.fault = Sal.log.fault('search', { store: id, item: query, error: x }); }
       r.busy = false;
     }));
     e.open = null; settle();
+    for (const id of targets) {
+      const r = e.rows[id];
+      if (r?.chosen && r.on && !r.packIssue) learn(id, e.item.query, r);
+    }
   }
   // עריכת הטקסט: מחפשים מחדש בכל הרשתות, וזוכרים את התיקון לפעם הבאה
   async function edit(e, text) {
     const [item, ...more] = parse(text); if (!item) return;
     const was = e.item, lost = ids.filter((id) => e.rows[id] && !e.rows[id].pick);
-    item.group ??= was.group; Object.assign(e, { item, rows: {}, saved: null, open: null, draft: null, editing: false, others: false }); settle();
+    item.group ??= was.group; Object.assign(e, { item, packToken:null, packPlan:null, refinement:null, rows: {}, saved: null, open: null, draft: null, editing: false, others: false }); settle();
     if (more.length) put(more);
     await search(e);
     for (const id of lost) if (e.item === item && e.rows[id]?.on) learn(id, was.query, e.rows[id]);
@@ -217,7 +324,7 @@
   }
 
   function rowView(e) {
-    const r = e.rows[cur], p = r?.pick, shown = p && certain(r) ? p : null, label = shown?.name ?? e.item.query, [sub, bad] = status(r), open = isOpen(e), act = (fn) => () => { fn(); paint(); };
+    const r = e.rows[cur], p = r?.pick, shown = p && r.on ? p : null, label = shown?.name ?? e.item.query, [sub, bad] = status(r), open = isOpen(e), act = (fn) => () => { fn(); paint(); };
     const q = open && r && !r.busy ? question(e, r) : null, both = p?.produce && p.sellBy?.includes('BY_WEIGHT') && p.sellBy.includes('BY_UNIT');
     const text = open && (e.editing || (r && !p)) && h('input', { className: 'field', type: 'text', 'data-k': 'edit', value: e.draft ?? asText(e.item), 'aria-label': `תיקון: ${e.item.query}`, enterkeyhint: 'search', oninput: () => { e.draft = text.value; }, onkeydown: (x) => { if (x.key === 'Enter') { x.preventDefault(); edit(e, text.value); } } });
     return [h('div', { className: 'line' },
@@ -233,16 +340,21 @@
       shown && key(shown.name) !== key(e.item.query) && h('p', { className: 'light' }, `ביקשת: ${asText(e.item)}`),
       r.error && h('button', { className: 'chip', onclick: act(() => { delete e.rows[cur]; e.open = null; search(e, [cur]); }) }, 'לנסות שוב'),
       r.error && h('button', { className: 'chip quiet', 'data-k': 'rep', onclick: () => report(r.fault) }, 'דיווח על תקלה'),
-      r.skip && h('button', { className: 'chip', 'data-k': 'back', onclick: () => { r.skip = null; e.open = null; settle(); } }, 'להחזיר לקנייה'),
+      !r.skip && !r.on && !r.busy && h('button',{className:'chip quiet',onclick:()=>{
+        for (const id of ids) if (e.rows[id]) e.rows[id].skip='user';
+        e.open=false; settle();
+      }},'דילוג הפעם'),
+      r.skip && h('button', { className: 'chip', 'data-k': 'back', onclick: () => { for(const id of ids) if(e.rows[id]?.skip) e.rows[id].skip=null; e.open = null; settle(); } }, 'להחזיר לקנייה'),
       r.options.length > 1 && h('button', { className: 'chip quiet', 'data-k': 'alt', 'aria-expanded': String(!!e.others), onclick: act(() => { e.others = !e.others; e.open = true; }) }, 'מוצר אחר'),
       p && h('button', { className: 'chip quiet', 'data-k': 'pen', 'aria-expanded': String(!!e.editing), onclick: act(() => { e.editing = !e.editing; e.open = true; e.focus = e.editing && 'edit'; }) }, 'עריכה'),
       both && h('button', { className: 'chip quiet', 'data-k': 'm', onclick: () => { r.method = kg(r) ? 'BY_UNIT' : 'BY_WEIGHT'; r.qty = kg(r) ? Math.max(1, step(p, r.method)) : 3; r.note = null; r.touched = true; e.open = true; settle(); } }, kg(r) ? 'לפי יחידות' : 'לפי משקל'),
+      h('button',{className:'chip quiet',onclick:()=>drop(e)},'הסרה'),
       h('button', { className: 'chip quiet', 'data-k': 'rule', 'aria-expanded': String(!!e.rule), onclick: act(() => { e.rule = !e.rule; e.open = true; }) }, 'אם אזל'),
       e.rule && policyChips(e),
       e.others && otherList(e, r, (o) => { e.others = false; choose(e, r, o); })
     )];
   }
-  const otherList = (e, r, pick) => h('div', { className: 'others' }, r.options.map((o) => h('button', { 'aria-pressed': String(o === r.pick), onclick: () => pick(o) }, thumb(o.name, o.image), h('div', {}, o.name, h('span', { className: 'sub' }, [o.brand, o.unit, !o.inStock && 'אזל'].filter(Boolean).join(', '))), h('b', {}, o.price == null ? '' : money(packPrice(o) ?? o.price)))));
+  const otherList = (e, r, pick) => h('div', { className: 'others' }, r.options.map((o) => h('button', { disabled:!o.inStock, 'aria-pressed': String(o === r.pick), onclick: () => pick(o) }, thumb(o.name, o.image), h('div', {}, o.name, h('span', { className: 'sub' }, [o.brand, o.unit, !o.inStock && 'אזל'].filter(Boolean).join(', '))), h('b', {}, o.price == null ? '' : money(packPrice(o) ?? o.price)))));
   // "אם אזל": מה לעשות בפעם הבאה שהמוצר הרגיל חסר. נשמר לפריט ולכל הרשתות.
   function policyChips(e, title = 'אם המוצר הקבוע אזל:') {
     const now = policyOf(e.item.query);
@@ -262,7 +374,7 @@
   const toCheck = (id = cur) => items.filter((e) => waits(e, id).length);
   function summary() {
     const list = compare(ids.map((id) => ({ id, name: chain(id).name, rows: rowsOf(id) }))), odd = ids.length > 1 ? uneven(ids.map(rowsOf)) : [];
-    const fair = ids.length > 1 && !odd.length && !lopsided() && list.every((x) => x.diff != null && !loading(x.id) && !openIn(x.id).length);
+    const fair = quotes().gap != null && ids.length > 1 && !odd.length && !lopsided() && list.every((x) => x.diff != null && !loading(x.id) && !openIn(x.id).length);
     const order = [...list].sort((a, b) => a.sum - b.sum), gap = fair ? +(order[1].sum - order[0].sum).toFixed(2) : 0, win = gap ? order[0] : null;
     const note = (x) => {
       const lost = lostIn(x.id), unsure = openIn(x.id);
@@ -279,14 +391,54 @@
   // ---- מסך הבית ----
   const DEFAULTS = ['אבוקדו', 'קפה', 'בננות', 'חמאה', 'לחם', 'ביצים'];
   let ui = null, timer = null, saveTimer = null, compareDraw = null, toast = null, warned = '';
-  const keep = (e) => Object.fromEntries(Object.keys(Sal.chains).map((id) => { const r = e.rows[id]; return [id, r?.pick ? { code: r.pick.code, method: r.method, qty: r.qty, touched: !!r.touched } : e.saved?.[id]]; }).filter(([, v]) => v));
-  const snapshot = () => items.map((e) => ({ item: e.item, q: keep(e) }));
-  function load(list) { toast?.el.remove(); items = list.map((x, i) => ({ n: seq + list.length - i, item: x.item, saved: x.q, rows: {} })); seq += list.length; settle(); items.forEach((e) => search(e)); }
+  const keep = (e) => Object.fromEntries(Object.keys(Sal.chains).map((id) => { const r = e.rows[id]; return [id, r?.pick ? { code: r.pick.code, search: r.search, chosen: r.chosen, method: r.method, qty: r.qty, touched: !!r.touched } : e.saved?.[id]]; }).filter(([, v]) => v));
+  const snapshot = () => items.map((e) => ({ item: e.item, packToken:e.packToken, refinement:e.refinement, q: keep(e) }));
+  function load(list) { toast?.el.remove(); items = list.map((x, i) => ({ n: seq + list.length - i, item: x.item, packToken:x.packToken, refinement:x.refinement, saved: x.q, rows: {} })); seq += list.length; settle(); items.forEach((e) => search(e)); }
   function paint() { timer ??= setTimeout(() => { timer = null; render(); }, 16); saveTimer ??= setTimeout(() => { saveTimer = null; store.set('items', snapshot()); }, 300); }
   function say(text, undo, label = 'ביטול') {
     clearTimeout(toast?.t); toast?.el.remove();
     const el = h('div', { className: 'toast', role: 'status' }, h('span', {}, text), undo && h('button', { onclick: () => { el.remove(); undo(); } }, label));
     toast = { el, t: setTimeout(() => el.remove(), undo ? 6000 : 4500) }; (stage.querySelector('.dock') ?? ui?.dock)?.append(el);
+  }
+
+  // Live is opt-in and only enabled by a trusted host with an ephemeral session.
+  let afterSearch = null;
+  const liveActions = Sal.live({
+    add({item,quantity=1}) {
+      const parsed = parse(item);
+      if (parsed.length !== 1) return false;
+      const undo = put([{...parsed[0],count:quantity}]);
+      say('נוסף לרשימה',undo);
+    },
+    remove({item}) {
+      const e = items.find(x=>key(x.item.query)===key(item));
+      if (!e) return false;
+      drop(e);
+    },
+    quantity({item,quantity}) {
+      const e = items.find(x=>key(x.item.query)===key(item));
+      if (!e || !ids.every(id=>e.rows[id]?.pick?.method==='BY_UNIT' && !e.rows[id].busy)) return false;
+      const before = snapshot();
+      for (const id of ids) Object.assign(e.rows[id],{qty:quantity,touched:true});
+      settle(); say('הכמות עודכנה',()=>load(before));
+    },
+    compare() { afterSearch=showCompare; paint(); },
+    prepareShare() { afterSearch=()=>shareList(); paint(); }
+  });
+  async function listenLive() {
+    const button=ui.live;
+    if (button.stop) { button.stop(); return; }
+    button.disabled=true;
+    try {
+      const stop=await liveActions.start({...Sal.liveHost,state:active=>{
+        button.textContent=active?'המיקרופון פעיל · עצירה':'פקודות קוליות';
+        button.stop=null;
+        if (!active) say('ההאזנה הסתיימה. אפשר להמשיך בהקלדה.');
+      }});
+      if (button.isConnected && button.textContent.includes('עצירה')) button.stop=stop;
+      else stop();
+    } catch (error) { say('ההאזנה לא זמינה. אפשר להקליד כרגיל.'); }
+    finally { button.disabled=false; }
   }
 
   function home() {
@@ -302,14 +454,32 @@
       const text = input.value.trim(); if (!text) { input.focus(); return; }
       if (Sal.fetchPage && Sal.recipe.link(text)) { input.value = ''; fit(); slot(); recipe(text); return; }
       if (!add(text)) return;
-      input.value = ''; fit(); slot(); ui.list.scrollTop = 0;
+      input.value = ''; input.blur(); input.style.height = '48px'; slot(); ui.list.scrollTop = 0;
     }
     ui = { rows: new Map(), quick: h('div', { className: 'quick' }), ul: h('ul'), none: h('div', { className: 'none' }), foot: h('footer'), tail: h('div', { className: 'tail' }, h('button', { className: 'link small', onclick: () => { const old = items; items = []; settle(); say('הרשימה נוקתה', () => { items = old; settle(); }); } }, 'ניקוי הרשימה')) };
     ui.dock = h('div', { className: 'dock' }, ui.foot); ui.list = h('main', { className: 'list roll' }, ui.none, ui.ul, ui.tail);
-    view('home', h('div', { className: 'screen' },
-      h('header', { className: 'head' }, h('div', { className: 'bar' }, heading('h1', 'מה חסר בבית?'), h('button', { className: 'round gear', 'aria-label': 'הגדרות', onclick: settings }, icon(GEAR, 2.2)), sizeBtn, !app && h('button', { className: 'round', 'aria-label': 'סגירה', onclick: () => toggle(false) }, '×')),
-        h('div', { className: 'add' }, input, button), ui.quick), ui.list, ui.dock));
-    ui.input = input; render();
+    ui.network = h('button',{className:'network',onclick:storesSheet});
+    ui.share = h('button',{className:'shareList',onclick:()=>shareList()},icon('M8 11l9-6M8 13l9 6M8 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0',1.8),'שיתוף');
+    ui.live = Sal.liveHost && h('button',{className:'alt',onclick:listenLive},'פקודות קוליות');
+    ui.title = heading('h1','מה צריך לקנות?');
+    ui.prompt = h('p',{className:'soft'},'אפשר להדביק רשימה שלמה או להוסיף מוצר אחד.');
+    ui.help = h('button',{className:'link small',onclick:help},'מידע ועזרה');
+
+    view('home', h('div', { className: 'screen shopping' },
+      h('header',{className:'head'},
+        h('div',{className:'bar'},h('strong',{className:'logo',dir:'ltr'},draw(Sal.brand.mark,'ic'), Sal.brand.name),ui.share,sizeBtn,
+          h('button',{className:'round gear','aria-label':'הגדרות',onclick:settings},icon(GEAR,2.2)),
+          !app && h('button',{className:'round','aria-label':'סגירה',onclick:()=>toggle(false)},'×')),
+        ui.title,ui.prompt,h('div',{className:'add'},input,button),ui.live,ui.network),
+      ui.list,ui.dock));
+    const footer = h('nav', {className:'infoLinks','aria-label':'מידע ועזרה'},
+      Object.entries(Sal.documents).map(([key,[title]])=>h('a',{href:'#info/'+key,onclick:event=>{
+        event.preventDefault();
+        if (app) history.replaceState(null,'','#info/'+key);
+        documentSheet(key);
+      }}, title)));
+    ui.list.append(ui.help,footer);
+    ui.input = input; render(); showSharedText();
   }
 
   function render() {
@@ -320,7 +490,7 @@
     for (const [e, x] of ui.rows) if (!alive.has(e)) { x.li.remove(); ui.rows.delete(e); }
     items.forEach((e, i) => {
       const x = ui.rows.get(e) ?? { li: h('li') }, r = e.rows[cur]; ui.rows.set(e, x);
-      const sig = JSON.stringify([cur, e.item, isOpen(e), e.editing, e.others, e.rule, e.rule && policyOf(e.item.query), r?.skip, status(r), r?.pick?.code, r?.qty, r?.method, r?.error, r?.search, r?.options?.length, r && certain(r), r?.note, r?.pick?.inCart]);
+      const sig = JSON.stringify([cur, e.item, r?.packIssue,e.packPlan?.choices.map(c=>c.token), isOpen(e), e.editing, e.others, e.rule, e.rule && policyOf(e.item.query), r?.skip, status(r), r?.pick?.code, r?.qty, r?.method, r?.error, r?.search, r?.options?.length, r && certain(r), r?.note, r?.pick?.inCart]);
       if (ui.ul.children[i] !== x.li) ui.ul.insertBefore(x.li, ui.ul.children[i] ?? null);
       if (sig === x.sig) return;
       const at = x.li.contains(root.activeElement) ? root.activeElement.dataset.k : null, want = e.focus || at;
@@ -337,19 +507,34 @@
         ...quick.map((q) => h('button', { 'aria-label': `הוספת ${q}`, onclick: () => add(q) }, icon(PLUS, 4), q)),
         h('button', { 'aria-pressed': String(cheapest), title: 'לפי מחיר ליחידת מידה', onclick: () => { setCheap(!cheapest); say(cheapest ? 'מעכשיו אבחר את הזול ביותר ליחידת מידה' : 'מעכשיו אבחר את המתאים ביותר'); } }, 'הכי זול')].filter(Boolean));
     }
+    if (afterSearch && !ids.some(loading)) {
+      const next = afterSearch; afterSearch=null; ui.live?.stop?.();
+      if (has) next();
+    }
+    ui.title.textContent = has ? 'הרשימה שלי' : 'מה צריך לקנות?';
+    ui.share.hidden = !has;
+    ui.prompt.hidden = has;
+    if (has && ui.input.value === '') ui.input.style.height='48px';
+    ui.input.placeholder = has ? 'הוספת מוצר או רשימה' : 'למשל, שני חלב 3%, ביצים L ושמנת';
+    ui.network.textContent = ids.map(id=>chain(id).name).join('  ·  ') + '  ⌄';
     if (!has) {
-      ui.none.replaceChildren(...[draw('<svg viewBox="0 0 190 150" aria-hidden="true"><path d="M40 56h110l-12 84H52z" fill="#d91c63"/><path d="M40 56h110l-2 14H42z" fill="#a81049"/><path d="M66 60c0-50 58-50 58 0" fill="none" stroke="#2b0f3a" stroke-width="7" stroke-linecap="round"/><path d="M76 98h38M76 112h24" stroke="#ffe94a" stroke-width="7" stroke-linecap="round"/></svg>', 'ic'),
-        h('h2', {}, name ? `${name}, הרשימה ריקה` : 'הרשימה ריקה'), h('p', {}, 'כותבים הכול בשורה אחת, למשל "2 חלב, ביצים, חצי קילו עגבניות".'),
-        Sal.native && !last?.length && h('p', { className: 'small' }, `המחירים נבדקים ${ids.map(inStore).join(' ו')}, בלי חשבון. נכנסים רק כדי למלא סל או לשלם.`),
-        last?.length && h('button', { onclick: () => load(last) }, 'להתחיל מהקנייה הקודמת')].filter(Boolean));
+      ui.none.replaceChildren(...[h('h3',{},'הוספה מהירה'),ui.quick,
+        h('p',{className:'small'},Sal.demo?'זוהי הדגמה עם מחירים מומצאים.':'שמות המוצרים יישלחו לחיפוש ברשתות שבחרתם.'),
+        last?.length && h('button',{onclick:()=>load(last)},'להתחיל מהקנייה הקודמת')].filter(Boolean));
       return;
     }
-    const all = summary(), more = Sal.native && ready().find((id) => !ids.includes(id)), at = ui.foot.contains(root.activeElement) ? root.activeElement.dataset.k : null, on = rowsOf(cur).filter((r) => r.on).length, wait = loading(cur) ? 0 : toCheck().length;
-    ui.foot.replaceChildren(h('div', { className: 'cards', role: 'group', 'aria-label': 'באיזו רשת קונים' },
-      all.list.map((x) => h('button', { className: 'card', 'data-k': x.id, 'aria-pressed': String(x.id === cur), onclick: () => { cur = x.id; store.set('cur', cur); paint(); } }, h('b', {}, x.name), sum(x.sum), h('small', {}, x.note))),
-      more && h('button', { className: 'card new', 'data-k': 'new', onclick: () => join(more) }, h('b', {}, `+ ${chain(more).name}`), h('span', {}, 'להשוות גם שם'))),
-    h('div', { className: 'act' }, h('button', { className: 'go', 'data-k': 'go', disabled: (!on && !wait) || loading(cur), onclick: () => start() }, loading(cur) ? 'מחפש מוצרים…' : h('span', {}, `למלא סל ${inStore(cur)}`, wait > 0 && h('small', {}, wait === 1 ? 'מוצר אחד לבדיקה קודם' : `${wait} מוצרים לבדיקה קודם`))), ids.length > 1 && h('button', { className: 'side', 'data-k': 'cmp', onclick: showCompare }, 'השוואה')));
-    if (at) [...ui.foot.querySelectorAll('[data-k]')].find((b) => b.dataset.k === at)?.focus({ preventScroll: true });
+    const pendingCount = items.filter(e=>ids.some(id=>e.rows[id] && !e.rows[id].on)).length;
+    const busy = ids.some(loading);
+    if (!ui.compare) {
+      ui.note = h('p',{className:'small',role:'status'});
+      ui.compare = h('button',{className:'go',onclick:showCompare});
+      ui.foot.replaceChildren(ui.note,ui.compare);
+    }
+    ui.note.textContent = busy ? 'בודקים מחירים…' : pendingCount ?
+      'פריטים שלא נכללו בכל הסלים: '+pendingCount+' · אפשר להשלים או לדלג' :
+      items.length+' פריטים · הרשימה נשמרת במכשיר';
+    ui.compare.disabled = busy;
+    ui.compare.textContent = 'השוואת מחירים';
   }
 
   // לפני המילוי עוברים בכרטיסיות על מה שצריך החלטה, ורק עליו. אין מה לבדוק: ממלאים מיד.
@@ -361,6 +546,7 @@
   function check(id, list, all) { Sal.log.step('review', { kind: 'start', store: id, count: list.length }); reviewDraw = Sal.screens.review(desk, { id, list, all }); }
   function accept(e, id = cur) {
     const r = e.rows[id], list = reasons(r, info(e, id));
+    if (r.packIssue) return;
     if (!r.twin && r.pick?.inStock) { r.chosen = true; r.answered = true; }
     approve(r, list); if (r.chosen) learn(id, e.item.query, r); settle();
   }
@@ -370,24 +556,144 @@
     settle();
   }
   function setCheap(on) { cheapest = on; store.set('cheap', on); again(); }
-  async function join(id) {
-    ids = [...ids, id]; await store.set('chains', ids); await memory(id); items.forEach((e) => search(e, [id])); settle();
+  function help() {
+    sheet('מידע ועזרה','journey',close=>[h('div',{className:'flow'},heading('h2','מידע ועזרה'),
+      Object.entries(Sal.documents).map(([key,[title]])=>h('a',{className:'alt',href:'#info/'+key,onclick:event=>{
+        event.preventDefault(); close();
+        if (app) history.replaceState(null,'','#info/'+key);
+        documentSheet(key);
+      }},title)),h('button',{className:'link',onclick:close},'חזרה'))]);
   }
-  async function leave(id) { ids = ids.filter((x) => x !== id); if (cur === id) cur = ids[0]; await store.set('chains', ids); settle(); }
+  function documentSheet(key) {
+    const [title,...body]=Sal.documents[key], config=Sal.operator;
+    const reset=()=>{ if(app && location.hash.startsWith('#info/')) history.replaceState(null,'',location.pathname+location.search); };
+    sheet(title,'journey',close=>[h('div',{className:'flow'},heading('h2',title),
+      h('p',{className:'small'},'טיוטת פיתוח · '+config.updated+' · גרסה '+config.revision),
+      body.map(text=>h('p',{},text)),
+      h('p',{},config.name || 'פרטי המפעיל טרם אומתו.'),
+      config.email ? h('a',{href:'mailto:'+config.email},config.email) : h('p',{},'אין עדיין כתובת תמיכה מאומתת.'),
+      h('button',{className:'link',onclick:()=>{close();reset();help();}},'מידע ועזרה')),
+      h('button',{className:'alt',onclick:()=>{close();reset();if(screen!=='home')home();}},'חזרה לרשימה')],reset);
+  }
+  function routeInfo() {
+    const key=location.hash.split('/')[1];
+    if (location.hash.startsWith('#info/') && Object.hasOwn(Sal.documents,key)) documentSheet(key);
+  }
 
+  const quotes = () => Sal.basket.rankQuotes(ids.map(id => ({
+    id, name: chain(id).name, rows: items.map(e => e.rows[id]),
+    delivery: chain(id).delivery, minimum: chain(id).minimum
+  })));
+  function listText(id, approval) {
+    const q = Sal.basket.quote({ rows: items.map(e => e.rows[id]) });
+    const lines = items.map(e => {
+      const r = e.rows[id];
+      return r?.on ? [r.pick.name, r.pick.brand, kg(r) ? '' : r.pick.unit, '× ' + amount(r)].filter(Boolean).join(' · ')
+        : asText(e.item) + ' (לא נכלל בחישוב)';
+    });
+    return [Sal.demo && 'הדגמה בלבד', (approval ? 'רשימה לאישור' : 'רשימת קניות') + ' · ' + items.length + ' פריטים',
+      ...lines.map(x => '• ' + x), q.count > q.unpriced && 'אומדן ב' + chain(id).name + ' עבור ' + (q.count - q.unpriced) + ' פריטים לפני משלוח: ' + money(q.sum),
+      approval && 'הרשימה בסדר? אפשר לענות כאן באישור או לכתוב מה לשנות. האישור מתייחס לרשימה בלבד.'].filter(Boolean).join('\n');
+  }
+  function shareList(id = cur, approval = true) {
+    const text = listText(id, approval);
+    sheet(approval ? 'שליחה לאישור' : 'העתקת רשימה', 'journey', close => {
+      const note = h('p', { role: 'status' }), preview = h('textarea', { readOnly: true, value: text, 'aria-label': 'תוכן ההודעה' });
+      async function copy() {
+        try { await (Sal.copy ? Sal.copy(text) : navigator.clipboard.writeText(text)); note.textContent = 'הרשימה הועתקה'; }
+        catch { preview.focus(); preview.select(); note.textContent = 'אפשר להעתיק את הטקסט המסומן'; }
+      }
+      async function send() {
+        try { if (Sal.share) Sal.share(text); else await navigator.share({text}); }
+        catch (e) { if (e.name !== 'AbortError') note.textContent = 'השיתוף לא זמין. אפשר להעתיק את הרשימה.'; }
+      }
+      return [h('div', {className:'flow'}, heading('h2', approval ? 'שליחה לאישור' : 'העתקת רשימה'),
+        h('p', {}, 'שיתוף טקסט בלבד. אין מעקב אישורים מקוון. אפשר לבחור WhatsApp ונמען לפני השליחה.'),
+        preview, note, (Sal.share || navigator.share) && h('button', {className:'go',onclick:send}, 'בחירת נמען ושיתוף'),
+        h('button',{className:'alt',onclick:copy},'העתקת רשימה'), h('button',{className:'link',onclick:close},'חזרה לרשימה'))];
+    });
+  }
+  function storesSheet() {
+    sheet('בחירת רשתות','journey',close => {
+      const choices = ready().map(id => h('input',{type:'checkbox', value:id, checked:ids.includes(id)}));
+      const error = h('p',{role:'status'});
+      return [h('div',{className:'flow'},heading('h2','איפה להשוות?'),
+        h('p',{},'החיפוש מתבצע באתרי האונליין המסומנים, לפי הסניף שהאתר בוחר.'),
+        choices.map(c => h('label',{},c,chain(c.value).name)),error,
+        h('button',{className:'go',onclick:()=>{
+          const next = choices.filter(c=>c.checked).map(c=>c.value);
+          if (!next.length) { error.textContent='יש לבחור לפחות רשת אחת'; return; }
+          close(); setStores(next,false);
+        }},'שמירת הבחירה'),h('button',{className:'link',onclick:close},'ביטול'))];
+    });
+  }
   function showCompare() {
+    if (!items.length) return;
+    const {full,partial,delivered,gap} = quotes();
+    const first = full[0];
+    const title = !first ? 'אין כרגע סל מלא' : full.length === 1 ? 'סל מלא ב' + first.name :
+      gap === 0 ? 'מחיר זהה למוצרים' : gap == null ? 'הסלים שונים בהרכב' : 'כדאי להתחיל ב' + first.name;
+    const explain = !first ? 'פתחו את הפירוט כדי לראות מה חסר. אפשר לחזור לרשימה ולבחור חלופה.' :
+      gap > 0 ? money(gap) + ' פחות מהסל המלא ב' + full[1].name + (delivered ? ' כולל משלוח.' : ' במחירי המוצרים בלבד.') :
+      full.length > 1 && gap == null ? 'זהות המוצרים, הכמויות או הברקודים לא אומתה. בדקו את הפירוט לפני בחירה.' :
+      'כל הפריטים תומחרו. הזמינות והמחיר הסופי נקבעים באתר הרשת.';
+    sheet('השוואת מחירים','journey',close=>{
+      function offer(q) {
+        const {id,rows} = q, picks = rows.map(r=>r?.pick).filter(Boolean);
+        const branches = [...new Set(picks.map(p=>p.branch).filter(Boolean))];
+        const time = Math.min(...rows.map(r=>r?.checkedAt).filter(Boolean));
+        const site = id === 'shufersal' ? 'https://www.shufersal.co.il/online/he/' : 'https://www.rami-levy.co.il/he';
+        const chooseShop = () => { close(); cur=id; store.set('cur',id); paint(); };
+        const details = h('details',{},h('summary',{},'פירוט מוצרים ומקור'),
+          h('p',{className:'small'},(Sal.demo?'נתוני הדגמה':'אתר '+q.name)+' · אונליין · '+(branches.length?'סניף '+branches.join(', '):'סניף לא ידוע'),
+            Number.isFinite(time) && ' · נבדק ב־'+new Date(time).toLocaleTimeString('he-IL')+' · מועד עדכון המקור לא ידוע'),
+          items.map((e,i)=>{
+            const r=rows[i], p=r?.pick, per=p && Sal.basket.perUnit(p);
+            return h('div',{className:'detail'},h('b',{},e.item.query,' · ',r?.on ? costText(r)||'מחיר לא ידוע' : 'לא נכלל'),
+              h('p',{className:'small'},r?.on ? [p.name,p.brand,p.unit,'× '+amount(r),per && money(per.value)+' ל־'+per.base,
+                p.promo && Sal.basket.line(r)<p.price*r.qty && 'כולל מבצע '+p.promo.qty+' ב־'+money(p.promo.price)].filter(Boolean).join(' · ') :
+                r?.error?'החיפוש נכשל':r?.packIssue || (r?.skip?'דילגתם':!p?'לא נמצא':!p.inStock?'אזל':'דרושה בחירה')));
+          }));
+        const count=q.count-q.unpriced;
+        return h('article',{className:'offer'},h('div',{className:'between'},h('strong',{},q.name),h('b',{},count?money(delivered && q.payable!=null ? q.payable : q.sum):'אין מחיר')),
+          h('p',{className:'small'},'תומחרו '+count+' מתוך '+items.length+(q.short?' · מתחת למינימום':'')+(q.unpriced?' · חסר מחיר סופי':''),
+            q.clubUnknown && ' · הטבת מועדון לא אומתה'),
+          h('p',{className:'small'},'משלוח '+(q.delivery==null?'לא ידוע':money(q.delivery))+' · מינימום '+(q.minimum==null?'לא ידוע':money(q.minimum))),
+          details,
+          h('div',{className:'links'},h('button',{className:'link',onclick:()=>shareList(id,false)},'העתקת רשימה'),
+            !Sal.demo && (Sal.openStore ? h('button',{className:'link',onclick:()=>Sal.openStore(id,site)},'פתיחת אתר הרשת') :
+            h('a',{className:'link',href:site,target:'_blank',rel:'noopener noreferrer'},'פתיחת אתר הרשת'))),
+          h('button',{className:q===first?'go':'alt',onclick:()=>{
+            chooseShop();
+            if(q.short || !q.count) { items.forEach(e=>{if(!e.rows[id]?.on)e.open=true;}); return; }
+            if(toCheck(id).length) check(id,toCheck(id),false);
+            else if(!q.full) check(id,[...items],true);
+            else start(id);
+          }},q.short || !q.count?'חזרה להשלמה':!q.full || toCheck(id).length?'בדיקת הסל ב'+q.name:Sal.demo?'הדמיית מילוי סל ב'+q.name:'ניסיון מילוי סל ב'+q.name));
+      }
+      return [h('div',{className:'flow'},heading('h2',title),h('p',{},explain),
+        h('p',{className:'small'},Sal.demo?'הדגמה בלבד · המחירים והמבצעים מומצאים.':'מלאי, מבצעים ומועדון לא אומתו. משלוח עשוי לשנות את הדירוג.'),
+        h('p',{className:'small'},'פתיחת האתר לבד דורשת הוספה ידנית. הזמנה, תשלום, ביטול והחזר מתבצעים מול הרשת.'),
+        full.length>0 && h('h3',{},'סלים מלאים'),full.map(offer),
+        partial.length>0 && h('h3',{},'סלים חלקיים או מתחת למינימום'),partial.map(offer),
+        ids.length>1 && h('button',{className:'link',onclick:()=>{close(); showMatrix();}},'השוואה לפי מוצר')),
+        h('button',{className:'alt',onclick:close},'חזרה לרשימה')];
+    });
+  }
+
+  function showMatrix() {
     const top = h('div', { className: 'top' }), grid = h('div', { className: 'roll' }), end = h('div', { className: 'end' }), cols = `grid-template-columns:minmax(0,1fr) repeat(${ids.length},${ids.length > 2 ? 68 : 84}px)`;
     const title = heading('h2', ''), sub = h('p', {}); top.append(title, sub);
     const close = sheet('השוואה בין הרשתות', '', (shut) => {
       compareDraw = () => {
         const { list, odd, fair, gap, win } = summary();
         title.textContent = win ? `${win.name} זול ב-${money(gap)}` : fair ? 'אותו מחיר' : 'אי אפשר להכריע';
-        sub.textContent = fair ? 'אותם מוצרים ואותן אריזות. לפני מבצעים ומשלוח.' : ids.some(loading) ? 'עוד מחפש מוצרים…' : ids.some((id) => lostIn(id).length) ? 'יש מוצר שלא נמצא באחת הרשתות.' : ids.some((id) => openIn(id).length) ? 'יש מוצר שעוד לא בחרתם.' : lopsided() ? 'דילגתם על מוצר רק באחת הרשתות.' : odd.length ? `הכמות שונה בין הרשתות: ${odd.join(', ')}.` : 'יש מוצרים שהמחיר שלהם נקבע רק בשקילה.';
+        sub.textContent = fair ? 'אותם מוצרים ואותן אריזות. לפני מבצעים ומשלוח.' : ids.some(loading) ? 'עוד מחפש מוצרים…' : ids.some((id) => lostIn(id).length) ? 'יש מוצר שלא נמצא באחת הרשתות.' : ids.some((id) => openIn(id).length) ? 'יש מוצר שעוד לא בחרתם.' : lopsided() ? 'דילגתם על מוצר רק באחת הרשתות.' : odd.length ? `הכמות שונה בין הרשתות: ${odd.join(', ')}.` : 'לא ניתן לאמת זהות וכמות של כל המוצרים.';
         grid.replaceChildren(...items.map((e) => {
           const rows = ids.map((id) => e.rows[id]), costs = rows.map((r) => (r?.on ? cost(r) : null)), isOdd = odd.includes(e.item.query), r = e.rows[cur], vs = variants(rows);
           // אריזות שונות: הזול נקבע לפי מחיר מנורמל (ל-100 גרם/לליטר), לא לפי מחיר האריזה
           const pers = vs?.map((v) => v?.per), perWin = isOdd && pers?.every((p) => p && p.base === pers[0].base) && new Set(pers.map((p) => p.value)).size > 1 ? Math.min(...pers.map((p) => p.value)) : null;
-          const min = !isOdd && costs.every((c) => c != null) && new Set(costs).size > 1 ? Math.min(...costs) : null;
+          const min = fair && !isOdd && costs.every((c) => c != null) && new Set(costs).size > 1 ? Math.min(...costs) : null;
           return h('div', { className: 'grid r', style: cols }, h('span', {}, h('span', { className: 'name' }, vs || !r?.on ? e.item.query : r.pick.name), !vs && r?.on && h('span', { className: 'sub' }, kg(r) ? weight(r.qty) : r.qty > 1 ? `${r.qty} יחידות` : r.pick.unit),
             // נבחר מוצר אחר באחת הרשתות: אומרים מה נבחר בכל אחת, ולא רק ברשת הנוכחית
             vs && vs.map((v, i) => v && h('span', { className: 'sub' }, `${chain(ids[i]).name}: ${v.name}${v.unit ? ` · ${v.unit}` : ''}${isOdd && v.per ? ` · ${money(v.per.value)} ל${v.per.base}` : ''}`))),
@@ -396,13 +702,12 @@
         // פיצול שווה רק כשהחיסכון גדול מדמי משלוח נוספים אפשריים
         const sp = fair ? split(ids.map((id) => items.map((e) => e.rows[id]))) : null;
         // אי אפשר להכריע על כל הסל, אבל כן על המוצרים המשותפים לכל הרשתות
-        const part = !fair && !ids.some(loading) ? common(ids.map((id) => items.map((e) => e.rows[id])), odd) : null;
+        const part = !fair && quotes().gap != null && !ids.some(loading) ? common(ids.map((id) => items.map((e) => e.rows[id])), odd) : null;
         end.replaceChildren(...[part && h('p', { className: 'small', role: 'status' },
           `ב-${part.count} מתוך ${part.total} המוצרים שנמצאו בכל הרשתות: ${list.map((x, i) => `${x.name} ${money(part.sums[i])}`).join(', ')}${part.win >= 0 ? ` — ${list[part.win].name} זול ב-${money(part.gap)} בחלק הזה` : ' — אותו מחיר בחלק הזה'}. השאר לא נכללים בהשוואה הזו.`),
           sp && sp.saving >= 10 && h('p', { className: 'small', role: 'status' },
           `אם מפצלים (${sp.parts.map((p, i) => p.count ? `${p.count} ב${list[i].name}` : null).filter(Boolean).join(', ')}): ${money(sp.sum)}, חיסכון של ${money(sp.saving)} מול הסל הזול. לפני דמי משלוח נוספים, שיכולים למחוק את החיסכון.`),
-          h('div', { className: 'picks' }, list.map((x) => h('button', { disabled: (!x.count && !toCheck(x.id).length) || loading(x.id), onclick: () => { shut(); start(x.id); } }, `לסל ב${x.name}`, sum(x.sum)))),
-          Sal.native && h('div', { className: 'cut' }, list.map((x) => h('button', { className: 'link', onclick: () => { shut(); leave(x.id); } }, `בלי ${x.name}`)))].filter(Boolean));
+          h('button',{className:'alt', onclick:()=>{shut();showCompare();}},'חזרה להשוואה')].filter(Boolean));
       };
       compareDraw(); return [top, h('div', { className: 'grid hd', style: cols }, h('span'), ids.map((id) => h('span', {}, chain(id).name))), grid, end];
     });
@@ -515,7 +820,11 @@
         const d = decide(options, { known: { ...was }, policy: policyOf(e.item.query) });
         Object.assign(r, { options, chosen: false, okay: null, was: null }, d, d.pick && d.pick.code !== was.code ? quantity(e.item, d.pick) : {});
       }
-      r.busy = false;
+      else {
+        r.error = 'לא ניתן לאמת את המוצר אחרי ההתחברות. נסו שוב.';
+        r.pick = null; r.options = [];
+      }
+      r.checkedAt = Date.now(); r.busy = false;
     })));
     settle(); if (screen !== 'home' || closeSheet) return;
     const list = toCheck(id); if (list.length) check(id, list, false); else fill(id);
@@ -527,9 +836,9 @@
     if (left.length) { const row = left.map((e) => e.rows[id]), n = (f) => row.filter(f).length; Sal.log.fault('fill', { kind: 'left', store: id, items: left.map((e) => ({ q: e.item.query })), missing: n((r) => !r?.pick), soldOut: n((r) => r?.pick && !r.pick.inStock), notSure: n((r) => r?.pick?.inStock && !r.on) }); }
     const off = skippedIn(id).map((e) => e.item.query), swapped = good.filter(({ r }) => r.granted).map(({ r }) => `${r.pick.name} (${r.substitute})`);
     const AT = [[2, -12, 14], [25, -4, 44], [49, 6, 24], [72, 14, 4]];
-    const pay = 'לתשלום באתר ' + shop.name, back = () => { home(); return true; }; Sal.back = back;
+    const pay = Sal.demo ? 'הדמיית מעבר לאתר הרשת' : 'לבדיקת הסל באתר ' + shop.name, back = () => { home(); return true; }; Sal.back = back;
     // הכפתור רק מוביל לדף התשלום. האפליקציה לא לוחצת שם על כלום: הזמנה ותשלום הם של המשתמש בלבד.
-    view('done', h('div', { className: 'screen' }, h('div', { className: 'title' }, heading('h1', n ? 'הסל מוכן' : 'הסל לא התמלא'), h('p', { role: 'status' }, !n ? failed[0]?.why ?? '' : (n === 1 ? 'מוצר אחד מחכה' : `${n} מוצרים מחכים`) + ` ב${shop.name}`)),
+    view('done', h('div', { className: 'screen' }, h('div', { className: 'title' }, heading('h1', n ? out.length || off.length ? 'הסל התמלא חלקית' : 'הסל מוכן' : 'הסל לא התמלא'), h('p', { role: 'status' }, !n ? failed[0]?.why ?? '' : (n === 1 ? 'מוצר אחד מחכה' : `${n} מוצרים מחכים`) + ` ב${shop.name}`)),
       h('div', { className: 'show' }, h('div', { className: 'peek', 'aria-hidden': 'true' }, good.slice(0, 4).map(({ r }, i) => { const p = h('span', { className: 'pic', style: `left:${AT[i][0]}%;bottom:calc(min(270px,72%) - 34px + ${AT[i][2]}px);transform:rotate(${AT[i][1]}deg)` }, picture(r.pick.name, r.pick.image)); return p; })),
         h('div', { className: 'sack' }, h('span', {}, 'סכום משוער'), sum(total), h('span', { className: 'small' }, unpriced === 1 ? 'בלי מוצר אחד שנשקל בחנות' : unpriced ? `בלי ${unpriced} מוצרים שנשקלים בחנות` : 'הסכום הסופי באתר'))),
       h('div', { className: 'end white' }, out.length > 0 && h('p', { className: 'bad' }, `לא נכנסו לסל: ${out.join(', ')}${n && failed[0] ? ` (${failed[0].why})` : ''}`), failed.length > 0 && h('button', { className: 'link small', onclick: () => report(failed[0].fault) }, 'דיווח על תקלה'),
@@ -549,9 +858,10 @@
   async function countMemory() { await allMemory(); return new Set([...ready().flatMap((id) => Object.keys(mem[id])), ...Object.keys(policies)]).size; }
   // שוכח מוצרים ומדיניות תחליף. הרשימה עצמה נשארת, ומחזירים פעולת ביטול.
   async function forget() {
+    const rememberedPacks = prefs.packs; setPrefs({packs:{}},false);
     await allMemory(); const old = Object.fromEntries(ready().map((id) => [id, mem[id]])), rules = policies;
     const put = (list, rule) => { for (const id of ready()) { mem[id] = list[id] ?? {}; store.set('picks:' + id, mem[id]); } policies = rule; store.set('policy', policies); for (const e of items) for (const id of ids) if (e.rows[id]) e.rows[id].chosen = false; again(); };
-    put({}, {}); return () => put(old, rules);
+    put({}, {}); return () => { setPrefs({packs:rememberedPacks},false); put(old, rules); };
   }
   function clearList() { const old = items; items = []; settle(); return () => { items = old; settle(); }; }
   async function wipe() {
@@ -565,7 +875,7 @@
 
   // מה שהמסכים בתיקיית ui צריכים מכאן
   const desk = {
-    settings, report, size: () => SIZES[+panel.dataset.size],
+    help, settings, report, size: () => SIZES[+panel.dataset.size],
     addItems(list) { const undo = put(list); if (ui) ui.list.scrollTop = 0; say(list.length === 1 ? 'מוצר אחד נוסף לרשימה' : `${list.length} מוצרים נוספו לרשימה`, undo); },
     write() { ui?.input.focus(); }, usual: () => [...Object.keys(often), ...items.map((e) => e.item.query), ...(last ?? []).map((x) => x.item.query)],
     view, sheet, home, fill, say, settle, chain, ready, choose, change, edit, search, accept, otherList, policyChips, question, waits, toCheck, costText, amount, status, asText, perUnit: Sal.basket.perUnit, kg,
@@ -581,8 +891,20 @@
     await Promise.all(ids.map(memory)); if (!ids.includes(cur)) cur = ids[0];
     home(); if (pendingLink) { const link = pendingLink; pendingLink = null; recipe(link); }
   }
-  const takeLink = () => Sal.recipe?.link(Sal.shared?.()) ?? null;
-  globalThis.__saverShared = () => { if (!ids.length) return; pendingLink = takeLink(); if (!pendingLink || screen === 'fill') return; open(); };   // שיתוף קישור מהדפדפן כשהאפליקציה כבר פתוחה
+  const takeLink = () => {
+    const text = Sal.shared?.()?.trim();
+    if (!text) return null;
+    const link = Sal.recipe?.link(text);
+    if (!link) { pendingText = text; return null; }
+    return link;
+  };
+  let pendingText;
+  function showSharedText() {
+    if (!pendingText || screen !== 'home') return;
+    ui.input.value = pendingText; pendingText = null;
+    ui.input.dispatchEvent(new Event('input')); ui.input.focus();
+  }
+  globalThis.__saverShared = () => { if (!ids.length) return; pendingLink = takeLink(); showSharedText(); if (!pendingLink || screen === 'fill') return; open(); };   // שיתוף קישור מהדפדפן כשהאפליקציה כבר פתוחה
   if (app) Sal.log.watch();   // בתוסף, בתוך דף של רשת, השגיאות של הדף הן לא שלנו
   // היומן נפתח ראשון. קריסה מהפעם הקודמת נרשמת עם הצעדים שהיו לפניה.
   (async () => {
@@ -597,6 +919,11 @@
     const saved = (await store.get('items')) ?? parse((await store.get('list')) ?? '').map((item) => ({ item }));   // גרסאות קודמות שמרו טקסט
     if (await store.get('ordered') && !saved.length) cur = ids[0];   // רשת ברירת המחדל, אלא אם באמצע קנייה
     await open(); if (saved.length) load(saved);
+    if (app) {
+      window.addEventListener('hashchange', routeInfo);
+      routeInfo();
+    }
+    window.addEventListener('pagehide',()=>{ if(saveTimer) store.set('items',snapshot()); ui?.live?.stop?.(); });
     document.dispatchEvent(new Event('saver:ready'));
   })();
   if (location.hash === '#sal') toggle(true);

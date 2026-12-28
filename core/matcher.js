@@ -14,10 +14,10 @@
   const usual = (item, p) => isProduce(item, p) ? 1 : !/מעושן|פסטרמה|נקניק/.test(p.name) && MEAT.test(p.name) ? (/עוף|פרגית/.test(p.name) ? 1 : .5) : .2;
 
   function packSize(desc) {
-    const m = String(desc ?? '').replace(/[״“”]/g, '"').match(/(\d+(?:\.\d+)?)\s*(ק"ג|קג|גרם|גר|ליטר|מ"ל|מל)/);
+    const m = String(desc ?? '').replace(/[״“”]/g, '"').match(/(\d+(?:\.\d+)?)\s*(ק"ג|קג|גרם|גר|ליטרים|ליטר|ל'|מ"ל|מל|ml|kg|g|l)(?![a-zא-ת])/i);
     if (!m) return null;
-    const big = /^(ק"ג|קג|ליטר)$/.test(m[2]);
-    return { value: +m[1] * (big ? 1000 : 1), unit: /^(ליטר|מ"ל|מל)$/.test(m[2]) ? 'ml' : 'g' };
+    const big = /^(ק"ג|קג|ליטר|ליטרים|ל'|kg|l)$/i.test(m[2]);
+    return { value: +m[1] * (big ? 1000 : 1), unit: /^(ליטר|ליטרים|ל'|מ"ל|מל|ml|l)$/i.test(m[2]) ? 'ml' : 'g' };
   }
   const packUnits = (desc) => +(String(desc ?? '').match(/^\D{0,4}(\d+)\s*יחידות/)?.[1] ?? 0);
 
@@ -36,13 +36,66 @@
     return likes.length || brands.length || avoid.length ? { likes, brands, avoid } : null;
   }
 
+  // Milk fat, coffee type, and pack size belong to the request, not to a store.
+  // A local SKU never identifies the same product at another store.
+  function detail(p) {
+    const text = [p.unit,p.name].join(' ').replace(/[״“”]/g,'"');
+    if (/\d\s*[x×*]\s*\d|\d\s*(?:מ"ל|גרם|ליטר)\s*[x×*]\s*\d/i.test(text)) return null;
+    const size = packSize(p.unit) ?? packSize(p.name);
+    if (size) return size.value + size.unit;
+    const n = packUnits(p.unit) || +(text.match(/(\d+)\s*(?:קפסולות|יחידות)/)?.[1] || 0);
+    return n ? n+'pcs' : null;
+  }
+
+  function packLabel(size) {
+    const n = parseFloat(size);
+    if (!n) return 'גודל לא ידוע';
+    if (size.endsWith('ml')) return n >= 1000 ? n / 1000 + ' ליטר' : n + ' מ״ל';
+    return n + (size.endsWith('g') ? ' גרם' : ' יחידות');
+  }
+
+  function fitsKind(query, p) {
+    const name = cleanPercent(p.name);
+    if (/^חלב(?: |$)/.test(query)) {
+      const fat = query.match(/\d+(?:\.\d+)?%/)?.[0];
+      if (fat && !name.split(/\s+/).includes(fat)) return false;
+      if (!/(?:^|\s)חלב(?:\s|$)/.test(name)) return false;
+    }
+    const variants = ['נטול','ללא','עיזים','סויה','שקדים','אורגני','מועשר','בטעם','עמיד','אבקת','קפסולות','פולים','שחור','נמס','מגורען','טחון','קר'];
+    return variants.every(word => !name.split(' ').includes(word) || query.split(' ').includes(word));
+  }
+  const cleanPercent = s => String(s ?? '').replace(/(\d)\s*(?:אחוזים|אחוז|%)/g,'$1%').trim();
+
+  function packPlan(query, item, rows, preferred) {
+    if (!/^(?:חלב|קפה|נס קפה|קפסולות קפה|פולי קפה)(?: |$)/.test(query)) return null;
+    const explicit = item.size && item.size.value + item.size.unit;
+    const groups = new Map();
+    for (const [id,row] of Object.entries(rows)) {
+      for (const p of row.options) {
+        if (!p.inStock || !p.sure || p.method !== 'BY_UNIT' || !fitsKind(query,p)) continue;
+        const size = detail(p);
+        if (!size || (explicit && explicit !== size)) continue;
+        const code = String(p.barcode || '').trim();
+        const signature = code ? 'gtin:'+code : 'label:'+key(p.name)+'/'+key(p.brand ?? '');
+        const token = size+'|'+signature;
+        if (!groups.has(token)) groups.set(token,{token,size,brand:p.brand,name:p.name,products:{}});
+        const products = groups.get(token).products;
+        products[id] ??= p;
+      }
+    }
+    const choices = [...groups.values()].sort((a,b)=>Object.keys(b.products).length-Object.keys(a.products).length ||
+      parseFloat(a.size)-parseFloat(b.size) || a.token.localeCompare(b.token));
+    const target = groups.get(preferred) ?? (!preferred && choices.length === 1 ? choices[0] : null);
+    return {choices,target,explicit};
+  }
+
   function score(item, p, rank, remembered, wish) {
-    const qRaw = words(item.query), q = qRaw.map(stem);
-    const all = words(p.name).map(stem), brand = words(p.brand).map(stem), text = [...all, '|', ...brand, '|', ...words(p.description).map(stem)];
+    const qRaw = words(cleanPercent(item.query)), q = qRaw.map(stem);
+    const all = words(cleanPercent(p.name)).map(stem), brand = words(p.brand).map(stem), text = [...all, '|', ...brand, '|', ...words(p.description).map(stem)];
     // מה שביקשו בהגדרות הוא לא "גרסה מיוחדת שלא ביקשו", ומה שביקשו להימנע ממנו לא נבחר לבד, אלא אם הרשימה עצמה מבקשת אותו
     const wanted = wish ? [...wish.likes.map((l) => (l.id === 'whole' && MILK.some((w) => all.includes(w)) ? null : l.list.find((w) => inside(text, w)))), wish.brands.find((w) => inside(text, w))].filter(Boolean) : [], liked = new Set(wanted.flat());
     const shun = !!wish && wish.avoid.some((w) => inside(text, w) && !inside(q, w));
-    const nRaw = words(p.name), n = all.filter((w) => (!FILLER.has(w) && !liked.has(w)) || q.includes(w));
+    const nRaw = words(cleanPercent(p.name)), n = all.filter((w) => (!FILLER.has(w) && !liked.has(w)) || q.includes(w));
     const hay = [...n, ...words(`${p.brand} ${p.description}`).map(stem)];
     const hit = q.filter((t) => hay.some((h) => same(t, h))).length / (q.length || 1);
     const head = !!n[0] && q.some((t) => same(t, n[0]));
@@ -126,5 +179,5 @@
     const s = fixedStep(p, r.method);
     return s ? { ...r, qty: +(Math.max(1, Math.ceil(r.qty / s - 1e-6)) * s).toFixed(3) } : r;
   }
-  Sal.matcher = { rank, quantity, step, portions, packPrice, packSize, packUnits, specials, FILLER, key };
+  Sal.matcher = { packPlan, detail, packLabel, rank, quantity, step, portions, packPrice, packSize, packUnits, specials, FILLER, key };
 })();

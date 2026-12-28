@@ -39,7 +39,7 @@
 
   function item(raw, group) {
     let s = clean(raw).replace(/^[-*•·\u2022\[\]✓\s]+|[.!\s]+$/g, '').replace(/^\d+[.)]\s+/, '')
-      .replace(/(\d)\s*אחוז(?:ים)?(?=\s|$)/g, '$1%')   // כך זה יוצא מהכתבה קולית
+      .replace(/(\d)\s*(?:אחוז(?:ים)?|%)(?=\s|$)/g, '$1%')   // כך זה יוצא מהכתבה קולית
       .replace(/(\d)\s*(ק"ג|קג|גרם|גר'?|ליטר|מ"ל|מל)(?=\s|$)/g, '$1 $2');
     s = s.replace(/^(?:אני\s+)?(?:רוצה|צריך|צריכה|תוסיף|תוסיפי)\s+(?:לקנות\s+)?/, '').replace(/^גם\s+/, '');
     let count = null, size = null;
@@ -60,7 +60,7 @@
   }
 
   function parse(text) {
-    const out = [], push = (s, g) => { const it = item(s, g); if (it) out.push(it); };
+    const out = [], push = (s, g) => { const base = s.replace(/\s+כמו בפעם הקודמת$/, ''); const it = item(base, g); if (it) out.push(base === s ? it : { ...it, repeat: true }); };
     for (const line of String(text).split(/\n+/).map(clean).filter(Boolean)) {
       const colon = line.match(/^([^:,()]+):\s*(.*)$/);
       if (colon && !colon[2]) continue;                       // כותרת כמו "ירקות:"

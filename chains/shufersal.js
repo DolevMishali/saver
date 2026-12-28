@@ -7,6 +7,7 @@
 
   const map = (p) => ({
     code: p.code,
+    barcode: p.barcode || null, stockKnown: !!p.stock?.stockLevelStatus?.code,
     name: p.name ?? '',
     description: p.description ?? '',
     brand: p.brandName ?? '',

@@ -78,3 +78,67 @@
   @keyframes up{from{transform:translateY(60px)}} @keyframes pop{from{transform:scale(.8)}} @keyframes slide{from{transform:translateX(40px)}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}`;
 })();
+
+(() => {
+  const {ink,primary,accent,font}=globalThis.Sal.brand;
+  globalThis.Sal.css += `
+  .panel,.tab{--ink:${ink};--pink:${primary};--sun:${accent};--mist:#f3f1fb;--soft:#655d7b;--deep:#32275a;font-family:${font};--big:${font}}
+  .panel,.shopping,.shopping .dock footer{background:#faf9ff;color:var(--ink)}
+  .panel.app{max-width:680px;width:100%}
+  .panel h1,.panel h2{font:800 calc(30px * var(--hs))/1.12 ${font};letter-spacing:-.6px}
+  .panel h2{font-size:calc(25px * var(--hs))}
+  .shopping .head{padding:26px 18px 8px;gap:10px}
+  .shopping .bar{gap:6px;margin-bottom:8px}
+  .logo,.shareList,.between,.links,.journey label{display:flex;align-items:center;gap:7px}
+  .logo{margin-left:auto;font-size:22px;font-weight:800;letter-spacing:-1px;color:var(--pink)}
+  .logo svg{width:35px;height:35px}
+  .shopping .round,.shareList{width:44px;height:44px;color:var(--ink);background:white;border:1px solid #e5e1f2}
+  .shareList{width:auto;border-radius:22px;padding:0 12px;font-weight:700;font-size:var(--t1)}
+  .shareList svg{width:18px}
+  .shopping .add{border:1px solid #d9d4ed;box-shadow:0 5px 15px #30216909}
+  .shopping .add:focus-within{outline:2px solid var(--pink)}
+  .shopping:has(.none:not([hidden])) textarea{min-height:118px}
+  .shopping .add button{background:var(--pink);color:white}
+  .network{align-self:flex-start;min-height:44px;font-weight:700;color:var(--pink)}
+  .network:before{content:'חיפוש ב־';color:var(--soft);font-weight:500}
+  .shopping .list{border-radius:24px 24px 0 0;border-top:1px solid #ebe8f5}
+  .shopping .none{padding:20px;align-items:stretch;text-align:start;gap:16px}
+  .shopping .none p{max-width:none;color:var(--soft)}
+  .shopping .none .quick{margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+  .shopping .none .quick button{background:#f4f2fc;color:var(--ink);padding:8px 14px;min-height:44px;border-radius:15px}
+  .shopping .none .quick button[aria-pressed=true]{background:var(--sun)}
+  .shopping .list>.link{display:block;margin:4px auto;color:var(--soft)}
+  .shopping .row{border-bottom:1px solid #eeeaf4}
+  .shopping .row.off{background:#fffaeb}
+  .shopping .more{padding-inline-start:0}
+  .shopping .chip{min-height:44px}
+  .shopping .dock footer{border-top:1px solid #e8e5f2;padding:10px 16px 14px;text-align:center;gap:8px}
+  .shopping .dock :focus-visible{outline-color:var(--ink)}
+  .journey{padding:18px 18px max(16px,env(safe-area-inset-bottom));gap:14px}
+  .flow,.offer{display:flex;flex-direction:column;gap:13px;overflow-wrap:anywhere}
+  .flow{overflow:auto;padding:4px;overscroll-behavior:contain}
+  .flow>*{flex-shrink:0}
+  .flow .small{color:var(--soft)}
+  .flow textarea{height:180px;padding:12px;border:1px solid #d1cde4;border-radius:16px}
+  .journey label,.journey summary{min-height:44px;cursor:pointer;font-weight:700}
+  .journey summary{padding:10px 0;color:var(--pink)}
+  .journey input{width:22px;height:22px;accent-color:var(--pink)}
+  .offer{border:1px solid #ddd8ee;background:#faf9ff;padding:15px;border-radius:18px;gap:5px}
+  .between,.links{justify-content:space-between;flex-wrap:wrap}
+  .between{font-size:var(--t3)}
+  .links{font-size:var(--t1)}
+  .detail{padding:10px 0;border-top:1px solid #e1dff0}
+  .journey a.alt{display:grid;place-content:center;text-decoration:none}
+  .journey>.alt{flex:none}
+  @media(max-height:540px){.shopping .head{padding:6px 12px;gap:0}.shopping .head h1,.shopping .head p,.shopping .network,.shopping .bar{display:none}.shopping .add textarea{min-height:44px!important;max-height:74px}.shopping .dock footer p{display:none}}
+  @media(max-width:360px){.shopping .thumb{display:none}.shopping .head{padding-inline:10px}.shopping .row{padding-inline:9px}.shopping .logo{font-size:17px}.shopping .shareList{padding:0 6px}.shopping .bar{gap:4px}.shopping .shareList .ic{display:none}}
+  `;
+})();
+globalThis.Sal.css += `
+.infoLinks{display:none}
+@media(min-width:760px){
+  .app .infoLinks{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;padding:12px;font-size:var(--t1)}
+  .app .infoLinks a{min-height:44px;display:flex;align-items:center}
+  .app .shopping .list>.link{display:none}
+}
+`;

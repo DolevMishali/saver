@@ -76,7 +76,7 @@
     function draw() {
       if (!body.isConnected) return;
       const at = body.contains(desk.root.activeElement) ? desk.root.activeElement.dataset.k : null, top = body.scrollTop;
-      body.replaceChildren(...[stores(), taste(), before(), speech(), part('איך לקרוא לי', text('who', 'השם שיופיע באפליקציה', desk.name, 'לא חובה', desk.setName)), accounts(), trouble(), data(), h('p', { className: 'small soft mid' }, `Saver ${Sal.version}`)].filter(Boolean));
+      body.replaceChildren(...[part('מידע ועזרה', h('button',{className:'alt',onclick:desk.help},'עזרה, פרטיות ותנאי שימוש'), h('button',{className:'alt','aria-pressed':String(desk.prefs.remember !== false),onclick:()=>{desk.setPrefs({remember:desk.prefs.remember===false});draw();}},desk.prefs.remember===false?'זיכרון בחירות כבוי':'זיכרון בחירות פעיל')), stores(), taste(), before(), speech(), part('איך לקרוא לי', text('who', 'השם שיופיע באפליקציה', desk.name, 'לא חובה', desk.setName)), accounts(), trouble(), data(), h('p', { className: 'small soft mid' }, `Saver ${Sal.version}`)].filter(Boolean));
       body.scrollTop = top; if (at) [...body.querySelectorAll('[data-k]')].find((b) => b.dataset.k === at)?.focus({ preventScroll: true });
       desk.countMemory().then((n) => { known.textContent = n ? ` (${n})` : ''; forgetBtn.disabled = !n; });
     }

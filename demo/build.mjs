@@ -2,5 +2,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fonts } from '../brand/fonts.mjs';
 const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
-const app = [...['core/text.js', 'core/log.js', 'core/parser.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/recipe.js', 'core/art.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'demo/chain.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map(read)].join('\n');
+const app = [...['core/text.js', 'core/log.js', 'core/parser.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/recipe.js', 'core/art.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'demo/chain.js', 'ui/guide.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map(read)].join('\n');
 writeFileSync(process.argv[2], read('demo/page.html').replace('/*FONTS*/', () => fonts).replace('/*APP*/', () => app.replace(/<\/script/gi, '<\\/script')));

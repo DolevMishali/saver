@@ -17,6 +17,7 @@
     const [mul, base] = /ליטר/.test(unit) ? [1, 'ליטר'] : /מ"?ל/.test(unit) ? [1000, 'ליטר'] : /ק"?ג/.test(unit) ? [.1, '100 גרם'] : /גרם/.test(unit) ? [100, '100 גרם'] : [0, ''];
     return {
       code: String(p.id), name: p.name ?? '', description: '', brand: p.gs?.BrandName ?? '', unit, price, method,
+      barcode: p.barcode || null, branch: String(storeId), stockKnown: Array.isArray(p.available_in),
       sellBy: [method], qtyStep: p.multiplication > 0 ? p.multiplication : null,
       ppu: method === 'BY_UNIT' && n > 0 && mul && price ? +(price / n * mul).toFixed(2) : 0, ppuBase: base,
       image: p.images?.small ? 'https://img.rami-levy.co.il' + p.images.small : '',
