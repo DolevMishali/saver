@@ -57,7 +57,8 @@
   }
 
   // ---- מה צריך החלטה ----
-  const certain = (r) => !!r.pick && (r.pick.sure || r.learned || r.chosen);
+  // matched: אותו ברקוד כמו מוצר ודאי ברשת אחרת
+  const certain = (r) => !!r.pick && (r.pick.sure || r.learned || r.chosen || !!r.matched);
   const isLoose = (r) => !!r.pick && !r.pick.produce && !r.item.size && r.options.some((o) => o.fit && o.inStock && o.method === 'BY_WEIGHT' && !o.produce);
   const settled = (r) => !!(r.chosen || r.learned);
   // השאלה הפתוחה על השורה: סוג המוצר, האם זה בכלל המוצר, או כמה לשקול

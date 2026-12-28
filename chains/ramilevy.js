@@ -15,13 +15,14 @@
     const method = !kilo ? 'BY_UNIT' : each ? 'BY_PACKAGE' : 'BY_WEIGHT';
     const unit = p.gs?.Net_Content?.text ?? '', price = p.price?.price ?? null, n = parseFloat(unit);
     const [mul, base] = /ליטר/.test(unit) ? [1, 'ליטר'] : /מ"?ל/.test(unit) ? [1000, 'ליטר'] : /ק"?ג/.test(unit) ? [.1, '100 גרם'] : /גרם/.test(unit) ? [100, '100 גרם'] : [0, ''];
+    const produce = ['ירקות', 'פירות'].includes(p.group?.name);
     return {
-      code: String(p.id), name: p.name ?? '', description: '', brand: p.gs?.BrandName ?? '', unit, price, method,
+      code: String(p.id), barcode: method === 'BY_UNIT' && !produce ? Sal.barcode.norm(p.barcode) : null, name: p.name ?? '', description: '', brand: p.gs?.BrandName ?? '', unit, price, method,
       sellBy: [method], qtyStep: p.multiplication > 0 ? p.multiplication : null,
       ppu: method === 'BY_UNIT' && n > 0 && mul && price ? +(price / n * mul).toFixed(2) : 0, ppuBase: base,
       image: p.images?.small ? 'https://img.rami-levy.co.il' + p.images.small : '',
       inStock: !p.available_in || p.available_in.includes(storeId),
-      produce: ['ירקות', 'פירות'].includes(p.group?.name),
+      produce,
       inCart: inCart(s, String(p.id))?.amount ?? null
     };
   }
@@ -32,6 +33,7 @@
     const found = await json(r); if (!Array.isArray(found?.data)) Sal.note?.({ kind: 'shape', status: r.status });
     return (found?.data ?? []).map((p) => { raw.set(String(p.id), p); asked.set(p.id, q); return map(p, s, +store); });
   }
+  const byBarcode = async (barcode) => (await search(barcode)).filter((p) => p.barcode === barcode);
   // amount הוא הכמות הסופית. עדכון חדש מבטל עדכון שעוד לא נשמר, ולכן מחכים לסיום.
   async function add(code, method, qty) {
     const s = await shop();
@@ -49,5 +51,5 @@
   const loggedIn = async () => { const s = await shop(); for (let i = 0; i < 12; i++) { if (s.state.authuser?.user) return true; await wait(250); } return false; };
   // חלון הכניסה של האתר. עם checkout, האתר ממשיך אחריו לבד לדף התשלום.
   const askLogin = async (checkout) => { await shop(); window.$nuxt.$root.$emit('OpenLoginModal', ...(checkout ? [{ name: 'dashboard-checkout' }] : [])); };
-  (Sal.chains ??= {}).ramilevy = { id: 'ramilevy', name: 'רמי לוי', search, add, loggedIn, askLogin };
+  (Sal.chains ??= {}).ramilevy = { id: 'ramilevy', name: 'רמי לוי', search, byBarcode, add, loggedIn, askLogin };
 })();

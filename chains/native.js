@@ -12,7 +12,7 @@
     setTimeout(() => { if (pending.delete(id)) no(fail('אין תשובה מהאתר', { kind: 'timeout', ms })); }, ms);
   });
   const show = (id, title) => { shown = id; Sal.log.step('page', { kind: 'open', store: id }); N.show(id, title); };
-  function native({ id, name, origin, home, loginUrl, checkoutUrl, needsLogin }) {
+  function native({ id, name, origin, home, loginUrl, checkoutUrl, needsLogin, ownCart }) {
     const run = (js) => ask((n) => N.eval(id, n, js));
     const where = async () => { const [o, p, s] = String(await run("location.origin+'\\n'+location.pathname+'\\n'+document.readyState")).split('\n'); return { on: o === origin && p.startsWith(home), login: p.includes('/login'), ready: s !== 'loading' }; };
     let opening = null;
@@ -64,6 +64,13 @@ return {chain:globalThis.Sal.chains[${JSON.stringify(id)}],out:{},notes}})();s.c
     }
     // פותח את דף התשלום מול המשתמש. מכאן והלאה רק המשתמש פועל, ואפשר לחזור לאפליקציה בכל רגע.
     async function openCheckout() {
+      if (ownCart) {   // הסל נפתח בדף הבית של האתר, והאתר עצמו מבקש כניסה כשלוחצים שם על תשלום
+        Sal.log.step('checkout', { kind: 'start', store: id });
+        await call('showCart').catch((e) => Sal.log.fault('checkout', { store: id, error: e }));
+        N.load(id, origin + home); show(id, `הסל שלך ב${name}`); await wait(1500);
+        if (await call('showCart').catch((e) => { Sal.log.fault('checkout', { store: id, error: e }); return false; }) && shown === id) N.load(id, origin + home);   // הדף מחק את מספר הסל כשנסגר
+        return;
+      }
       const guest = !needsLogin && !(await loggedIn().catch((e) => { Sal.log.fault('checkout', { store: id, error: e }); return false; }));
       Sal.log.step('checkout', { kind: 'start', store: id, guest });
       N.load(id, guest ? origin + home : checkoutUrl); show(id, `הסל שלך ב${name}`);
@@ -71,13 +78,15 @@ return {chain:globalThis.Sal.chains[${JSON.stringify(id)}],out:{},notes}})();s.c
     }
     // יציאה: מוחקת את העוגיות והאחסון של אתר הרשת במכשיר, ובודקת מול האתר שזה הצליח.
     async function logout() { N.signOut(id); await wait(800); return !(await loggedIn()); }
-    return { id, name, needsLogin, checkoutUrl, openCheckout, login, loggedIn, logout, search: (...a) => call('search', ...a), add: (...a) => call('add', ...a) };
+    const shop = { id, name, needsLogin, checkoutUrl, openCheckout, search: (...a) => call('search', ...a), byBarcode: (...a) => call('byBarcode', ...a), add: (...a) => call('add', ...a) };
+    return ownCart ? shop : { ...shop, login, loggedIn, logout };
   }
-  const STEP = { search: 'search', add: 'fill', loggedIn: 'login', askLogin: 'login' };
+  const STEP = { search: 'search', byBarcode: 'search', showCart: 'checkout', add: 'fill', loggedIn: 'login', askLogin: 'login' };
   const S = 'https://www.shufersal.co.il', R = 'https://www.rami-levy.co.il';
   Sal.chains.shufersal = native({ id: 'shufersal', name: 'שופרסל', origin: S, home: '/online/', needsLogin: true, loginUrl: `${S}/online/he/login`, checkoutUrl: `${S}/online/he/cart/cartsummary` });
   // סל אורח ברמי לוי נשמר ומתמזג לחשבון בכניסה, ולכן נכנסים רק בתשלום
   Sal.chains.ramilevy = native({ id: 'ramilevy', name: 'רמי לוי', origin: R, home: '/he', needsLogin: false, checkoutUrl: `${R}/he/dashboard/checkout` });
+  for (const s of Object.values(Sal.selfpoint.SHOPS)) Sal.chains[s.id] = native({ ...s, home: '/', needsLogin: false, ownCart: true });
   Sal.fetchPage = async (url) => { const r = await ask((n) => N.fetchPage(n, url), 30000); if (r?.error || !r?.html) throw fail('לא הצלחתי לפתוח את הקישור. בדקו אותו, או הדביקו כאן את רשימת המרכיבים.', { kind: { UnknownHostException: 'dns', SocketTimeoutException: 'timeout' }[r?.type] ?? (/^SSL/.test(r?.type) ? 'ssl' : r?.status ? 'http' : 'net'), status: r?.status, name: r?.type }); return r.html; };
   Sal.shared = () => N.shared() || null;
   // הקלטה: סיבוב אחד של שירות הדיבור בכל פעם. הקול לא עובר כאן, רק מילים (Voice.java).

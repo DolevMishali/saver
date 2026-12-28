@@ -7,6 +7,7 @@
 
   const map = (p) => ({
     code: p.code,
+    barcode: (p.sellingMethod?.code ?? 'BY_UNIT') === 'BY_UNIT' && !(p.allCategoryCodes ?? []).includes('A04') ? Sal.barcode.shufersal(p.code) : null,
     name: p.name ?? '',
     description: p.description ?? '',
     brand: p.brandName ?? '',
@@ -32,6 +33,9 @@
     return (data?.results ?? []).map(map);
   }
 
+  // חיפוש לפי מספר הברקוד. האתר לא תמיד מחזיר תוצאה, ולכן מה שלא תואם בדיוק נזרק.
+  const byBarcode = async (barcode) => (await search(barcode, 5)).filter((p) => p.barcode === barcode);
+
   // האתר קובע את הכמות (לא מוסיף עליה) ומחזיר את הסל המעודכן; מאמתים מולו.
   async function add(code, method, qty) {
     const token = csrf(), r = await ask(`${BASE}/cart/add?${new URLSearchParams({ 'cartContext[openFrom]': 'SEARCH', 'cartContext[recommendationType]': 'REGULAR' })}`, {
@@ -53,5 +57,5 @@
     fresh = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('meta[name="_csrf"]')?.content || null;
     return !new URL(r.url).pathname.includes('/login');
   }
-  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', checkoutUrl: `${BASE}/cart/cartsummary`, search, add, loggedIn };
+  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', checkoutUrl: `${BASE}/cart/cartsummary`, search, byBarcode, add, loggedIn };
 })();

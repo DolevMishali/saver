@@ -17,8 +17,8 @@
   const alias = (query) => ALIAS[key(query)] ?? null;
 
   // זיכרון: מפתח הפריט -> { code, query }. גרסה 0.1.0 שמרה רק מחרוזת של קוד.
-  // מ-0.8.0 נשמרים גם name, brand, unit, method ו-price, כדי למצוא תחליף ולזהות התייקרות גם כשהמוצר נעלם מהתוצאות.
-  const DETAILS = ['name', 'brand', 'unit', 'method', 'price'];
+  // מ-0.8.0 נשמרים גם name, brand, unit, method ו-price, כדי למצוא תחליף ולזהות התייקרות גם כשהמוצר נעלם מהתוצאות. מ-0.11.0 גם barcode.
+  const DETAILS = ['name', 'brand', 'unit', 'method', 'price', 'barcode'];
   function recall(mem, query) {
     const v = mem?.[key(query)];
     if (!v) return null;

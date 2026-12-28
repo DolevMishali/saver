@@ -54,7 +54,7 @@ import org.json.JSONObject;
 /** Our screen (list, products, loader) above one WebView per store. A store is shown only for sign-in and checkout. */
 public class MainActivity extends Activity {
     private static final String APP = "https://app.saver.invalid/";
-    private static final Map<String, String> SITES = Map.of("shufersal", "https://www.shufersal.co.il/", "ramilevy", "https://www.rami-levy.co.il/");
+    private static final Map<String, String> SITES = Map.of("shufersal", "https://www.shufersal.co.il/", "ramilevy", "https://www.rami-levy.co.il/", "carrefour", "https://www.carrefour.co.il/");
     private static final int MIC = 7;
     private static final int MAX_PAGE = 4_000_000;
     private static final int SUN = Color.rgb(255, 233, 74), INK = Color.rgb(43, 15, 58);
@@ -538,7 +538,7 @@ public class MainActivity extends Activity {
             runOnUiThread(MainActivity.this::hideShop);
         }
 
-        /** Forgets the store's sign-in on this device: its cookies and its site storage. The other store is untouched. */
+        /** Forgets the store's sign-in on this device: its cookies and its site storage. The other stores are untouched. */
         @JavascriptInterface
         public void signOut(String shop) {
             String site = SITES.get(shop);

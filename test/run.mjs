@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import '../core/text.js'; import '../core/log.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/matcher.js';
-import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
+import '../core/text.js'; import '../core/log.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/matcher.js'; import '../core/barcode.js';
+import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/align.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
 const cases = [
@@ -353,4 +353,77 @@ for (const t of ['האתר עדכן לכמות 2.5 במקום 3', 'פג תוקף
 assert.deepEqual([['', ''], ['<iframe src="/_Incapsula_Resource">', ''], ['<p>Access Denied</p>', ''], ['<p>שלום</p>', '/online/he/login'], [`<p>captcha</p>${'x'.repeat(50000)}`, '']].map((x) => site.look(...x)), ['blank', 'bot', 'denied', 'login', 'other']);
 // כל catch כותב ליומן, או מסביר בהערה למה לא
 for (const f of ['panel.js', 'chains/native.js', 'chains/remote.js', 'chains/shufersal.js', 'chains/ramilevy.js', 'core/recorder.js', 'ui/voice.js', 'ui/settings.js', 'ui/report.js']) assert.ok(!/catch\s*(?:\(\w+\))?\s*\{\s*\}/.test(file(f)), f);
+// ---- 0.11.0: ברקוד ----
+const B = globalThis.Sal.barcode, A = globalThis.Sal.align;
+for (const [value, want] of [[7290004127329, '7290004127329'], ['07290004127329', '7290004127329'], ['012345678905', '0012345678905'], ['96385074', '0000096385074'],
+  [26804, null], ['1750018', null], ['7290004127328', null], ['2012345678900', null], ['', null], [null, null], ['SP_TOMATOES', null], ['0000000000000', null]]) assert.equal(B.norm(value), want, String(value));
+for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000042435'], ['P_7290107932080', '7290107932080'], ['P_46', null], ['P_1043', null], ['X1', null], [undefined, null]]) assert.equal(B.shufersal(code), want, String(code));
+{
+  const milk = '7290004127329', p = (name, barcode, unit = '1 ליטר', more = {}) => ({ code: name + unit, name, brand: '', description: '', unit, price: 7, method: 'BY_UNIT', sellBy: ['BY_UNIT'], inStock: true, ppu: 7, ppuBase: 'ליטר', barcode, ...more });
+  assert.equal(B.same(p('חלב תנובה 3%', milk), p('חלב טרי 3% קרטון', milk, '1000 מ"ל')), true);
+  assert.equal(B.same(p('חלב תנובה 3%', milk), p('סבון כלים', milk, '750 מ"ל')), false);                 // ברקוד שגוי באחד האתרים
+  assert.equal(B.same(p('חלב', null), p('חלב', null)), false);
+  // שורה כמו שהממשק בונה
+  const row = (text, list, more = {}) => { const item = parse(text)[0], options = rank(item, list); return { item, options, pick: options[0] ?? null, on: true, ...(options[0] ? quantity(item, options[0]) : {}), ...more }; };
+  const t = p('חלב תנובה 3%', milk), t2 = p('חלב 3% תנובה בקרטון', milk), x = p('חלב 3%', '7290000042015'), y = p('חלב טרה 3%', '7290000066318');
+  assert.equal(B.verdict([row('חלב 3%', [t]), row('חלב 3%', [t2])]), 'same'); assert.equal(B.verdict([row('חלב 3%', [t]), row('חלב 3%', [y])]), 'other');
+  assert.equal(B.verdict([row('חלב 3%', [t]), row('חלב 3%', [{ ...y, barcode: null }])]), null); assert.equal(B.verdict([row('חלב 3%', [t])]), null);
+  // מוצר שיש בכל הרשתות קודם, ורק כשהוא קרוב לטוב ביותר
+  const [r1, r2] = [row('חלב 3%', [y, t]), row('חלב 3%', [t2])]; assert.equal(A.targets([r1, r2])[0], milk); assert.equal(A.takes(r1, A.has(r1, milk), false), true);
+  const sugar = row('סוכר', [p('סוכר לבן', null, '1 ק"ג'), p('סוכר גולדן קלאסי חום', milk, '1 ק"ג')]); assert.equal(A.takes(sugar, A.has(sugar, milk), false), false);   // לא נסחפים לגרסה אחרת
+  // בחירה של המשתמש, מוצר זכור וכמות ששונתה לא זזים. משווים אליהם, או לא נוגעים.
+  for (const k of ['chosen', 'learned', 'touched']) { const kept = row('חלב 3%', [y, t], { [k]: true }); assert.equal(A.takes(kept, t, true), false, k); assert.deepEqual(A.targets([kept, r2]), [y.barcode]); assert.deepEqual(A.targets([kept, { ...r2, [k]: true }]), []); }
+  assert.deepEqual(A.targets([row('חלב 3%', [{ ...y, barcode: null }], { chosen: true }), r2]), []);
+  for (const k of ['skip', 'only', 'substitute', 'busy']) assert.equal(A.takes({ ...r1, [k]: 'x' }, t, true), false, k);   // מדיניות התחליף קודמת לברקוד
+  assert.equal(A.takes(r1, { ...t, inStock: false }, true), false); assert.equal(A.takes(row('חלב 3%', []), { ...t, sure: true }, false), true);
+  // ההשוואה: אותו ברקוד הוא אותו מוצר גם בשם וביחידות אחרות, ומוצר של יצרן אחר נאמר גם כשהשם זהה
+  const { uneven, variants } = globalThis.Sal.basket, u1 = row('ביצים', [p('ביצים L', milk, '12 יחידות')]), u2 = row('ביצים', [p('ביצים גדולות', milk, 'מארז')]);
+  assert.equal(variants([u1, u2]), null); assert.deepEqual(uneven([[u1], [u2]]), []); assert.deepEqual(uneven([[u1], [{ ...u2, qty: 2 }]]), ['ביצים']);
+  assert.deepEqual(variants([row('סוכר', [p('סוכר', milk, '1 ק"ג', { brand: 'סוגת' })]), row('סוכר', [p('סוכר', '7290000066318', '1 ק"ג', { brand: 'אחר' })])]).map((v) => v.name), ['סוכר, סוגת', 'סוכר, אחר']);
+  const kept = recall(remember({}, 'חלב', 'c', 'חלב', { ...t, code: 'c' }), 'חלב'); assert.equal(kept.barcode, milk); assert.equal(recall({ חלב: { code: 'c', query: 'חלב' } }, 'חלב').barcode, undefined);   // זיכרון מגרסה קודמת
+}
+// ---- Self Point: התשובות כאן בנויות לפי המבנה שהאתר מחזיר, בלי שום פרט אישי ----
+{
+  const GS = 'https://cdn.example/gs1-products/1540/{{size}}/7290004127329-1023950/7290004127329/x.{{extension||\'jpg\'}}', PLAIN = 'https://cdn.example/product-images/global/1/2/{{size}}.{{extension||\'jpg\'}}';
+  const item = (id, he, price, more = {}) => ({ id, names: { 1: { short: he, long: he } }, brand: { names: { 1: 'תנובה' } }, image: { url: PLAIN }, weight: 250, numberOfItems: 1, unitOfMeasure: { names: { 1: 'גרם' } }, isWeighable: false, unitResolution: 1, family: { categories: [{ names: { 1: 'מוצרי חלב' } }] }, branch: { regularPrice: price, isActive: true, isVisible: true, isOutOfStock: false }, ...more });
+  const PRODUCTS = [item(1, "קוטג' 5% - מחיר בפיקוח ממשלתי", 5.9, { image: { url: GS } }), item(2, 'עגבניה', 11.9, { isWeighable: true, unitResolution: .5, weight: 0, family: { categories: [{ names: { 1: 'ירקות ופירות' } }] } }), item(3, 'מים 2 ליטר שישייה', 15.3, { weight: 2, numberOfItems: 6, quantityLimit: 6, unitOfMeasure: { names: { 1: 'ליטר' } } }), item(4, 'ביצים L', 21.8, { weight: 18, unitOfMeasure: { names: { 1: "יח'" } } }), item(5, 'יוגורט', 4, { branch: { regularPrice: 4, isActive: true, isVisible: true, isOutOfStock: true } })];
+  const page = (files) => (g, names, values) => new Function(...names, `const globalThis=${'g'};${files.map(file).join('\n')}\nreturn globalThis.Sal;`)(...values);
+  function site({ frontend = null, seen = [3003], refuse = null, drop = false, cap = null, gone = false } = {}) {
+    const box = new Map(frontend ? [['frontend', JSON.stringify(frontend)]] : []), calls = [], carts = new Map(), timers = [];
+    const reply = (status, body) => ({ ok: status < 300, status, url: '', headers: new Map(), text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
+    if (frontend?.serverCartId && !gone) carts.set(String(frontend.serverCartId), [{ retailerProductId: 4, quantity: 2 }]);
+    const fetch = async (url, o = {}) => {
+      const u = new URL(url, 'https://shop.example'), [, branch, what, id] = u.pathname.match(/branches\/(\d+)\/(\w+)(?:\/(\w+))?/); calls.push({ method: o.method ?? 'GET', branch, what, id, query: Object.fromEntries(u.searchParams), headers: o.headers, body: o.body && JSON.parse(o.body) });
+      if (refuse) return reply(refuse, '<title>Just a moment</title><script src="/cdn-cgi/challenge-platform/x"></script>');
+      if (what === 'products') { const code = JSON.parse(u.searchParams.get('filters')).must.term.barcode, q = u.searchParams.get('query'); return reply(200, { total: 1, products: code ? (code === '7290004127329' ? [PRODUCTS[0]] : code === '7290000066318' ? [PRODUCTS[3]] : []) : PRODUCTS.filter((p) => p.names[1].long.includes(q)) }); }
+      if (!id) { carts.set('77', []); return reply(201, { cart: { id: 77, lines: [] } }); }
+      const lines = carts.get(id); if (!lines) return reply(404, '{}');
+      for (const l of calls.at(-1).body?.lines ?? []) { if (drop) continue; const old = lines.find((x) => x.retailerProductId === l.retailerProductId), quantity = Math.min(l.quantity, cap ?? 1e9); if (old) old.quantity = quantity; else lines.push({ ...l, quantity }); }
+      return reply(200, { cart: { id: +id, lines } });
+    };
+    const g = {}, notes = [], Sal = page(['chains/page.js', 'core/barcode.js', 'chains/selfpoint.js'])(g, ['g', 'fetch', 'performance', 'localStorage', 'setTimeout'],
+      [g, fetch, { getEntriesByType: () => seen.map((b) => ({ name: `https://shop.example/v2/retailers/1540/branches/${b}/x` })) }, { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v) }, (f, ms) => { timers.push(ms); f(); }]);
+    Sal.note = (n) => notes.push(n); return { shop: Sal.selfpoint.make('carrefour'), calls, carts, timers, notes, front: () => JSON.parse(box.get('frontend') ?? 'null') };
+  }
+  const { shop, calls, front } = site(), [cottage] = await shop.search("קוטג'"), [tomato] = await shop.search('עגבניה'), [water] = await shop.search('מים'), [eggs] = await shop.search('ביצים'), [yogurt] = await shop.search('יוגורט');
+  assert.deepEqual([cottage.code, cottage.name, cottage.price, cottage.unit, cottage.barcode, cottage.method, cottage.ppu, cottage.image], ['1', "קוטג' 5%", 5.9, '250 גרם', '7290004127329', 'BY_UNIT', 2.36, 'https://cdn.example/gs1-products/1540/medium/7290004127329-1023950/7290004127329/x.jpg']);
+  assert.deepEqual([tomato.method, tomato.sellBy, tomato.qtyStep, tomato.produce, tomato.barcode, tomato.unit], ['BY_WEIGHT', ['BY_WEIGHT'], .5, true, null, '']);
+  assert.deepEqual([water.unit, globalThis.Sal.matcher.packSize(water.unit), eggs.unit, eggs.barcode, yogurt.inStock], ['12 ליטר (6 יחידות של 2)', { value: 12000, unit: 'ml' }, '18 יחידות', null, false]);
+  assert.ok(calls.every((c) => c.what === 'products' && c.branch === '3003' && c.query.appId === '4')); assert.deepEqual(JSON.parse(calls[0].query.filters).must.term, { 'branch.isActive': true, 'branch.isVisible': true });
+  assert.deepEqual((await shop.byBarcode('7290000066318')).map((p) => [p.code, p.barcode]), [['4', '7290000066318']]); assert.deepEqual(await shop.byBarcode('7290000042435'), []);
+  // סל: נפתח פעם אחת, נשמר איפה שהדף קורא אותו, והכמות היא סופית
+  await shop.add('1', 'BY_UNIT', 2); await shop.add('1', 'BY_UNIT', 3); await shop.add('2', 'BY_WEIGHT', 1.5);
+  const sent = calls.filter((c) => c.what === 'carts'); assert.deepEqual(sent.map((c) => [c.id ?? 'new', c.method, c.headers['X-HTTP-Method-Override'] ?? null, c.body.lines]), [['new', 'POST', null, []], ['77', 'POST', 'PATCH', [{ quantity: 2, soldBy: null, retailerProductId: 1, type: 1 }]], ['77', 'POST', 'PATCH', [{ quantity: 3, soldBy: null, retailerProductId: 1, type: 1 }]], ['77', 'POST', 'PATCH', [{ quantity: 1.5, soldBy: 'Weight', retailerProductId: 2, type: 1 }]]]);
+  assert.equal(front().serverCartId, 77); assert.equal((await shop.search("קוטג'"))[0].inCart, 3);
+  await assert.rejects(shop.add('3', 'BY_UNIT', 7), /מגבילה את המוצר הזה ל-6/);
+  assert.equal(await shop.showCart(), false); assert.equal(front().cartClosed, '0');
+  { const s = site({ frontend: { serverCartId: 55, lang: 'he' }, seen: [3003, 2222] }); assert.equal((await s.shop.search('ביצים'))[0].inCart, 2); assert.equal(s.calls.at(-1).branch, '2222'); await s.shop.add('1', 'BY_UNIT', 1); assert.deepEqual(s.front(), { serverCartId: 55, lang: 'he' }); assert.deepEqual(s.carts.get('55').map((l) => l.quantity), [2, 1]); }   // הסל שכבר יש באתר נשאר, ומה שבו נשאר
+  { const s = site({ frontend: { serverCartId: 55 }, gone: true }); await s.shop.add('1', 'BY_UNIT', 1); assert.equal(s.front().serverCartId, 77); }                             // סל ישן שנמחק
+  { const s = site({ drop: true }); await assert.rejects(s.shop.add('1', 'BY_UNIT', 1), /לא הוסיף/); } { const s = site({ cap: 2 }); await assert.rejects(s.shop.add('1', 'BY_UNIT', 5), /עדכן לכמות 2 במקום 5/); }
+  { const s = site({ refuse: 403 }); await assert.rejects(s.shop.search('חלב'), (e) => /חסם את האפליקציה \(403\)/.test(e.message) && e.info.page === 'bot'); assert.deepEqual([s.calls.length, s.timers], [2, [6000]]); }   // מחכים פעם אחת, ועוצרים
+  // רשת בניסיון: מסומנת, ומוכרת גם לאנדרואיד וגם לרישום הרשתות
+  const { SHOPS } = page(['chains/page.js', 'core/barcode.js', 'chains/selfpoint.js'])({}, ['g', 'performance', 'localStorage'], [{}, {}, {}]).selfpoint, java = file('android/app/src/main/java/io/github/dolevmishali/saver/MainActivity.java');
+  for (const s of Object.values(SHOPS)) { assert.ok(java.includes(`"${s.id}", "${s.origin}/"`), s.id); assert.equal(globalThis.Sal.registry.find((c) => c.id === s.id)?.trial, true); }
+  assert.ok(!globalThis.Sal.registry.some((c) => c.id === 'osherad'));   // אין לה אתר קניות
+}
 console.log('ok');

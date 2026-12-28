@@ -4,6 +4,7 @@
   const app = !!Sal.app;   // דף אפליקציה מלא, לעומת פאנל בתוך אתר הרשת
   const { parse, asText } = Sal.parser, { rank, quantity, step, portions, packPrice, packSize, key } = Sal.matcher;
   const { decide, certain, isLoose, asks, reasons, approve, pending } = Sal.review;
+  const { targets, has, takes, mine, closed } = Sal.align, { verdict } = Sal.barcode;
   const { ask, alias, recall, remember } = Sal.clarify, { compare, uneven, split, common, variants } = Sal.basket;
 
   const store = globalThis.chrome?.storage?.local
@@ -58,7 +59,8 @@
   // entry: { n, item, rows: { [רשת]: row }, saved, open }.  row: { search, options, pick, sure, qty, method, chosen, learned, ... }
   let items = [], ids = [], cur = null, cheapest = false, often = {}, last = null, seq = 0, name = '';
   let prefs = {}, policies = {}, reviewDraw = null;   // הגדרות, מדיניות תחליף לפי פריט, ומסך הכרטיסיות אם הוא פתוח
-  const mem = {}, chain = (id) => Sal.chains[id], ready = () => Sal.registry.filter((c) => c.ready).map((c) => c.id);
+  const mem = {}, chain = (id) => Sal.chains[id], ready = () => Sal.registry.filter((c) => c.ready).map((c) => c.id), shopInfo = (id) => Sal.registry.find((c) => c.id === id) ?? {};
+  const regular = () => ready().filter((id) => !shopInfo(id).trial);   // רשת בניסיון פועלת רק אחרי שהדליקו אותה בהגדרות
   const memory = async (id) => (mem[id] ??= (await store.get('picks:' + id)) ?? {});
   // תחליף חד-פעמי לא מוחק את המוצר הרגיל: כשהרגיל יחזור למלאי, הוא ייבחר שוב.
   const learn = (id, query, r) => { if (r.usual && !r.usual.gone && r.pick.code !== r.usual.code) return; remember(mem[id], query, r.pick.code, r.search, r.pick); return store.set('picks:' + id, mem[id]); };
@@ -72,6 +74,9 @@
     try {
       let search = known?.query ?? alias(item.query) ?? item.query, options = await find(id, item, search, known?.code);
       if (!options.length && search !== item.query) { search = item.query; options = await find(id, item, search); }
+      if (known?.code && known.barcode && !options.some((o) => o.code === known.code)) {   // מוצר שנמצא לפי ברקוד לא תמיד מופיע בחיפוש לפי שם
+        const p = await byCode(id, known.barcode); if (p?.code === known.code) options = rank({ ...item, query: search }, [...options, p], { cheap: cheapest, remembered: known.code, prefs });
+      }
       if (!options.length) Sal.log.fault('search', { kind: 'notfound', store: id, item: { q: search } });
       // הרגיל אזל או נעלם: המדיניות של הפריט קובעת אם לקחת תחליף, לדלג או לשאול. בכל מקרה השורה מסומנת.
       const d = decide(options, { known, policy: policyOf(item.query) });
@@ -87,12 +92,69 @@
       if (l.busy < 3) run(); else l.wait.push(run);
     });
   }
-  const search = (e, list = ids) => Promise.all(list.map(async (id) => {
+  const search = async (e, list = ids) => { await Promise.all(list.map((id) => searchIn(e, id))); await align(e); };
+  async function searchIn(e, id) {
     const { item } = e, r = await lane(id, () => lookup(id, item));
     if (e.item !== item || !items.includes(e)) return;   // נערך או נמחק בינתיים
     const s = e.saved?.[id]; if (s && s.code === r.pick?.code) Object.assign(r, { method: s.method, qty: s.qty, touched: s.touched ?? true });
     e.rows[id] = r; settle();
-  }));
+  }
+
+  // ---- אותו מוצר בכל הרשתות, לפי ברקוד (core/align.js) ----
+  // מחפש ברשת אחת לפי ברקוד. null כשאין, כשהרשת לא עונה בזמן, או כשהיא לא יודעת לחפש כך.
+  const codes = new Map();
+  function byCode(id, barcode) {
+    const k = `${id}|${barcode}`; if (codes.has(k)) return codes.get(k); if (!chain(id).byBarcode) return Promise.resolve(null);
+    const found = lane(id, () => Promise.race([chain(id).byBarcode(barcode).then((l) => l[0] ?? null), new Promise((_, no) => setTimeout(() => no(Sal.site.fail('אין תשובה מהאתר', { kind: 'timeout' })), 9000))]).catch((x) => { codes.delete(k); Sal.log.fault('search', { store: id, error: x, byBarcode: true, quiet: true }); return null; }));
+    codes.set(k, found); return found;
+  }
+  // המוצר עם הברקוד הזה ברשת: מתוך מה שכבר נמצא, ואחרת בחיפוש לפי ברקוד
+  async function locate(e, id, barcode) {
+    const r = e.rows[id], here = has(r, barcode); if (here) return here;
+    const p = await byCode(id, barcode); if (!p) return null;
+    const known = r.options.find((o) => o.code === p.code); if (known) { known.barcode = barcode; return known; }
+    return rank({ ...e.item, query: r.search }, [p], { prefs })[0];
+  }
+  // שורה שאיש לא בחר בה עוברת למוצר שיש גם ברשתות האחרות. בחירה של המשתמש, מוצר זכור ו"הכי זול" נשארים כמו שהם.
+  async function align(e, told = false) {
+    const rows = () => ids.map((id) => e.rows[id]), { item } = e;
+    if (ids.length < 2 || cheapest || e.aligning || rows().some((r) => !r || r.busy)) return;
+    const want = targets(rows()).slice(0, 2), held = rows().some((r) => !closed(r) && mine(r)); if (!want.length) return;
+    let best = null; e.aligning = true;
+    try {
+      for (const barcode of want) {
+        const found = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, closed(e.rows[id]) ? null : mine(e.rows[id]) ? (e.rows[id].pick.barcode === barcode ? e.rows[id].pick : null) : await locate(e, id, barcode)])));
+        if (e.item !== item || !items.includes(e)) return;
+        const fit = ids.filter((id) => found[id] && (mine(e.rows[id]) || takes(e.rows[id], found[id], held)));
+        if (!best || fit.length > best.fit.length) best = { barcode, found, fit }; if (fit.length === ids.length) break;
+      }
+      if (cheapest || best.fit.length < 2) return;
+      const moved = [];
+      for (const id of best.fit) {
+        const r = e.rows[id], p = best.found[id]; if (!r || r.busy || mine(r) || !takes(r, p, held)) continue;   // בינתיים בחרו כאן משהו
+        r.matched = true; if (r.pick?.code === p.code) { r.pick.barcode ??= best.barcode; continue; }
+        if (!r.options.includes(p)) r.options = [p, ...r.options]; delete p.cheaper;
+        Object.assign(r, { pick: p, note: null, error: null }, quantity(r.item, p)); moved.push(chain(id).name);
+        const s = e.saved?.[id]; if (s?.code === p.code) Object.assign(r, { method: s.method, qty: s.qty, touched: s.touched ?? true });
+      }
+      if (told && moved.length) say(`אותו מוצר נבחר גם ב${moved.join(' וב')}`);
+    } finally { e.aligning = false; settle(); }
+  }
+  // לבקשת המשתמש ממסך ההשוואה: אותו מוצר גם במקום בחירה קודמת. מתחילים מהמוצר של הרשת הנוכחית.
+  async function level(e) {
+    const from = [cur, ...ids.filter((id) => id !== cur)].map((id) => e.rows[id]?.pick).filter((p) => p?.barcode && p.inStock), { item } = e; let best = null;
+    e.aligning = true; paint();
+    try {
+      for (const p of from) {
+        const found = await Promise.all(ids.map((id) => (e.rows[id]?.pick === p ? p : e.rows[id] && !e.rows[id].busy ? locate(e, id, p.barcode) : null))); if (e.item !== item || !items.includes(e)) return;
+        const n = found.filter((x) => x?.inStock).length; if (!best || n > best.n) best = { n, found }; if (n === ids.length) break;
+      }
+      const lacks = ids.filter((id, i) => !best?.found[i]?.inStock).map((id) => chain(id).name);
+      if (best?.n > 1) ids.forEach((id, i) => { const r = e.rows[id], p = best.found[i]; if (p?.inStock && r.pick !== p) { if (!r.options.includes(p)) r.options = [p, ...r.options]; choose(e, r, p); } });
+      e.apart = lacks.length ? { sig: sigOf(e), text: `לא מצאתי את אותו מוצר ב${lacks.join(' וב')}` } : null;
+    } finally { e.aligning = false; settle(); }
+  }
+  const sigOf = (e) => ids.map((id) => e.rows[id]?.pick?.code).join('|');
 
   // קובע מה ייכנס לסל: מוצר ודאי, במלאי, ופעם אחת בלבד, כי האתר דורס כמות קודמת.
   function settle() {
@@ -126,7 +188,7 @@
       if (!grew) { same.item = { ...old, count: (old.count ?? 1) + (item.count ?? 1) }; if (items.includes(same)) search(same); undo.push(() => { same.item = old; search(same); }); }
     });
     items = [...fresh, ...items]; if (fresh.length) Sal.log.step('list', { kind: 'added', count: fresh.length }); settle();
-    for (const e of fresh) { const need = ids.filter((id) => !e.rows[id]); if (need.length) search(e, need); }
+    for (const e of fresh) { const need = ids.filter((id) => !e.rows[id]); if (need.length) search(e, need); else align(e); }
     return () => { undo.forEach((f) => f()); items = items.filter((e) => !fresh.includes(e)); settle(); };
   }
   const add = (text) => { const list = parse(text); if (list.length) put(list); return list.length; };
@@ -173,12 +235,13 @@
   function choose(e, r, p, extra = {}) {
     const old = { qty: r.qty, method: r.method };
     delete p.cheaper;
-    Object.assign(r, { note: null, pick: p, learned: false, chosen: true, error: null, substitute: null, granted: false, only: false, skip: null }, quantity(r.item, p));
+    Object.assign(r, { note: null, pick: p, learned: false, chosen: true, matched: false, error: null, substitute: null, granted: false, only: false, skip: null }, quantity(r.item, p));
     if (r.touched && old.method === r.method && step(p, r.method) === 1) r.qty = Math.ceil(old.qty);
-    Object.assign(r, extra); e.open = null; learn(ids.find((id) => e.rows[id] === r), e.item.query, r); settle();
+    Object.assign(r, extra); e.open = null; learn(ids.find((id) => e.rows[id] === r), e.item.query, r); settle(); align(e, true);
   }
   // תשובה על סוג המוצר חלה על כל הרשתות
   async function refine(e, query) {
+    const olds = {};
     await Promise.all(ids.map(async (id) => {
       const r = e.rows[id]; if (!r) return;
       r.busy = true; paint();
@@ -186,14 +249,19 @@
         const options = await lane(id, () => find(id, e.item, query).catch((x) => x));
         if (options instanceof Error) throw options;
         if (!options.length) throw Sal.site.fail('לא נמצאו מוצרים כאלה. נסו אפשרות אחרת.', { kind: 'notfound' });
-        const p = options[0], old = r.touched && r.qty;
-        Object.assign(r, { search: query, options, pick: p, learned: false, chosen: false, answered: true, error: null, substitute: null, usual: null, granted: false, only: false, skip: null }, quantity(e.item, p));
-        if (old && !kg(r)) r.qty = Math.ceil(old);
-        if (p.sure && !isLoose(r)) { r.chosen = true; learn(id, e.item.query, r); }
+        const p = options[0]; if (r.touched) olds[id] = r.qty;
+        Object.assign(r, { search: query, options, pick: p, learned: false, chosen: false, matched: false, touched: false, answered: true, error: null, substitute: null, usual: null, granted: false, only: false, skip: null }, quantity(e.item, p));
       } catch (x) { r.error = x.message; r.fault = Sal.log.fault('search', { store: id, item: query, error: x }); }
       r.busy = false;
     }));
-    e.open = null; settle();
+    e.open = null; settle(); await align(e);
+    // רק עכשיו הבחירה נשמרת: קודם מחפשים מוצר שיש בכל הרשתות
+    for (const id of ids) {
+      const r = e.rows[id]; if (!r?.answered || r.busy || r.search !== query || !r.pick || r.chosen) continue;
+      if (olds[id] && !kg(r)) { r.qty = Math.ceil(olds[id]); r.touched = true; }
+      if (certain(r) && !isLoose(r)) { r.chosen = true; learn(id, e.item.query, r); }
+    }
+    settle();
   }
   // עריכת הטקסט: מחפשים מחדש בכל הרשתות, וזוכרים את התיקון לפעם הבאה
   async function edit(e, text) {
@@ -253,7 +321,7 @@
   // ---- סיכום לכל רשת ----
   const lostIn = (id) => items.filter((e) => { const r = e.rows[id]; return r && !r.skip && (!r.pick || !r.pick.inStock); });
   const openIn = (id) => items.filter((e) => { const r = e.rows[id]; return r?.pick?.inStock && !r.skip && !certain(r); });
-  const loading = (id) => items.some((e) => !e.rows[id] || e.rows[id].busy);
+  const loading = (id) => items.some((e) => !e.rows[id] || e.rows[id].busy || e.aligning);
   // דילוג רק באחת הרשתות מקטין את הסל שלה, ולכן אי אפשר להשוות
   const skippedIn = (id) => items.filter((e) => e.rows[id]?.skip), lopsided = () => items.some((e) => { const n = ids.filter((id) => e.rows[id]?.skip).length; return n && n < ids.length; });
   // מה שעוד צריך החלטה ברשת הזו. מה שכבר נכנס לסל ולא השתנה לא נשאל שוב.
@@ -345,7 +413,7 @@
         last?.length && h('button', { onclick: () => load(last) }, 'להתחיל מהקנייה הקודמת')].filter(Boolean));
       return;
     }
-    const all = summary(), more = Sal.native && ready().find((id) => !ids.includes(id)), at = ui.foot.contains(root.activeElement) ? root.activeElement.dataset.k : null, on = rowsOf(cur).filter((r) => r.on).length, wait = loading(cur) ? 0 : toCheck().length;
+    const all = summary(), more = Sal.native && regular().find((id) => !ids.includes(id)), at = ui.foot.contains(root.activeElement) ? root.activeElement.dataset.k : null, on = rowsOf(cur).filter((r) => r.on).length, wait = loading(cur) ? 0 : toCheck().length;
     ui.foot.replaceChildren(h('div', { className: 'cards', role: 'group', 'aria-label': 'באיזו רשת קונים' },
       all.list.map((x) => h('button', { className: 'card', 'data-k': x.id, 'aria-pressed': String(x.id === cur), onclick: () => { cur = x.id; store.set('cur', cur); paint(); } }, h('b', {}, x.name), sum(x.sum), h('small', {}, x.note))),
       more && h('button', { className: 'card new', 'data-k': 'new', onclick: () => join(more) }, h('b', {}, `+ ${chain(more).name}`), h('span', {}, 'להשוות גם שם'))),
@@ -378,20 +446,24 @@
 
   function showCompare() {
     const top = h('div', { className: 'top' }), grid = h('div', { className: 'roll' }), end = h('div', { className: 'end' }), cols = `grid-template-columns:minmax(0,1fr) repeat(${ids.length},${ids.length > 2 ? 68 : 84}px)`;
-    const title = heading('h2', ''), sub = h('p', {}); top.append(title, sub);
+    const title = heading('h2', ''), sub = h('p', {}), tally = h('p', { className: 'small', hidden: true }); top.append(title, sub, tally);
     const close = sheet('השוואה בין הרשתות', '', (shut) => {
       compareDraw = () => {
         const { list, odd, fair, gap, win } = summary();
         title.textContent = win ? `${win.name} זול ב-${money(gap)}` : fair ? 'אותו מחיר' : 'אי אפשר להכריע';
-        sub.textContent = fair ? 'אותם מוצרים ואותן אריזות. לפני מבצעים ומשלוח.' : ids.some(loading) ? 'עוד מחפש מוצרים…' : ids.some((id) => lostIn(id).length) ? 'יש מוצר שלא נמצא באחת הרשתות.' : ids.some((id) => openIn(id).length) ? 'יש מוצר שעוד לא בחרתם.' : lopsided() ? 'דילגתם על מוצר רק באחת הרשתות.' : odd.length ? `הכמות שונה בין הרשתות: ${odd.join(', ')}.` : 'יש מוצרים שהמחיר שלהם נקבע רק בשקילה.';
-        grid.replaceChildren(...items.map((e) => {
+        const kinds = items.map((e) => verdict(ids.map((id) => e.rows[id]))), exact = kinds.filter((k) => k === 'same').length;
+        tally.hidden = !exact; tally.textContent = exact === items.length ? 'בכל השורות זה בדיוק אותו מוצר, לפי ברקוד.' : `ב-${exact} מתוך ${items.length} זה בדיוק אותו מוצר, לפי ברקוד.`;
+        sub.textContent = fair ? (exact === items.length ? 'לפני מבצעים ומשלוח.' : 'אותן כמויות. לפני מבצעים ומשלוח.') : ids.some(loading) ? 'עוד מחפש מוצרים…' : ids.some((id) => lostIn(id).length) ? 'יש מוצר שלא נמצא באחת הרשתות.' : ids.some((id) => openIn(id).length) ? 'יש מוצר שעוד לא בחרתם.' : lopsided() ? 'דילגתם על מוצר רק באחת הרשתות.' : odd.length ? `הכמות שונה בין הרשתות: ${odd.join(', ')}.` : 'יש מוצרים שהמחיר שלהם נקבע רק בשקילה.';
+        grid.replaceChildren(...items.map((e, at) => {
           const rows = ids.map((id) => e.rows[id]), costs = rows.map((r) => (r?.on ? cost(r) : null)), isOdd = odd.includes(e.item.query), r = e.rows[cur], vs = variants(rows);
           // אריזות שונות: הזול נקבע לפי מחיר מנורמל (ל-100 גרם/לליטר), לא לפי מחיר האריזה
           const pers = vs?.map((v) => v?.per), perWin = isOdd && pers?.every((p) => p && p.base === pers[0].base) && new Set(pers.map((p) => p.value)).size > 1 ? Math.min(...pers.map((p) => p.value)) : null;
           const min = !isOdd && costs.every((c) => c != null) && new Set(costs).size > 1 ? Math.min(...costs) : null;
           return h('div', { className: 'grid r', style: cols }, h('span', {}, h('span', { className: 'name' }, vs || !r?.on ? e.item.query : r.pick.name), !vs && r?.on && h('span', { className: 'sub' }, kg(r) ? weight(r.qty) : r.qty > 1 ? `${r.qty} יחידות` : r.pick.unit),
             // נבחר מוצר אחר באחת הרשתות: אומרים מה נבחר בכל אחת, ולא רק ברשת הנוכחית
-            vs && vs.map((v, i) => v && h('span', { className: 'sub' }, `${chain(ids[i]).name}: ${v.name}${v.unit ? ` · ${v.unit}` : ''}${isOdd && v.per ? ` · ${money(v.per.value)} ל${v.per.base}` : ''}`))),
+            kinds[at] === 'same' && h('span', { className: 'sub same' }, icon(TICK, 4), 'אותו מוצר בדיוק'),
+            vs && vs.map((v, i) => v && h('span', { className: 'sub' }, `${chain(ids[i]).name}: ${v.name}${v.unit ? ` · ${v.unit}` : ''}${isOdd && v.per ? ` · ${money(v.per.value)} ל${v.per.base}` : ''}`)),
+            kinds[at] === 'other' && !cheapest && (e.apart?.sig === sigOf(e) ? h('span', { className: 'sub' }, e.apart.text) : h('button', { className: 'link small', disabled: !!e.aligning, onclick: () => level(e) }, e.aligning ? 'מחפש…' : 'להשוות את אותו מוצר'))),
             rows.map((x, i) => h('span', { className: (costs[i] != null && costs[i] === min) || (perWin != null && pers[i].value === perWin) ? 'cost win' : 'cost' }, !x ? '…' : x.skip ? 'בלי' : !x.pick || !x.pick.inStock ? 'אין' : x.twin ? '–' : !x.on ? '?' : costs[i] == null ? 'בשקילה' : (about(x) ? 'כ-' : '') + costs[i].toFixed(2))));
         }));
         // פיצול שווה רק כשהחיסכון גדול מדמי משלוח נוספים אפשריים
@@ -402,6 +474,7 @@
           `ב-${part.count} מתוך ${part.total} המוצרים שנמצאו בכל הרשתות: ${list.map((x, i) => `${x.name} ${money(part.sums[i])}`).join(', ')}${part.win >= 0 ? ` — ${list[part.win].name} זול ב-${money(part.gap)} בחלק הזה` : ' — אותו מחיר בחלק הזה'}. השאר לא נכללים בהשוואה הזו.`),
           sp && sp.saving >= 10 && h('p', { className: 'small', role: 'status' },
           `אם מפצלים (${sp.parts.map((p, i) => p.count ? `${p.count} ב${list[i].name}` : null).filter(Boolean).join(', ')}): ${money(sp.sum)}, חיסכון של ${money(sp.saving)} מול הסל הזול. לפני דמי משלוח נוספים, שיכולים למחוק את החיסכון.`),
+          ...list.filter((x) => shopInfo(x.id).min && x.count && x.sum < shopInfo(x.id).min).map((x) => h('p', { className: 'small' }, `ב${x.name} מינימום ההזמנה הוא ${shopInfo(x.id).min} ₪.`)),
           h('div', { className: 'picks' }, list.map((x) => h('button', { disabled: (!x.count && !toCheck(x.id).length) || loading(x.id), onclick: () => { shut(); start(x.id); } }, `לסל ב${x.name}`, sum(x.sum)))),
           Sal.native && h('div', { className: 'cut' }, list.map((x) => h('button', { className: 'link', onclick: () => { shut(); leave(x.id); } }, `בלי ${x.name}`)))].filter(Boolean));
       };
@@ -508,7 +581,8 @@
     const todo = items.filter((e) => e.rows[id]?.on).reverse().map((e) => ({ e, r: e.rows[id] }));
     const was0 = new Map(todo.map(({ r }) => [r, r.pick.price])); todo.forEach(({ r }) => { r.busy = true; }); paint();
     await Promise.all(todo.map(({ e, r }) => lane(id, async () => {
-      const found = await chain(id).search(r.search).catch((x) => { Sal.log.fault('search', { store: id, item: e.item.query, error: x, signedIn: true }); return []; }), p = found.find((o) => o.code === r.pick.code), was = r.pick;
+      const found = await chain(id).search(r.search).catch((x) => { Sal.log.fault('search', { store: id, item: e.item.query, error: x, signedIn: true }); return []; }), was = r.pick;
+      let p = found.find((o) => o.code === was.code); if (!p && found.length && was.barcode) { codes.delete(`${id}|${was.barcode}`); const o = await byCode(id, was.barcode); if (o?.code === was.code) p = o; }   // נבחר לפי ברקוד, ולא מופיע בחיפוש לפי שם
       if (p && (p.price !== was.price || p.inCart != null || !p.inStock)) Sal.log.step('fill', { kind: 'changed', store: id, inCart: p.inCart, inStock: p.inStock, priceMoved: p.price !== was.price });
       if (p?.inStock) { r.was = was0.get(r); Object.assign(r.pick, { price: p.price, inCart: p.inCart }); }
       else if (found.length) {   // אזל או נעלם בחשבון: אותה מדיניות תחליף כמו בחיפוש רגיל
@@ -559,7 +633,7 @@
     items = []; clearTimeout(saveTimer); saveTimer = null; await Sal.log.clear().gone;
     await Promise.all(['items', 'list', 'last', 'often', 'policy', 'prefs', 'name', 'chains', 'ordered', 'cur', 'cheap', 'size', 'welcomed', 'heard', 'mine', 'log:site', ...Sal.registry.map((c) => 'picks:' + c.id)].map((k) => store.del(k)));
     for (const id of Object.keys(mem)) delete mem[id];
-    [prefs, policies, often, last, name, cheapest, ids] = [{}, {}, {}, null, '', false, ready()]; cur = ids[0]; resize(0);
+    [prefs, policies, often, last, name, cheapest, ids] = [{}, {}, {}, null, '', false, regular()]; cur = ids[0]; resize(0);
     await Promise.all(ids.map(memory)); home(); say('הכול נמחק');
   }
   const settings = () => Sal.screens.settings(desk), report = (about = null, then) => Sal.screens.report(desk, about, then);
@@ -569,7 +643,7 @@
     settings, report, size: () => SIZES[+panel.dataset.size],
     addItems(list) { const undo = put(list); if (ui) ui.list.scrollTop = 0; say(list.length === 1 ? 'מוצר אחד נוסף לרשימה' : `${list.length} מוצרים נוספו לרשימה`, undo); },
     write() { ui?.input.focus(); }, usual: () => [...Object.keys(often), ...items.map((e) => e.item.query), ...(last ?? []).map((x) => x.item.query)],
-    view, sheet, home, fill, say, settle, chain, ready, choose, change, edit, search, accept, otherList, policyChips, question, waits, toCheck, costText, amount, status, asText, perUnit: Sal.basket.perUnit, kg,
+    view, sheet, home, fill, say, settle, chain, ready, shopInfo, choose, change, edit, search, accept, otherList, policyChips, question, waits, toCheck, costText, amount, status, asText, perUnit: Sal.basket.perUnit, kg,
     rule: (e) => policyOf(e.item.query),
     setStores, setCheap, setPrefs, countMemory, forget, clearList, wipe, root, store, info,
     setName(v) { name = v.trim(); store.set('name', name); }, skip(e, id) { e.rows[id].skip = 'user'; settle(); }, unskip(e, id) { e.rows[id].skip = null; settle(); },
@@ -594,7 +668,7 @@
     [prefs, policies] = [(await store.get('prefs')) ?? {}, (await store.get('policy')) ?? {}];
     [cheapest, often, last, name, cur] = [!!(await store.get('cheap')), (await store.get('often')) ?? {}, await store.get('last'), (await store.get('name')) ?? '', await store.get('cur')];
     // אורח קודם: בפתיחה הראשונה נכנסים ישר לרשימה עם כל הרשתות הפעילות, בלי שאלות ובלי כניסה
-    ids = ((await store.get('chains')) ?? []).filter((id) => ready().includes(id)); if (!ids.length) ids = ready();
+    ids = ((await store.get('chains')) ?? []).filter((id) => ready().includes(id)); if (!ids.length) ids = regular();
     pendingLink = takeLink();
     const saved = (await store.get('items')) ?? parse((await store.get('list')) ?? '').map((item) => ({ item }));   // גרסאות קודמות שמרו טקסט
     if (await store.get('ordered') && !saved.length) cur = ids[0];   // רשת ברירת המחדל, אלא אם באמצע קנייה

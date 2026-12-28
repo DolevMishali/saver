@@ -23,7 +23,7 @@
         h('button', { className: 'ing', role: 'checkbox', 'data-k': 's' + id, 'aria-checked': String(i >= 0), onclick: () => {
           if (i >= 0 && on.length === 1) { tell('צריך להשאיר לפחות רשת אחת.'); return; }
           desk.setStores(i >= 0 ? on.filter((x) => x !== id) : [...on, id], false); draw();
-        } }, h('span', { className: 'tick' }, icon(TICK, 4)), h('div', {}, h('span', { className: 'name' }, name(id)), h('span', { className: 'sub' }, i < 0 ? 'לא משווים שם' : i === 0 && on.length > 1 ? 'ברירת המחדל: נבחרת כשפותחים את האפליקציה' : 'מחפשים ומשווים שם'))),
+        } }, h('span', { className: 'tick' }, icon(TICK, 4)), h('div', {}, h('span', { className: 'name' }, name(id)), h('span', { className: 'sub' }, desk.shopInfo(id).trial ? (i < 0 ? 'בניסיון, וכבויה. אפשר להדליק ולהשוות גם שם' : 'בניסיון. אם משהו לא עובד, אפשר לדווח כאן למטה') : i < 0 ? 'לא משווים שם' : i === 0 && on.length > 1 ? 'ברירת המחדל: נבחרת כשפותחים את האפליקציה' : 'מחפשים ומשווים שם'), desk.shopInfo(id).facts && h('span', { className: 'sub' }, desk.shopInfo(id).facts))),
         i > 0 && h('button', { className: 'round up', 'data-k': 'u' + id, 'aria-label': `להעלות את ${name(id)} בסדר`, onclick: () => { const l = [...on]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; desk.setStores(l, true); draw(); } }, icon(UP)));
       return part('רשתות', h('ul', {}, on.map(row), off.map((id) => row(id, -1))));
     }

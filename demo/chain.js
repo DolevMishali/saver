@@ -1,4 +1,4 @@
-// שתי חנויות מדומות להדגמה: אותו ממשק כמו chains/native.js, בלי שום פנייה לאתר אמיתי.
+// חנויות מדומות להדגמה: אותו ממשק כמו chains/native.js, בלי שום פנייה לאתר אמיתי.
 (() => {
   const Sal = globalThis.Sal, { words, stem, same } = Sal.text;
   const svg = (body) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60">${body}</svg>`);
@@ -28,10 +28,12 @@
     ['חזה עוף טרי', 39.9, '', 'bag', '#e3a08f', K], ['בשר בקר טחון', 54.9, '', 'bag', '#a8372f', K], ['נייר טואלט', 34.9, '32 יחידות', 'bag', '#a9b9d6'], ['סבון כלים', 9.9, '750 מ"ל', 'bottle', '#3fa07a']
   ];
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // ברקוד מומצא ותקין. הלחם האחיד הוא של מאפייה אחרת בכל רשת, ומה שנשקל בלי ברקוד.
+  const code13 = (n) => { const d = '729999' + String(n).padStart(6, '0'); return d + (10 - [...d].reduce((s, c, i) => s + c * (i % 2 ? 3 : 1), 0) % 10) % 10; };
   // rate: יחס המחירים לעומת הרשימה. gone: מוצר שאין ברשת הזו.
-  function shop(id, name, needsLogin, rate, gone) {
+  function shop(id, name, needsLogin, rate, gone, own) {
     let inside = false;
-    const products = LIST.filter(([n]) => n !== gone).map(([title, base, unit, art, color, method = U, out], i) => ({ code: `${id}_${i}`, name: title, description: '', brand: '', unit, price: +(base * (1 + rate * ((i % 5) - 1))).toFixed(1), method,
+    const products = LIST.filter(([n]) => n !== gone).map(([title, base, unit, art, color, method = U, out], i) => ({ code: `${id}_${i}`, barcode: method === U ? code13(LIST.findIndex(([n]) => n === title) + (/אחיד/.test(title) ? own * 1000 : 0)) : null, name: title, description: '', brand: '', unit, price: +(base * (1 + rate * ((i % 5) - 1))).toFixed(1), method,
       sellBy: method === W ? [W, U] : [method], qtyStep: null, ppu: 0, ppuBase: '', image: ART[art](color), inStock: !out, produce: method === W, inCart: null }));
     return { id, name, needsLogin, checkoutUrl: '#',
       async loggedIn() { await wait(300); return inside; },
@@ -43,10 +45,12 @@
         const q = words(query).map(stem), hits = products.map((p) => { const n = words(p.name).map(stem); return [p, q.filter((x) => n.some((w) => same(x, w))).length]; }).filter(([, c]) => c), max = Math.max(0, ...hits.map(([, c]) => c));
         return hits.filter(([, c]) => c === max).map(([p]) => ({ ...p }));
       },
+      async byBarcode(barcode) { await wait(200); return products.filter((p) => p.barcode === barcode).map((p) => ({ ...p })); },
       async add(code) { await wait(750); if (!products.find((p) => p.code === code)?.inStock) throw new Error('המוצר אזל מהמלאי'); } };
   }
-  Sal.chains.shufersal = shop('shufersal', 'שופרסל', true, .02, 'חומוס');
-  Sal.chains.ramilevy = shop('ramilevy', 'רמי לוי', false, -.04, 'שמנת לבישול 15%');
+  Sal.chains.shufersal = shop('shufersal', 'שופרסל', true, .02, 'חומוס', 1);
+  Sal.chains.ramilevy = shop('ramilevy', 'רמי לוי', false, -.04, 'שמנת לבישול 15%', 2);
+  Sal.chains.carrefour = shop('carrefour', 'קרפור', false, .05, 'טונה בשמן', 3);
   Sal.fetchPage = async () => { await wait(500); return `<script type="application/ld+json">${JSON.stringify({ '@type': 'Recipe', name: 'שקשוקה', recipeIngredient: ['4 עגבניות', '6 ביצים L', '1 פלפל אדום', '1 בצל', '3 כפות שמן זית', 'כפית מלח'] })}</script>`; };
   // הקלטה מדומה: אין מיקרופון, ו"נשמעים" המשפטים שב-Sal.demo.heard, מילה אחרי מילה
   Sal.voice = {

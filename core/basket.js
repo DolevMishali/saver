@@ -25,11 +25,13 @@
   }
   // פריטים שבהם גודל האריזה (או מספר היחידות בה) שונה בין הרשתות: המחירים שלהם לא בני השוואה.
   function uneven(lists) {
-    const seen = new Map(), out = new Set();
+    const seen = new Map(), out = new Set(), twins = new Map();
     const amount = (r) => { if (r.method === 'BY_WEIGHT') return Math.round(r.qty * 1000) + 'g'; const s = Sal.matcher.packSize(r.pick.unit), n = String(r.pick.unit).match(/(\d+)\s*יחידות/); return s ? s.value * r.qty + s.unit : n ? n[1] * r.qty + 'u' : null; };
     for (const rows of lists) for (const r of rows) {
       if (!r.on || !r.pick) continue;
-      const a = amount(r), q = r.item.query; if (!a) continue;
+      const q = r.item.query, first = twins.get(q); if (!first) twins.set(q, r);
+      if (first && Sal.barcode.same(first.pick, r.pick)) { if (first.qty !== r.qty) out.add(q); continue; }   // אותו ברקוד הוא אותה אריזה, גם כשהרשתות כותבות את הגודל אחרת
+      const a = amount(r); if (!a) continue;
       if (seen.has(q) && seen.get(q) !== a) out.add(q); else seen.set(q, a);
     }
     return [...out];
@@ -90,15 +92,17 @@
     return s.unit === 'g' ? { value: +(pick.price / s.value * 100).toFixed(2), base: '100 גרם' } : { value: +(pick.price / s.value * 1000).toFixed(2), base: 'ליטר' };
   }
   // מה באמת נבחר בכל רשת לפריט אחד (rows מיושרות לפי רשת). מחזיר null כשכל
-  // הרשתות בחרו אותו מוצר באותה אריזה ("1 ליטר" = "1000 מ\"ל"), אחרת מערך
+  // הרשתות בחרו אותו מוצר (לפי ברקוד, ובלי ברקוד לפי שם ואריזה: "1 ליטר" = "1000 מ\"ל"), אחרת מערך
   // מיושר: { name, unit, per } או null לרשת בלי בחירה. ככה מחיר נמוך לא
   // מסתיר מוצר אחר.
   function variants(rows) {
     const picks = rows.map((r) => (r?.on && r.pick ? r.pick : null)), found = picks.filter(Boolean);
     if (found.length < 2) return null;
+    const verdict = Sal.barcode.verdict(rows); if (verdict === 'same') return null;   // הברקוד מכריע, גם כשכל רשת קוראת למוצר אחרת
     const sig = (p) => { const s = Sal.matcher.packSize(p.unit); return Sal.matcher.key(p.name) + '|' + (s ? s.value + s.unit : String(p.unit ?? '')); };
-    if (new Set(found.map(sig)).size < 2) return null;
-    return picks.map((p) => (p ? { name: p.name, unit: p.unit ?? '', per: perUnit(p) } : null));
+    if (verdict !== 'other' && new Set(found.map(sig)).size < 2) return null;
+    const named = verdict === 'other' && new Set(found.map(sig)).size < 2;   // אותו שם ואותו גודל, של יצרן אחר
+    return picks.map((p) => (p ? { name: named && p.brand ? `${p.name}, ${p.brand}` : p.name, unit: p.unit ?? '', per: perUnit(p) } : null));
   }
   Sal.basket = { total, compare, uneven, split, common, perUnit, variants };
 })();
