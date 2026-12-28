@@ -3,7 +3,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'; import { createServer } from 'node:https'; import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { HOSTS, stores } from './stores.mjs';
 const PKG = 'io.github.dolevmishali.saver', FAKE = PKG + '.fakes', PORT = 8443, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let DEV = 9333, silent = 0;
+let DEV = 9333, silent = 0, falls = 1;
 const adb = (...a) => { const r = spawnSync('adb', a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: a[0] === 'install' ? 180000 : 40000, killSignal: 'SIGKILL' }); silent = r.error?.code === 'ETIMEDOUT' ? silent + 1 : 0; if (silent === 3) { console.log('FAIL הטלפון הווירטואלי קפא ולא עונה ל-adb. המסלולים שנשארו לא רצו.'); process.exit(2); } return (r.stdout + r.stderr).trim(); };
 const sh = (cmd) => adb('shell', cmd), q = (t) => `'${t.replace(/'/g, `'\\''`)}'`;
 export const kind = 'android';
@@ -68,9 +68,9 @@ export async function boot(apk) {
       const said = adb('install', '-r', '-g', apk).split('\n').at(-1); if (!/Success/.test(said)) throw new Error('ההתקנה מעל 0.9.2 נכשלה: ' + said); net.log.length = 0; await p.start();
     }),
     shot: async (name) => { await sleep(500); const r = spawnSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28 }); writeFileSync(join(shots, name + '.png'), r.stdout); },
-    why: () => { const died = sh(`pidof ${PKG}`) ? '' : 'האפליקציה לא רצה. ', exits = sh(`dumpsys activity exit-info ${PKG}`); console.log('     ' + died + sh(`dumpsys activity exit-info ${PKG} | grep -E 'reason=|description=|status=' | head -6; logcat -d | grep -E 'ActivityManager: (Killing|Process) .*saver|lowmemorykiller.*saver|libc    : Fatal|Force finishing.*saver' | tail -6; cmd appops get ${FAKE} RECORD_AUDIO; logcat -d | grep -iE 'RecognitionService|SpeechRecogn|PermissionChecker' | tail -8`).replace(/\n/g, '\n     ')); return !!died && /DEPENDENCY DIED/.test(exits); },
+    why: () => { const died = sh(`pidof ${PKG}`) ? '' : 'האפליקציה לא רצה. ', exits = sh(`dumpsys activity exit-info ${PKG}`); console.log('     ' + died + sh(`dumpsys activity exit-info ${PKG} | grep -E 'reason=|description=|status=' | head -6; logcat -d | grep -E 'ActivityManager: (Killing|Process) .*saver|lowmemorykiller.*saver|libc    : Fatal|Force finishing.*saver' | tail -6; cmd appops get ${FAKE} RECORD_AUDIO`).replace(/\n/g, '\n     ')); const n = exits.split('DEPENDENCY DIED').length, more = n > falls; falls = n; return more; },
     close: async () => { const crash = adb('logcat', '-d', '-b', 'crash').split('\n').filter((l) => l.includes(PKG)); if (crash.length) { console.log('     קריסה:', crash.slice(0, 4).join('\n     ')); adb('logcat', '-b', 'crash', '-c'); } }
   };
   p.tap = tap; p.sh = sh;
-  return { fresh: async () => { net.reset(); ui = null; pages.clear(); sh(`am force-stop ${PKG}; pm clear ${PKG}; pm grant ${PKG} android.permission.RECORD_AUDIO; cmd appops set --uid ${FAKE} RECORD_AUDIO allow; cmd appops set ${FAKE} RECORD_AUDIO allow`); /* לשירות דיבור אמיתי יש גישה למיקרופון גם מהרקע */ await sleep(1000); await p.start(); return p; }, close: async () => { server?.close(); server?.closeAllConnections?.(); } };
+  return { fresh: async () => { net.reset(); ui = null; pages.clear(); sh(`am force-stop ${PKG}; pm clear ${PKG}; pm grant ${PKG} android.permission.RECORD_AUDIO`); await sleep(1000); await p.start(); return p; }, close: async () => { server?.close(); server?.closeAllConnections?.(); } };
 }

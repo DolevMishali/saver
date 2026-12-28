@@ -42,6 +42,7 @@ public class Draw extends Activity {
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }
-        finish();
+        startForegroundService(new android.content.Intent(this, Keep.class));
+        getWindow().getDecorView().postDelayed(this::finish, 2000);
     }
 }
