@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# On an emulator: first screen, choosing a store asks to sign in, and a shared link reaches the app.
+# On an emulator: the app opens straight on the list, a guest gets both stores without signing in, and a shared link reaches the app.
 # It does not depend on the stores, which may refuse a data-centre address.
 mkdir -p smoke
 app=io.github.dolevmishali.saver
@@ -14,7 +14,7 @@ finish() {
 }
 adb install Saver.apk
 adb shell am start -W -n $app/.MainActivity
-until_seen 'ברוכים הבאים' 25 || finish error 'no welcome screen.'
+until_seen 'מה חסר בבית' 25 || finish error 'no list screen.'
 tap() {
   # several nodes can carry the same text (a label and its container); tap the smallest one
   look; set -- $(python3 - "$1" <<'PY'
@@ -34,10 +34,12 @@ print(best[1], best[2]) if best else sys.exit(1)
 PY
   ) && adb shell input tap "$1" "$2"
 }
-tap 'text="רמי לוי"'
-until_seen 'דורשת התחברות' 20 || finish error 'choosing a store did not ask to sign in.'
-adb exec-out screencap -p > smoke/login.png
-tap 'לא עכשיו'
+tap 'לחם' || finish error 'no quick-add button.'
+# both store cards show up even when the stores refuse this address
+until_seen 'השוואה' 20 || finish error 'adding a product did not show the stores.'
+for shop in 'שופרסל' 'רמי לוי'; do grep -q "$shop" smoke/ui.xml || finish error "missing store: $shop."; done
+grep -qE 'נכנסים פעם אחת|כניסה באתר' smoke/ui.xml && finish error 'a guest was asked to sign in before filling.'
+adb exec-out screencap -p > smoke/guest.png
 adb shell am start -W -a android.intent.action.SEND -t text/plain -n $app/.MainActivity --es android.intent.extra.TEXT 'https://www.10dakot.co.il/recipe/test/'
-until_seen 'בחרו לפחות רשת' 15 || finish error 'shared link did not reach the app.'
-finish notice 'App, sign-in question and share work.'
+until_seen 'יש מתכון' 15 || finish error 'shared link did not reach the app.'
+finish notice 'App, guest list and share work.'

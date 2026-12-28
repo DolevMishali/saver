@@ -7,7 +7,7 @@ import { fonts } from '../brand/fonts.mjs';
 const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const out = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? fileURLToPath(new URL('app/src/main/assets/index.html', import.meta.url));
 const js = [`const SHOP_JS=${JSON.stringify({ shufersal: read('chains/shufersal.js'), ramilevy: read('chains/ramilevy.js') })};`,
-  ...['core/text.js', 'core/parser.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/recipe.js', 'core/art.js', 'chains/registry.js', 'chains/native.js'].map(read), `Sal.logo=${JSON.stringify(svg({ size: 112 }))};`, read('panel.js')].join('\n');
+  ...['core/text.js', 'core/parser.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/recipe.js', 'core/art.js', 'chains/registry.js', 'chains/native.js'].map(read), read('panel.js')].join('\n');
 if (process.argv.includes('--icon')) writeFileSync(new URL('app/src/main/res/drawable/mark.xml', import.meta.url), vector());
 // מסך טעינה: אותו רקע וסמל כמו מסך הפתיחה של אנדרואיד, והמטבע נופל לשקית
 const splash = `<div id="splash" role="img" aria-label="Saver">${svg({ size: 220 })}<b>Saver</b><span>רשימה אחת, והסל מתמלא לבד.</span></div>`;
