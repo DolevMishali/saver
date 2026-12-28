@@ -80,6 +80,18 @@ assert.equal(split([[pricedRow(10), pricedRow(20)], [pricedRow(14), pricedRow(22
 assert.equal(split([[pricedRow(10)]]), null);
 assert.equal(split([[pricedRow(10), row(null, 1, null, false)], [pricedRow(14), row(null, 1, null, false)]]), null); // פריט בלי מחיר
 assert.equal(split([[pricedRow(10), pricedRow(20)], [pricedRow(14), row(pack, 1)]]), null); // סל שני לא שלם
+// השוואה חלקית: רק מה שנמצא ומתומחר בכל הרשתות, כדי שסל חסר לא ייראה זול
+const { common } = globalThis.Sal.basket;
+assert.deepEqual(common([[pricedRow(10), pricedRow(20), pricedRow(5)], [pricedRow(14), row(null, 1, null, false), pricedRow(5)]]),
+  { count: 2, total: 3, sums: [15, 19], win: 0, gap: 4 });
+assert.equal(common([[pricedRow(10)], [pricedRow(14)]]), null); // הכול משותף: ההשוואה המלאה מכריעה
+assert.equal(common([[pricedRow(10), pricedRow(20)]]), null);
+assert.equal(common([[row(null, 1, null, false)], [pricedRow(14)]]), null); // אין חלק משותף
+assert.deepEqual(common([[pricedRow(10), pricedRow(20)], [pricedRow(10), row(pack, 1)]]),
+  { count: 1, total: 2, sums: [10, 10], win: -1, gap: 0 }); // בלי מחיר ידוע לא נכלל, ותיקו אינו הכרעה
+const named = (q, price) => ({ ...pricedRow(price), item: { query: q } });
+assert.deepEqual(common([[named('חלב', 7), named('לחם', 8)], [named('חלב', 14), named('לחם', 9)]], ['חלב']),
+  { count: 1, total: 2, sums: [8, 9], win: 0, gap: 1 }); // אריזות שונות לא נכללות
 assert.equal(globalThis.Sal.registry.length, 6); assert.ok(globalThis.Sal.registry.every((c) => !c.ready));
 // מתכונים: שורות אמיתיות מאתרי מתכונים
 const { ingredients, link } = globalThis.Sal.recipe, ing = (...l) => ingredients(l).map((i) => i.line);

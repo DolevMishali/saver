@@ -3,7 +3,7 @@
   if (document.getElementById('sal-auto')) return;
   const app = !!Sal.app;   // דף אפליקציה מלא, לעומת פאנל בתוך אתר הרשת
   const { parse } = Sal.parser, { rank, quantity, step, portions, packPrice, packSize, key } = Sal.matcher;
-  const { ask, alias, recall, remember } = Sal.clarify, { compare, uneven, split } = Sal.basket;
+  const { ask, alias, recall, remember } = Sal.clarify, { compare, uneven, split, common } = Sal.basket;
 
   const store = globalThis.chrome?.storage?.local
     ? { get: async (k) => (await chrome.storage.local.get(k))[k], set: (k, v) => chrome.storage.local.set({ [k]: v }) }
@@ -466,7 +466,11 @@
         }));
         // פיצול שווה רק כשהחיסכון גדול מדמי משלוח נוספים אפשריים
         const sp = fair ? split(ids.map((id) => items.map((e) => e.rows[id]))) : null;
-        end.replaceChildren(...[sp && sp.saving >= 10 && h('p', { className: 'small', role: 'status' },
+        // אי אפשר להכריע על כל הסל, אבל כן על המוצרים המשותפים לכל הרשתות
+        const part = !fair && !ids.some(loading) ? common(ids.map((id) => items.map((e) => e.rows[id])), odd) : null;
+        end.replaceChildren(...[part && h('p', { className: 'small', role: 'status' },
+          `ב-${part.count} מתוך ${part.total} המוצרים שנמצאו בכל הרשתות: ${list.map((x, i) => `${x.name} ${money(part.sums[i])}`).join(', ')}${part.win >= 0 ? ` — ${list[part.win].name} זול ב-${money(part.gap)} בחלק הזה` : ' — אותו מחיר בחלק הזה'}. השאר לא נכללים בהשוואה הזו.`),
+          sp && sp.saving >= 10 && h('p', { className: 'small', role: 'status' },
           `אם מפצלים (${sp.parts.map((p, i) => p.count ? `${p.count} ב${list[i].name}` : null).filter(Boolean).join(', ')}): ${money(sp.sum)}, חיסכון של ${money(sp.saving)} מול הסל הזול. לפני דמי משלוח נוספים, שיכולים למחוק את החיסכון.`),
           h('div', { className: 'picks' }, list.map((x) => h('button', { disabled: !x.count || loading(x.id), onclick: () => { shut(); cur = x.id; store.set('cur', cur); render(); start(); } }, `לסל ב${x.name}`, sum(x.sum)))),
           Sal.native && h('div', { className: 'cut' }, list.map((x) => h('button', { className: 'link', onclick: () => { shut(); leave(x.id); } }, `בלי ${x.name}`)))].filter(Boolean));

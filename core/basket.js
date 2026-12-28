@@ -60,5 +60,24 @@
     if (saving <= 0) return null;
     return { sum, saving, parts: parts.map((p) => ({ count: p.count, sum: +p.sum.toFixed(2) })) };
   }
-  Sal.basket = { total, compare, uneven, split };
+  // השוואה חלקית: רק פריטים שנמצאו, נבחרו ומתומחרים בכל הרשתות, ובאותה אריזה
+  // (skip = שאילתות ש-uneven סימנה). ככה סל שחסר בו מוצר לא נראה זול, ועדיין
+  // אפשר להכריע על החלק המשותף. null כשאין חלק משותף, או כשהכול משותף
+  // (אז ההשוואה המלאה כבר מכריעה). lists מיושרות לפי מיקום הפריט.
+  function common(lists, skip = []) {
+    if (lists.length < 2 || !lists[0].length) return null;
+    const odd = new Set(skip), sums = lists.map(() => 0);
+    let count = 0;
+    for (let i = 0; i < lists[0].length; i++) {
+      const rows = lists.map((l) => l[i]);
+      if (rows.some((r) => !r?.on || !r.pick || !priced(r)) || odd.has(rows[0].item?.query)) continue;
+      rows.forEach((r, j) => { sums[j] += r.pick.price * r.qty; });
+      count++;
+    }
+    if (!count || count === lists[0].length) return null;
+    const rounded = sums.map((s) => +s.toFixed(2)), order = [...rounded].sort((a, b) => a - b);
+    const win = order[0] < order[1] ? rounded.indexOf(order[0]) : -1;
+    return { count, total: lists[0].length, sums: rounded, win, gap: +(order[1] - order[0]).toFixed(2) };
+  }
+  Sal.basket = { total, compare, uneven, split, common };
 })();
