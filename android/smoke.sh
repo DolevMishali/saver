@@ -34,7 +34,7 @@ print(best[1], best[2]) if best else sys.exit(1)
 PY
   ) && adb shell input tap "$1" "$2"
 }
-tap 'לחם' || finish error 'no quick-add button.'
+tap 'אבוקדו' || finish error 'no quick-add button.'
 # both store cards show up even when the stores refuse this address
 until_seen 'השוואה' 20 || finish error 'adding a product did not show the stores.'
 for shop in 'שופרסל' 'רמי לוי'; do grep -q "$shop" smoke/ui.xml || finish error "missing store: $shop."; done
