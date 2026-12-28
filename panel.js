@@ -3,7 +3,7 @@
   if (document.getElementById('sal-auto')) return;
   const app = !!Sal.app;   // דף אפליקציה מלא, לעומת פאנל בתוך אתר הרשת
   const { parse } = Sal.parser, { rank, quantity, step, portions, packPrice, packSize, key } = Sal.matcher;
-  const { ask, alias, recall, remember } = Sal.clarify, { compare, uneven, split, common } = Sal.basket;
+  const { ask, alias, recall, remember } = Sal.clarify, { compare, uneven, split, common, variants } = Sal.basket;
 
   const store = globalThis.chrome?.storage?.local
     ? { get: async (k) => (await chrome.storage.local.get(k))[k], set: (k, v) => chrome.storage.local.set({ [k]: v }) }
@@ -460,9 +460,14 @@
         title.textContent = win ? `${win.name} זול ב-${money(gap)}` : fair ? 'אותו מחיר' : 'אי אפשר להכריע';
         sub.textContent = fair ? 'אותם מוצרים ואותן אריזות. לפני מבצעים ומשלוח.' : ids.some(loading) ? 'עוד מחפש מוצרים…' : ids.some((id) => lostIn(id).length) ? 'יש מוצר שלא נמצא באחת הרשתות.' : ids.some((id) => openIn(id).length) ? 'יש מוצר שעוד לא בחרתם.' : odd.length ? `הכמות שונה בין הרשתות: ${odd.join(', ')}.` : 'יש מוצרים שהמחיר שלהם נקבע רק בשקילה.';
         grid.replaceChildren(...items.map((e) => {
-          const rows = ids.map((id) => e.rows[id]), costs = rows.map((r) => (r?.on ? cost(r) : null)), min = !odd.includes(e.item.query) && costs.every((c) => c != null) && new Set(costs).size > 1 ? Math.min(...costs) : null, r = e.rows[cur];
-          return h('div', { className: 'grid r', style: cols }, h('span', {}, h('span', { className: 'name' }, r?.on ? r.pick.name : e.item.query), r?.on && h('span', { className: 'sub' }, kg(r) ? weight(r.qty) : r.qty > 1 ? `${r.qty} יחידות` : r.pick.unit)),
-            rows.map((x, i) => h('span', { className: costs[i] != null && costs[i] === min ? 'cost win' : 'cost' }, !x ? '…' : !x.pick || !x.pick.inStock ? 'אין' : x.twin ? '–' : !x.on ? '?' : costs[i] == null ? 'בשקילה' : (about(x) ? 'כ-' : '') + costs[i].toFixed(2))));
+          const rows = ids.map((id) => e.rows[id]), costs = rows.map((r) => (r?.on ? cost(r) : null)), isOdd = odd.includes(e.item.query), r = e.rows[cur], vs = variants(rows);
+          // אריזות שונות: הזול נקבע לפי מחיר מנורמל (ל-100 גרם/לליטר), לא לפי מחיר האריזה
+          const pers = vs?.map((v) => v?.per), perWin = isOdd && pers?.every((p) => p && p.base === pers[0].base) && new Set(pers.map((p) => p.value)).size > 1 ? Math.min(...pers.map((p) => p.value)) : null;
+          const min = !isOdd && costs.every((c) => c != null) && new Set(costs).size > 1 ? Math.min(...costs) : null;
+          return h('div', { className: 'grid r', style: cols }, h('span', {}, h('span', { className: 'name' }, vs || !r?.on ? e.item.query : r.pick.name), !vs && r?.on && h('span', { className: 'sub' }, kg(r) ? weight(r.qty) : r.qty > 1 ? `${r.qty} יחידות` : r.pick.unit),
+            // נבחר מוצר אחר באחת הרשתות: אומרים מה נבחר בכל אחת, ולא רק ברשת הנוכחית
+            vs && vs.map((v, i) => v && h('span', { className: 'sub' }, `${chain(ids[i]).name}: ${v.name}${v.unit ? ` · ${v.unit}` : ''}${isOdd && v.per ? ` · ${money(v.per.value)} ל${v.per.base}` : ''}`))),
+            rows.map((x, i) => h('span', { className: (costs[i] != null && costs[i] === min) || (perWin != null && pers[i].value === perWin) ? 'cost win' : 'cost' }, !x ? '…' : !x.pick || !x.pick.inStock ? 'אין' : x.twin ? '–' : !x.on ? '?' : costs[i] == null ? 'בשקילה' : (about(x) ? 'כ-' : '') + costs[i].toFixed(2))));
         }));
         // פיצול שווה רק כשהחיסכון גדול מדמי משלוח נוספים אפשריים
         const sp = fair ? split(ids.map((id) => items.map((e) => e.rows[id]))) : null;

@@ -92,6 +92,20 @@ assert.deepEqual(common([[pricedRow(10), pricedRow(20)], [pricedRow(10), row(pac
 const named = (q, price) => ({ ...pricedRow(price), item: { query: q } });
 assert.deepEqual(common([[named('חלב', 7), named('לחם', 8)], [named('חלב', 14), named('לחם', 9)]], ['חלב']),
   { count: 1, total: 2, sums: [8, 9], win: 0, gap: 1 }); // אריזות שונות לא נכללות
+// שקיפות בהשוואה: מה נבחר בכל רשת, ומחיר מנורמל כשאריזות שונות
+const { perUnit, variants } = globalThis.Sal.basket;
+assert.deepEqual(perUnit(P('a', 'חלב', 7, 'BY_UNIT', '1 ליטר')), { value: 7, base: 'ליטר' });
+assert.deepEqual(perUnit(P('a', 'חלב', 13, 'BY_UNIT', '2 ליטר')), { value: 6.5, base: 'ליטר' });
+assert.deepEqual(perUnit(P('a', 'גבינה', 18, 'BY_UNIT', '200 גרם')), { value: 9, base: '100 גרם' });
+assert.deepEqual(perUnit(P('a', 'עגבנייה', 6.9, 'BY_WEIGHT', '')), { value: .69, base: '100 גרם' }); // מחיר לק"ג
+assert.equal(perUnit(P('a', 'ביצים', 14, 'BY_UNIT', '12 יחידות')), null); // אין גודל אריזה
+assert.equal(perUnit(P('a', 'חלב', null, 'BY_UNIT', '1 ליטר')), null);
+assert.equal(variants([row(P('a', 'חלב 3%', 7, 'BY_UNIT', '1 ליטר'), 1), row(P('b', 'חלב 3%', 7.5, 'BY_UNIT', '1000 מ"ל'), 1)]), null); // אותו מוצר, אותה אריזה
+assert.deepEqual(variants([row(P('a', 'חלב 3% תנובה', 7, 'BY_UNIT', '1 ליטר'), 1), row(P('b', 'חלב 3% טרה', 13, 'BY_UNIT', '2 ליטר'), 1)]),
+  [{ name: 'חלב 3% תנובה', unit: '1 ליטר', per: { value: 7, base: 'ליטר' } }, { name: 'חלב 3% טרה', unit: '2 ליטר', per: { value: 6.5, base: 'ליטר' } }]);
+assert.equal(variants([row(milk, 1), row(null, 1, null, false)]), null); // בחירה אחת בלבד
+assert.deepEqual(variants([row(P('a', 'לחם אחיד', 7, 'BY_UNIT', '750 גרם'), 1), row(null, 1, null, false), row(P('c', 'לחם מלא', 13, 'BY_UNIT', '700 גרם'), 1)]).map((v) => v?.name ?? null),
+  ['לחם אחיד', null, 'לחם מלא']); // רשת בלי בחירה נשארת null במקומה
 assert.equal(globalThis.Sal.registry.length, 6); assert.ok(globalThis.Sal.registry.every((c) => !c.ready));
 // מתכונים: שורות אמיתיות מאתרי מתכונים
 const { ingredients, link } = globalThis.Sal.recipe, ing = (...l) => ingredients(l).map((i) => i.line);

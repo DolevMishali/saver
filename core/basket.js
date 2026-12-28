@@ -79,5 +79,26 @@
     const win = order[0] < order[1] ? rounded.indexOf(order[0]) : -1;
     return { count, total: lists[0].length, sums: rounded, win, gap: +(order[1] - order[0]).toFixed(2) };
   }
-  Sal.basket = { total, compare, uneven, split, common };
+  // מחיר מנורמל להשוואה בין אריזות: ל-100 גרם או לליטר, מחושב מהאריזה עצמה
+  // (ppu של הרשתות בפורמטים שונים, אז לא סומכים עליו בין רשתות).
+  // מחיר BY_WEIGHT/BY_PACKAGE הוא לק"ג. null כשאין מחיר או גודל אריזה ידוע.
+  function perUnit(pick) {
+    if (!pick || pick.price == null) return null;
+    if (pick.method === 'BY_WEIGHT' || pick.method === 'BY_PACKAGE') return { value: +(pick.price / 10).toFixed(2), base: '100 גרם' };
+    const s = Sal.matcher.packSize(pick.unit);
+    if (!s || !s.value) return null;
+    return s.unit === 'g' ? { value: +(pick.price / s.value * 100).toFixed(2), base: '100 גרם' } : { value: +(pick.price / s.value * 1000).toFixed(2), base: 'ליטר' };
+  }
+  // מה באמת נבחר בכל רשת לפריט אחד (rows מיושרות לפי רשת). מחזיר null כשכל
+  // הרשתות בחרו אותו מוצר באותה אריזה ("1 ליטר" = "1000 מ\"ל"), אחרת מערך
+  // מיושר: { name, unit, per } או null לרשת בלי בחירה. ככה מחיר נמוך לא
+  // מסתיר מוצר אחר.
+  function variants(rows) {
+    const picks = rows.map((r) => (r?.on && r.pick ? r.pick : null)), found = picks.filter(Boolean);
+    if (found.length < 2) return null;
+    const sig = (p) => { const s = Sal.matcher.packSize(p.unit); return Sal.matcher.key(p.name) + '|' + (s ? s.value + s.unit : String(p.unit ?? '')); };
+    if (new Set(found.map(sig)).size < 2) return null;
+    return picks.map((p) => (p ? { name: p.name, unit: p.unit ?? '', per: perUnit(p) } : null));
+  }
+  Sal.basket = { total, compare, uneven, split, common, perUnit, variants };
 })();
