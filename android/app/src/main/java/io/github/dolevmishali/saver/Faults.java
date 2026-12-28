@@ -79,7 +79,7 @@ final class Faults {
         }
     }
 
-    /** What ended the app since the last call, oldest first. Each event is returned once. */
+    /** What ended the app since the last call. Each event is returned once, and the log sorts them by time. */
     static synchronized JSONArray take(Context c) {
         JSONArray out = new JSONArray();
         File f = file(c);
