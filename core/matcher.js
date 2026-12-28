@@ -31,7 +31,8 @@
     let s = hit * 50 - rank * .6 + (head ? 15 : 0) - Math.min(extra.length, 4) * 2;
     if (!extra.length && hit === 1) s += 22;
     if (qRaw.every((t) => nRaw.includes(t))) s += 4;
-    s -= extra.filter((w) => SPECIAL.includes(w)).length * 9;
+    const special = extra.filter((w) => SPECIAL.includes(w)).length;
+    s -= special * 9;
     if (p.method === 'BY_WEIGHT') s += item.size?.unit === 'g' ? 14 : isProduce(item, p) || MEAT.test(p.name) ? 8 : -8;
     if (p.produce && (/ירק|פיר/.test(item.group ?? '') || PRODUCE.has(key(item.query)))) s += 20;
     if (item.size && p.method === 'BY_UNIT') {
@@ -41,7 +42,7 @@
     if (!p.inStock) s -= 100;
     // מוצר זכור שאזל לא חוסם את השורה: תחליף ודאי במלאי ינצח אותו, אבל תחליף חלש לא.
     if (remembered === p.code) s += p.inStock ? 200 : 60;
-    return { score: s, fit: hit === 1, sure: hit === 1 && head && p.inStock };
+    return { score: s, fit: hit === 1, sure: hit === 1 && head && p.inStock, special };
   }
 
   function rank(item, products, { cheap = false, remembered = null } = {}) {
@@ -52,9 +53,14 @@
     if (usualSize) list.sort((a, b) => b.score - a.score);
     const top = list[0];
     if (cheap && top?.sure && top.code !== remembered) {
-      const peers = list.filter((p) => p.sure && p.score >= top.score - 14 && p.ppuBase === top.ppuBase && p.ppu > 0);
+      // "הכי זול" לא קופץ לגרסה מיוחדת שלא ביקשו (חריף, אורגני...), ולא מחליף
+      // את המתאים ביותר בשביל פער זניח. כשכן מחליפים, מסמנים למה, כדי שזה לא יהיה בשקט.
+      const peers = list.filter((p) => p.sure && p.special === top.special && p.score >= top.score - 14 && p.ppuBase === top.ppuBase && p.ppu > 0);
       const best = peers.sort((a, b) => a.ppu - b.ppu)[0];
-      if (best && best.ppu < top.ppu) list.unshift(...list.splice(list.indexOf(best), 1));
+      if (best && best !== top && best.ppu <= top.ppu * .97) {
+        best.cheaper = { than: top.name, pct: Math.round((1 - best.ppu / top.ppu) * 100) };
+        list.unshift(...list.splice(list.indexOf(best), 1));
+      }
     }
     return list;
   }

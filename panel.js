@@ -263,7 +263,7 @@
     if (!r.pick.inStock) return [`אזל ${inStore(cur)}`, 1];
     if (r.twin) return ['כבר ברשימה, בשורה אחרת', 1];
     if (!r.on) return [r.substitute ? `${r.substitute}. לא בטוח שזה התחליף` : 'לא בטוח שזה המוצר', 1];
-    const p = r.pick; return [[r.substitute && `${r.substitute}, נבחר תחליף`, kg(r) ? '' : p.unit, kg(r) && r.qty === 1 ? '' : costText(r), kg(r) && p.price != null ? `${money(p.price)} לק"ג` : ''].filter(Boolean).join(', '), r.substitute ? 1 : 0];
+    const p = r.pick; return [[r.substitute && `${r.substitute}, נבחר תחליף`, p.cheaper && `הכי זול ליחידה, ${p.cheaper.pct}% פחות מ${p.cheaper.than}`, kg(r) ? '' : p.unit, kg(r) && r.qty === 1 ? '' : costText(r), kg(r) && p.price != null ? `${money(p.price)} לק"ג` : ''].filter(Boolean).join(', '), r.substitute ? 1 : 0];
   }
   const isLoose = (r) => r.pick && !r.pick.produce && !r.item.size && r.options.some((o) => o.fit && o.inStock && o.method === 'BY_WEIGHT' && !o.produce);
   // השאלה הבאה על הפריט, אם יש: סוג, מוצר לא ודאי, או כמות במעדנייה
@@ -285,6 +285,7 @@
 
   function choose(e, r, p, extra = {}) {
     const old = { qty: r.qty, method: r.method };
+    delete p.cheaper;
     Object.assign(r, { note: null, pick: p, learned: false, chosen: true, error: null, substitute: null }, quantity(r.item, p));
     if (r.touched && old.method === r.method && step(p, r.method) === 1) r.qty = Math.ceil(old.qty);
     Object.assign(r, extra); e.open = null; learn(ids.find((id) => e.rows[id] === r), e.item.query, r); settle();

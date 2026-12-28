@@ -31,6 +31,14 @@ assert.equal(rank(parse('חלב 3%')[0], [P('m2', 'חלב 3% טרה', 7.4, 'BY_U
 assert.equal(rank(parse('חלב 3%')[0], [{ ...milkOos, inStock: true }, P('m2', 'חלב 3% טרה', 6.9, 'BY_UNIT', '1 ליטר')], { remembered: 'm1' })[0].code, 'm1');
 assert.equal(rank(parse('חלב 3%')[0], [P('m1', 'חלב 3% בקרטון', 7.2, 'BY_UNIT', '1 ליטר', { inStock: false }), P('m4', 'חלב 3% בקרטון גדול', 13.4, 'BY_UNIT', '2 ליטר'), P('m2', 'חלב 3% טרה', 7.4, 'BY_UNIT', '1 ליטר')], { remembered: 'm1' })[0].code, 'm2');
 assert.equal(rank(parse('עגבנייה')[0], [P('x', 'עגבניות שרי', 9, 'BY_UNIT', ''), P('y', 'עגבניה', 9, 'BY_WEIGHT', '')])[0].code, 'y');
+// "הכי זול": לא קופץ לגרסה מיוחדת שלא ביקשו, לא מחליף בשביל פער זניח, ומסמן כשכן החליף
+const cheapMilk = (code, name, ppu) => P(code, name, ppu, 'BY_UNIT', '1 ליטר', { ppu, ppuBase: 'ליטר' });
+assert.equal(rank(parse('חלב 3%')[0], [cheapMilk('a', 'חלב 3% תנובה', 7), cheapMilk('b', 'חלב 3% אורגני', 5)], { cheap: true })[0].code, 'a');
+assert.equal(rank(parse('חלב 3%')[0], [cheapMilk('a', 'חלב 3% תנובה', 7), cheapMilk('b', 'חלב 3% טרה', 6.9)], { cheap: true })[0].code, 'a');
+const cheapPick = rank(parse('חלב 3%')[0], [cheapMilk('a', 'חלב 3% תנובה', 7), cheapMilk('b', 'חלב 3% טרה', 6)], { cheap: true })[0];
+assert.equal(cheapPick.code, 'b'); assert.deepEqual(cheapPick.cheaper, { than: 'חלב 3% תנובה', pct: 14 });
+assert.equal(rank(parse('חלב 3% אורגני')[0], [cheapMilk('a', 'חלב 3% אורגני תנובה', 8), cheapMilk('b', 'חלב 3% אורגני טרה', 7)], { cheap: true })[0].code, 'b'); // ביקשו אורגני: מותר
+assert.equal(rank(parse('חלב 3%')[0], [cheapMilk('a', 'חלב 3% תנובה', 7), cheapMilk('b', 'חלב 3% טרה', 6)], { cheap: true, remembered: 'a' })[0].code, 'a'); // זכור לא מוחלף
 const milk = P('m', 'חלב', 7, 'BY_UNIT', '1 ליטר'), eggs = P('e', 'ביצים L', 14, 'BY_UNIT', '12 יחידות');
 assert.equal(quantity(parse('2 ליטר חלב')[0], milk).qty, 2); assert.equal(quantity(parse('12 ביצים')[0], eggs).qty, 1); assert.equal(quantity(parse('2 ביצים')[0], eggs).qty, 2);
 assert.deepEqual(quantity(parse('3 פלפל')[0], pep[1]), { qty: 3, method: 'BY_UNIT' }); assert.deepEqual(quantity(parse('חצי קילו פלפל')[0], pep[1]), { qty: .5, method: 'BY_WEIGHT' });
