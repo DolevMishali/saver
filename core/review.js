@@ -81,7 +81,7 @@
     const there = others.filter((o) => o.row?.pick?.inStock && certain(o.row)), also = there.length ? ` יש ב${there.map((o) => o.name).join(' וב')}.` : '';
     if (r.packIssue) return [{kind:'pack',text:r.packIssue}];
     if (r.error && !p) return [{ kind: 'error', text: r.error }];
-    if (!p) return [{ kind: 'missing', text: `${r.only ? `${r.substitute}, וביקשתם רק אותו.` : `לא נמצא ב${shop}.`}${also}` }];
+    if (!p) return [{ kind: 'missing', text: `${r.only ? `${r.substitute}, וביקשתם רק אותו.` : `לא נמצאה התאמה בחיפוש ב${shop}.`}${also}` }];
     if (!p.inStock) return [{ kind: 'out', text: `אזל ב${shop}${r.only ? ', וביקשתם רק אותו' : ''}.${also}` }];
     if (r.twin) return [{ kind: 'twin', text: `זה אותו מוצר כמו "${r.twin.item.query}", והוא ייכנס רק פעם אחת.` }];
     if (r.substitute && !r.granted && !r.chosen) add('substitute', `${r.substitute}. זה התחליף שמצאתי.`);

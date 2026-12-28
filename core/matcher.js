@@ -6,7 +6,23 @@
   const SPECIAL = ['חריף', 'אורגני', 'אורגנית', 'בייבי', 'נטול', 'ללא', 'דל', 'מועשר', 'סויה', 'שקדים', 'טבעוני', 'לח', 'תחליב', 'סבון', 'חומץ', 'מיובש', 'קפוא', 'קפואים', 'בטעם', 'ממרח', 'רוטב', 'אבקת', 'מיני', 'צילי', 'שוקו', 'לתינוק', 'לכלב', 'לחתול', 'עיזים', 'כבשים'].map(stem);
   const FILLER = new Set(['פרוסות', 'פרוסה', 'פרוס', 'מארז', 'חבילת', 'ארוז', 'ארוזה', 'ארוזות', 'ארוזים', 'טרי', 'טריה', 'טרייה', 'טריות', 'רמי', 'לוי', 'רמילוי', 'מהדרין', 'בד"צ', 'קרטון', 'שומן'].map(stem));
   // שם של ירק או פרי לבדו: הכוונה לטרי, לא לתבלין או לשימורים.
-  const PRODUCE = new Set(['מלפפון', 'עגבנייה', 'פלפל', 'בצל', 'גזר', 'לימון', 'תפוח אדמה', 'תפוח', 'תפוח עץ', 'בננה', 'חסה', 'כרוב', 'חציל', 'קישוא', 'בטטה', 'שום', 'תפוז', 'אבוקדו', 'פטרוזיליה', 'כוסברה', 'שמיר', 'נענע', 'פטריות', 'סלרי', 'ברוקולי', 'כרובית', 'דלעת', 'סלק', 'פלפל אדום', 'פלפל ירוק', 'פלפל צהוב'].map(key));
+  const PRODUCE = new Set(['מלפפון', 'עגבנייה', 'פלפל', 'בצל', 'גזר', 'לימון', 'תפוח אדמה', 'תפוח', 'תפוח עץ', 'בננה', 'תות', 'אגס', 'אפרסק', 'מנגו', 'ענבים', 'אבטיח', 'חסה', 'כרוב', 'חציל', 'קישוא', 'בטטה', 'שום', 'תפוז', 'אבוקדו', 'פטרוזיליה', 'כוסברה', 'שמיר', 'נענע', 'פטריות', 'סלרי', 'ברוקולי', 'כרובית', 'דלעת', 'סלק', 'פלפל אדום', 'פלפל ירוק', 'פלפל צהוב'].map(key));
+
+  // Guard the candidate list itself. Low-confidence candidates are still selectable in review.
+  const freshRequest = query => PRODUCE.has(key(query));
+  const processed = /(?:^|\s)(?:בטעם|מעדן|יוגורט|משקה|מיץ|שייק|מחית|רסק|רוטב|ממרח|אבקת?|תבלין|שימורי[ם]?|כבוש\S*|חמוצ\S*|מיובש\S*|קפוא\S*|קפואה|ציפס|חטיף|עוג\S*|גליד\S*|סוכריות|שוקולד|סבון|שמפו)(?=\s|$)/;
+  const freshWords = new Set('טרי טריה טרייה טריות טריים אורגני אורגנית אורגניות אורגניים מארז חבילה אשכול ארוז ארוזה ארוזות מובחרת מובחרות צהובה צהובות ירוקה ירוקות בשלה בשלות קטנה קטנות גדולה גדולות פרימיום ישראל ישראלי ישראלית ישראליות מקומית מקומיות מיני רמי לוי שופרסל מהדרין במשקל לפי משקל לקג קג קילו גרם יח יחידה יחידות כ'.split(' '));
+  function freshMatch(query,p) {
+    if (!freshRequest(query)) return true;
+    const q = key(query), raw = words(p.name).map(w=>w.replace(/["']/g,''));
+    if (processed.test(raw.join(' '))) return false;
+    const names = raw.filter(w=>!freshWords.has(w) && !/^\d+(?:[.]\d+)?(?:גרם|קג)?$/.test(w)).map(stem);
+    const name = names.join(' ');
+    if (name === q) return true;
+    if (q === key('בננה') || !name.startsWith(q+' ')) return false;
+    if (q === key('תפוח') && names[1] === stem('אדמה')) return false;
+    return p.produce === true || p.method === 'BY_WEIGHT' || ['עגבניות שרי','תפוח עץ','בצל יבש','פלפל מתוק'].map(key).includes(name);
+  }
 
   const isProduce = (item, p) => p.produce || PRODUCE.has(key(item.query));
   const MEAT = /עוף|בשר|בקר|הודו|סלמון|דג|פילה|שניצל|כבש|טחון|סטייק|פרגית/;
@@ -119,8 +135,9 @@
     return { score: s, fit: hit === 1, sure: hit === 1 && head && p.inStock && (!shun || remembered === p.code), special, liked: wanted.length, shun };
   }
 
-  function rank(item, products, { cheap = false, remembered = null, prefs = null } = {}) {
-    const wish = wishes(prefs), list = products.map((p, i) => ({ ...p, ...score(item, p, i, remembered, wish) })).sort((a, b) => b.score - a.score);
+  function rank(item, products, { cheap = false, remembered = null, prefs = null, intent = item.query } = {}) {
+    const eligible = freshRequest(intent) ? products.filter(p=>freshMatch(intent,p)) : products;
+    const wish = wishes(prefs), list = eligible.map((p, i) => ({ ...p, ...score(item, p, i, remembered, wish) })).sort((a, b) => b.score - a.score);
     // תחליף לזכור שאזל: מעדיפים אריזה באותו גודל, לא כפולה במחיר כפול.
     const usual = list.find((p) => p.code === remembered), usualSize = usual && !usual.inStock ? packSize(usual.unit) : null;
     if (usualSize) for (const p of list) { const s = p.inStock && packSize(p.unit); if (s && s.unit === usualSize.unit && s.value !== usualSize.value) p.score -= 25; }
@@ -179,5 +196,5 @@
     const s = fixedStep(p, r.method);
     return s ? { ...r, qty: +(Math.max(1, Math.ceil(r.qty / s - 1e-6)) * s).toFixed(3) } : r;
   }
-  Sal.matcher = { packPlan, detail, packLabel, rank, quantity, step, portions, packPrice, packSize, packUnits, specials, FILLER, key };
+  Sal.matcher = { freshMatch, freshRequest, packPlan, detail, packLabel, rank, quantity, step, portions, packPrice, packSize, packUnits, specials, FILLER, key };
 })();

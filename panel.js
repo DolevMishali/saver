@@ -67,11 +67,13 @@
   function setPolicy(query, policy) { if (policy || prefs.policy) policies[key(query)] = policy ?? 'ask'; else delete policies[key(query)]; store.set('policy', policies); paint(); }
   const rowsOf = (id) => items.map((e) => e.rows[id]).filter(Boolean);
 
-  async function find(id, item, query, code) { return rank({ ...item, query }, await chain(id).search(query), { cheap: cheapest, remembered: code, prefs }); }
+  async function find(id, item, query, code) { return rank({ ...item, query }, await chain(id).search(query), { cheap: cheapest, remembered: code, prefs, intent:item.query }); }
   const produceForms = ['בננה בננות','עגבנייה עגבניות','מלפפון מלפפונים','תפוח תפוחים','גזר גזרים','בצל בצלים','לימון לימונים','פלפל פלפלים','תפוז תפוזים'].map(pair=>pair.split(' '));
   async function lookup(id, item, saved) {
-    const known = saved?.chosen ? { query:saved.search, code:saved.code } : prefs.remember === false ? null : recall(await memory(id), item.query), t0 = Date.now();
+    let known = saved?.chosen ? { query:saved.search, code:saved.code } : prefs.remember === false ? null : recall(await memory(id), item.query), t0 = Date.now();
     try {
+      if (known && Sal.matcher.freshRequest(item.query) &&
+          (key(known.query)!==key(item.query) || (known.name && !Sal.matcher.freshMatch(item.query,known)))) known=null;
       let search = known?.query ?? alias(item.query) ?? item.query, options = await find(id, item, search, known?.code);
       if (!options.length && search !== item.query) { search = item.query; options = await find(id, item, search); }
       const alternate = produceForms.find(pair=>pair.includes(item.query))?.find(q=>q!==item.query);
@@ -80,12 +82,6 @@
         if (more.some(p=>p.sure && (p.produce || p.method==='BY_WEIGHT')) || !options.length) {
           search = alternate;
           options = more;
-        }
-      }
-      if (alternate) {
-        // Don't silently turn a fresh fruit request into a banana snack.
-        for (const p of options) {
-          if (!p.produce && p.method==='BY_UNIT' && key(p.name)!==key(item.query)) p.sure=false;
         }
       }
       if (!options.length) Sal.log.fault('search', { kind: 'notfound', store: id, item: { q: search } });
@@ -350,7 +346,7 @@
     if (r.error) return 'החיפוש נכשל';
     if (r.skip) return 'דילגתם על המוצר';
     if (r.packIssue) return r.packIssue;
-    if (!r.pick) return 'לא נמצאה התאמה בחיפוש';
+    if (!r.pick) return Sal.matcher.freshRequest(r.item.query) ? 'לא נמצאה התאמה לתוצרת טרייה' : 'לא נמצאה התאמה בחיפוש';
     if (!r.pick.inStock) return 'לא זמין בסניף שנבדק';
     if (r.twin) return 'כבר נכלל בשורה אחרת';
     if (!r.on) return 'דרושה בחירה';
@@ -866,11 +862,11 @@
     const todo = items.filter((e) => e.rows[id]?.on).reverse().map((e) => ({ e, r: e.rows[id] }));
     const was0 = new Map(todo.map(({ r }) => [r, r.pick.price])); todo.forEach(({ r }) => { r.busy = true; }); paint();
     await Promise.all(todo.map(({ e, r }) => lane(id, async () => {
-      const found = await chain(id).search(r.search).catch((x) => { Sal.log.fault('search', { store: id, item: e.item.query, error: x, signedIn: true }); return []; }), p = found.find((o) => o.code === r.pick.code), was = r.pick;
+      const found = await chain(id).search(r.search).catch((x) => { Sal.log.fault('search', { store: id, item: e.item.query, error: x, signedIn: true }); return []; }), p = found.find((o) => o.code === r.pick.code && Sal.matcher.freshMatch(e.item.query,o)), was = r.pick;
       if (p && (p.price !== was.price || p.inCart != null || !p.inStock)) Sal.log.step('fill', { kind: 'changed', store: id, inCart: p.inCart, inStock: p.inStock, priceMoved: p.price !== was.price });
       if (p?.inStock) { r.was = was0.get(r); Object.assign(r.pick, { price: p.price, inCart: p.inCart }); }
       else if (found.length) {   // אזל או נעלם בחשבון: אותה מדיניות תחליף כמו בחיפוש רגיל
-        const options = rank({ ...e.item, query: r.search }, found, { cheap: cheapest, remembered: was.code, prefs });
+        const options = rank({ ...e.item, query: r.search }, found, { cheap: cheapest, remembered: was.code, prefs, intent:e.item.query });
         const d = decide(options, { known: { ...was }, policy: policyOf(e.item.query) });
         Object.assign(r, { options, chosen: false, okay: null, was: null }, d, d.pick && d.pick.code !== was.code ? quantity(e.item, d.pick) : {});
       }

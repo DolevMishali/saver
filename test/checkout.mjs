@@ -122,3 +122,16 @@ test('Rami Levy matches numeric and text branch IDs and distinguishes unreadable
   data={};
   await assert.rejects(search('בננה'),/לא ניתן לקרוא/);
 });
+
+test('fresh fruit excludes flavor matches from review, even for remembered codes',()=>{
+  const items=['דניאלה תות בננה 88 גרם','מעדן גמדים תות בננה 8*100 מ"ל','בננה מיובשת','בננה בטעם שוקולד','תות בננה','בננה קפואה'].map((name,i)=>({name,code:String(i),method:'BY_UNIT',inStock:true}));
+  for(const query of ['בננה','בננות']){
+    assert.deepEqual(rank({query},items,{remembered:'0'}),[]);
+    const fruit={name:'בננה טרייה לק"ג',code:'fruit',method:'BY_WEIGHT',inStock:true};
+    assert.deepEqual(rank({query},[...items,fruit],{remembered:'0'}).map(p=>p.code),['fruit']);
+    assert.deepEqual(rank({query:'דניאלה תות בננה'},items,{intent:query}),[]);
+  }
+  assert.equal(rank({query:'דניאלה תות בננה'},items)[0].code,'0');
+  assert.deepEqual(rank({query:'תותים'},items),[]);
+  assert.deepEqual(rank({query:'תפוחים'},[{name:'תפוח אדמה',method:'BY_WEIGHT'}]),[]);
+});

@@ -18,10 +18,16 @@ with sync_playwright() as pw:
  a.evaluate("""()=>{
    window.calls=[]; window.mode='error';
    const banana={name:'בננה',code:'1',price:10.9,produce:true,method:'BY_WEIGHT',inStock:true};
-   Sal.chains.shufersal.search=async q=>[banana];
+   const dairy=[{name:'דניאלה תות בננה 88 גרם',code:'d',method:'BY_UNIT',price:3.8,inStock:true},
+     {name:'מעדן גמדים תות בננה 8*100 מ"ל',code:'g',method:'BY_UNIT',price:18,inStock:true}];
+   const cucumber={...banana,name:'מלפפון',code:'2'};
+   Sal.chains.shufersal.search=async q=>q==='מלפפון'?[cucumber]:[banana];
    Sal.chains.ramilevy.search=async q=>{
      calls.push(q);
      if(mode==='error') throw new Error('אין תשובה מהאתר');
+     if(q==='מלפפון') return [cucumber];
+     if(mode==='dairy') return dairy;
+     if(mode==='mixed') return q==='בננות'?dairy:[...dairy,banana];
      if(mode==='snack') return [{...banana,name:'בננה מיובשת',produce:false,method:'BY_UNIT'}];
      if(mode==='empty'||q==='בננות') return [];
      return [{...banana,price:mode==='missing'?null:8.9,inStock:mode!=='stock',method:mode==='weigh'?'BY_PACKAGE':'BY_WEIGHT'}];
@@ -46,7 +52,7 @@ with sync_playwright() as pw:
  expect(a.locator('.source')).to_have_text('רמי לוי')
  a.locator('.main').click()
  a.screenshot(path=source.parent/'FoundBanana.png')
- for mode,reason in [('snack','דרושה בחירה'),('empty','לא נמצאה התאמה'),('missing','הרשת לא החזירה מחיר'),('stock','לא זמין בסניף'),('weigh','הסכום ייקבע בשקילה')]:
+ for mode,reason in [('snack','לא נמצאה התאמה'),('empty','לא נמצאה התאמה'),('missing','הרשת לא החזירה מחיר'),('stock','לא זמין בסניף'),('weigh','הסכום ייקבע בשקילה')]:
   click('ניקוי הרשימה')
   a.evaluate('m=>window.mode=m',mode)
   add('בננות')
@@ -54,5 +60,23 @@ with sync_playwright() as pw:
   click('השוואת מחירים')
   expect(a.locator('.offer').last).to_contain_text(reason)
   click('חזרה לרשימה')
+ click('ניקוי הרשימה')
+ a.evaluate("window.mode='mixed'")
+ add('בננות')
+ expect(rami).to_contain_text('10.90')
+ expect(a.locator('.row')).not_to_contain_text('דניאלה')
+ click('ניקוי הרשימה')
+ a.evaluate("window.mode='dairy'")
+ add('בננות, מלפפון')
+ expect(rami.filter(has_text='לא נמצאה התאמה לתוצרת טרייה')).to_have_count(1)
+ click('השוואת מחירים')
+ expect(a.locator('.offer').last).to_contain_text('בננות · לא נמצאה התאמה לתוצרת טרייה')
+ click('בדיקת הסל ברמי לוי')
+ expect(a.locator('.panel')).to_contain_text('לא נמצאה התאמה בחיפוש ברמי לוי')
+ expect(a.locator('.panel')).not_to_contain_text('דניאלה')
+ expect(a.locator('.panel')).not_to_contain_text('גמדים')
+ expect(a.get_by_text('אישור',exact=True)).to_have_count(0)
+ a.wait_for_timeout(350)
+ a.screenshot(path=source.parent/'ReviewBanana.png')
  assert not errors,errors
  print('Banana scenarios OK')
