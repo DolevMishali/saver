@@ -36,6 +36,7 @@
     return { id, name, needsLogin, checkoutUrl: '#',
       async loggedIn() { await wait(300); return inside; },
       login(done) { setTimeout(() => { inside = true; done(); }, 1200); },   // בהדגמה אין דף כניסה: מחקים כניסה מוצלחת
+      async logout() { await wait(300); inside = false; return true; },
       openCheckout() { Sal.demo.note(`כאן נפתח דף התשלום של ${name}. באפליקציה עצמה מזמינים ומשלמים שם, ואפשר לחזור לרשימה בכל רגע.`); },
       async search(query) {
         await wait(180 + Math.random() * 250);

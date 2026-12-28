@@ -59,7 +59,9 @@ return globalThis.Sal.chains[${JSON.stringify(id)}]})(),out:{}});s.chain[${JSON.
       N.load(id, guest ? origin + home : checkoutUrl); show(id, `הסל שלך ב${name}`);
       if (guest) { await wait(1200); await call('askLogin', true).catch(() => {}); }
     }
-    return { id, name, needsLogin, checkoutUrl, openCheckout, login, loggedIn, search: (...a) => call('search', ...a), add: (...a) => call('add', ...a) };
+    // יציאה: מוחקת את העוגיות והאחסון של אתר הרשת במכשיר, ובודקת מול האתר שזה הצליח.
+    async function logout() { N.signOut(id); await wait(800); return !(await loggedIn()); }
+    return { id, name, needsLogin, checkoutUrl, openCheckout, login, loggedIn, logout, search: (...a) => call('search', ...a), add: (...a) => call('add', ...a) };
   }
   const S = 'https://www.shufersal.co.il', R = 'https://www.rami-levy.co.il';
   Sal.chains.shufersal = native({ id: 'shufersal', name: 'שופרסל', origin: S, home: '/online/', needsLogin: true, loginUrl: `${S}/online/he/login`, checkoutUrl: `${S}/online/he/cart/cartsummary` });

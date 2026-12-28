@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import '../core/text.js'; import '../core/parser.js'; import '../core/matcher.js';
-import '../core/clarify.js'; import '../core/basket.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
+import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
 const cases = [
@@ -154,4 +155,90 @@ assert.match(art('משהו אחר').bg, /^#[0-9a-f]{6}$/);
 // ביצים: יחידות, לא תבניות
 const dozen = P('e', 'ביצים L', 14, 'BY_UNIT', '12 יחידות'), eggsOf = (t, more) => quantity({ ...parse(t)[0], ...more }, dozen).qty;
 assert.deepEqual([eggsOf('6 ביצים'), eggsOf('18 ביצים'), eggsOf('2 ביצים'), eggsOf('2 ביצים', { units: true }), eggsOf('13 ביצים', { units: true })], [1, 2, 2, 1, 2]);
+
+// ---- 0.8.0: העדפות, מדיניות תחליף, וסיבות לכרטיסיות ----
+const R = globalThis.Sal.review, U1 = (code, name, price, x = {}) => P(code, name, price, 'BY_UNIT', '1 ליטר', { ppuBase: 'ליטר', ...x });
+const first = (text, list, opts) => rank(parse(text)[0], list, opts)[0];
+// העדפה משנה את הדירוג, אבל רק בין מוצרים שמתאימים לבקשה
+const milks = [U1('a', 'חלב 3% בקרטון', 7), U1('b', 'חלב 3% אורגני', 9), U1('c', 'חלב 3% מהדרין', 7.5), U1('d', 'חלב 3% בקבוק', 8, { brand: 'תנובה' })];
+assert.equal(first('חלב 3%', milks).code, 'c');   // "מהדרין" הוא מילת מילוי בדירוג הרגיל
+assert.equal(first('חלב 3%', milks, { prefs: { organic: true } }).code, 'b');
+assert.equal(first('חלב 3%', milks, { prefs: { mehadrin: true } }).code, 'c');
+assert.equal(first('חלב 3%', milks, { prefs: { brands: 'אסם, תנובה' } }).code, 'd');
+assert.equal(first('חלב 3%', milks, { prefs: { brands: 'אסם' } }).code, 'c');
+assert.equal(first('חלב 3%', [U1('a', 'חלב 3%', 7), U1('w', 'משקה אורגני', 5)], { prefs: { organic: true } }).code, 'a');   // לא מתאים לבקשה
+assert.equal(first('לחם', [P('a', 'לחם אחיד', 7, 'BY_UNIT', ''), P('b', 'לחם מלא', 12, 'BY_UNIT', '')], { prefs: { whole: true } }).code, 'b');
+assert.equal(first('חלב', [U1('a', 'חלב 3%', 7), U1('b', 'חלב מלא', 7)], { prefs: { whole: true } }).code, 'a');   // חלב מלא אינו דגן מלא
+// "הכי זול" לא דורס העדפה, והמוצר הזכור לא מוחלף בגללה
+assert.equal(first('חלב 3%', [U1('a', 'חלב 3% אורגני', 9), U1('b', 'חלב 3%', 6)], { cheap: true, prefs: { organic: true } }).code, 'a');
+assert.equal(first('חלב 3%', milks, { remembered: 'a', prefs: { organic: true } }).code, 'a');
+// הימנעות: לא נבחר לבד, אלא אם ביקשו אותו במפורש
+const humus = [P('h', 'חומוס חריף', 9, 'BY_UNIT', '400 גרם'), P('n', 'חומוס עם צנובר', 11, 'BY_UNIT', '400 גרם')];
+assert.equal(first('חומוס', humus, { prefs: { nohot: true } }).code, 'n');
+assert.equal(first('חומוס', [humus[0]], { prefs: { nohot: true } }).sure, false);
+assert.equal(first('חומוס חריף', humus, { prefs: { nohot: true } }).code, 'h'); assert.equal(first('חומוס חריף', humus, { prefs: { nohot: true } }).sure, true);
+assert.equal(first('חומוס', humus, { prefs: { avoid: 'צנובר' } }).code, 'h');
+
+// מדיניות תחליף: לחיצות על הצ'יפים
+assert.deepEqual([R.toggle(null, 'brand'), R.toggle('brand', 'size'), R.toggle('brand+size', 'brand'), R.toggle('brand', 'only'), R.toggle('skip', 'skip'), R.toggle('only', 'ask')], ['brand', 'brand+size', 'size', 'only', null, null]);
+// הרגיל אזל: מה המדיניות מרשה
+const Y = (code, name, brand, unit, price, x = {}) => P(code, name, price, 'BY_UNIT', unit, { brand, ppuBase: 'ליטר', ...x });
+const usual = Y('u', 'חלב 3% תנובה', 'תנובה', '1 ליטר', 7, { inStock: false }), other = Y('o', 'חלב 3% טרה', 'טרה', '1 ליטר', 7.4), large = Y('l', 'חלב 3% תנובה', 'תנובה', '2 ליטר', 13.5), low = Y('w', 'חלב 1% טרה', 'טרה', '1 ליטר', 7);
+const known = { code: 'u', query: 'חלב 3%' }, pickOf = (policy, list, k = known, text = 'חלב 3%') => { const d = R.decide(rank(parse(text)[0], list, { remembered: k.code }), { known: k, policy }); return [d.pick?.code ?? null, d.granted, d.skip, d.only]; };
+assert.deepEqual(pickOf(null, [usual, other, large]), ['o', false, null, false]);          // ברירת המחדל: מציעים ושואלים
+assert.deepEqual(pickOf('brand', [usual, large, other]), ['o', true, null, false]);
+assert.deepEqual(pickOf('size', [usual, other, large]), ['l', true, null, false]);
+assert.deepEqual(pickOf('brand', [usual, large]), ['l', false, null, false]);              // רק אריזה אחרת: לא מה שהותר, ולכן שואלים
+assert.deepEqual(pickOf('only', [usual, other]), ['u', false, null, true]);
+assert.deepEqual(pickOf('skip', [usual, other]), ['u', false, 'policy', false]);
+assert.deepEqual(pickOf('skip', [other]), [null, false, 'policy', false]);
+assert.deepEqual(pickOf('brand', [{ ...usual, inStock: true }, other]), ['u', false, null, false]);   // יש במלאי: המדיניות לא חלה
+assert.deepEqual(pickOf('brand', [usual, low], known, 'חלב'), ['w', false, null, false]);  // אחוז שומן אחר הוא לא אותו מוצר
+assert.equal(R.allows('brand', usual, { ...other, price: 12, sure: true }), false);        // יקר בהרבה: שואלים
+assert.equal(R.allows('brand', usual, { ...other, sure: true }), true); assert.equal(R.allows('brand', usual, { ...other, sure: false }), false);
+assert.equal(R.allows('brand', usual, { ...other, name: 'חלב 3% טרה נטול לקטוז', sure: true }), false);
+assert.equal(R.allows('brand', Y('y', 'יוגורט תות', '', '200 גרם', 4), Y('z', 'יוגורט וניל', '', '200 גרם', 4, { sure: true })), false);   // טעם אחר
+// הרגיל נעלם מהתוצאות: הפרטים שנשמרו מספיקים כדי להחליט. זיכרון מגרסה קודמת בלי פרטים: שואלים.
+const kept = recall(remember({}, 'חלב 3%', 'u', 'חלב 3%', usual), 'חלב 3%');
+assert.deepEqual(kept, { code: 'u', query: 'חלב 3%', name: 'חלב 3% תנובה', brand: 'תנובה', unit: '1 ליטר', method: 'BY_UNIT', price: 7 });
+assert.deepEqual(pickOf('brand', [other], kept), ['o', true, null, false]); assert.deepEqual(pickOf('brand', [other], known), ['o', false, null, false]);
+
+// סיבות: שורה כמו שהממשק בונה, ורק חריגים מקבלים כרטיס
+const line = (text, list, { policy = null, mem = null, ...more } = {}) => { const item = parse(text)[0], options = rank(item, list, { remembered: mem?.code }), d = R.decide(options, { known: mem, policy }); const r = { item, search: item.query, options, ...d, paid: mem?.price ?? null, ...(d.pick ? quantity(item, d.pick) : {}), ...more }; r.on = R.certain(r) && r.pick.inStock && !r.skip; return r; };
+const S0 = { shop: 'שופרסל' }, kinds = (r, info = S0) => R.reasons(r, info).map((x) => x.kind);
+assert.deepEqual(kinds(line('חלב 3%', [other])), []);                                       // ברור: אין כרטיס
+assert.deepEqual(kinds(line('חלב', [other])), ['kind']); assert.deepEqual(kinds(line('חלב', [other], { mem: { code: 'o', query: 'חלב' } })), []);
+assert.deepEqual(kinds(line('מיץ תפוחים', [P('j', 'מיץ ענבים', 9, 'BY_UNIT', '1 ליטר')])), ['match']);
+assert.deepEqual(kinds(line('גבינה צהובה 15%', [loose])), ['amount']); assert.deepEqual(kinds(line('300 גרם גבינה צהובה 15%', [loose])), []);
+assert.deepEqual(kinds(line('חלב 3%', [])), ['missing']); assert.deepEqual(kinds(line('חלב 3%', [usual])), ['out']);
+assert.deepEqual(kinds(line('חלב 3%', [usual, other], { mem: known })), ['substitute']);
+assert.deepEqual(kinds(line('חלב 3%', [usual, other], { mem: known, policy: 'brand' })), []); assert.deepEqual(kinds(line('חלב 3%', [usual, other], { mem: known, policy: 'skip' })), []);
+assert.equal(line('חלב 3%', [usual, other], { mem: known, policy: 'skip' }).on, false);
+assert.match(R.reasons(line('חלב 3%', [usual, other], { mem: known, policy: 'only' }), { shop: 'שופרסל', others: [{ name: 'רמי לוי', row: line('חלב 3%', [other]) }] })[0].text, /וביקשתם רק אותו.*רמי לוי/);
+assert.deepEqual(kinds({ ...line('חלב 3%', [other]), twin: { item: { query: 'חלב' } } }), ['twin']);
+assert.deepEqual(kinds({ item: parse('חלב')[0], options: [], pick: null, error: 'החיפוש נכשל (403)' }), ['error']);
+// שתי אריזות שמתאימות באותה מידה
+const rice = (code, unit, price) => P(code, 'אורז לבן', price, 'BY_UNIT', unit);
+assert.deepEqual(kinds(line('אורז לבן', [rice('r1', '1 ק"ג', 9), rice('r5', '5 ק"ג', 39)])), ['close']); assert.deepEqual(kinds(line('5 קילו אורז לבן', [rice('r1', '1 ק"ג', 9), rice('r5', '5 ק"ג', 39)])), []);
+// הכי זול, כמות, משקל ומחיר
+const cheapRow = line('חלב 3%', [other]); cheapRow.pick = { ...cheapRow.pick, cheaper: { than: 'חלב 3% תנובה', pct: 14 } };
+assert.deepEqual(kinds(cheapRow), ['cheaper']); assert.deepEqual(kinds({ ...cheapRow, chosen: true }), []);
+assert.deepEqual(kinds(line('40 חלב 3%', [other])), ['qty']); assert.deepEqual(kinds(line('6 חלב 3%', [other])), []); assert.deepEqual(kinds({ ...line('40 חלב 3%', [other]), touched: true }), []);
+assert.deepEqual(kinds(line('500 גרם פסטה', [P('p', 'פסטה', 5, 'BY_UNIT', '350 גרם')])), ['qty']); assert.deepEqual(kinds(line('500 גרם פסטה', [P('p', 'פסטה', 5, 'BY_UNIT', '500 גרם')])), []);
+assert.deepEqual(kinds(line('חזה עוף', [P('c', 'חזה עוף', 40, 'BY_PACKAGE', '')])), ['weigh']);
+const dear = line('חלב 3%', [Y('x', 'חלב 3%', '', '1 ליטר', 16)]);
+assert.deepEqual(kinds(dear, { shop: 'שופרסל', others: [{ name: 'רמי לוי', row: line('חלב 3%', [other]) }] }), ['price']);
+assert.deepEqual(kinds(line('חלב 3%', [{ ...other, price: 12 }], { mem: { code: 'o', query: 'חלב 3%', price: 7.4 } })), ['price']); assert.deepEqual(kinds(line('חלב 3%', [other], { mem: { code: 'o', query: 'חלב 3%', price: 7 } })), []);
+assert.deepEqual(kinds(line('חלב 3%', [{ ...other, inCart: 3 }])), ['cart']); assert.deepEqual(kinds(line('3 חלב 3%', [{ ...other, inCart: 3 }])), []);
+// אישור תקף רק למה שהוצג: כמות אחרת, סיבה חדשה או מחיר שקפץ מחזירים את השאלה
+const asked = line('חלב', [other]); R.approve(asked, R.reasons(asked, S0)); assert.equal(R.pending(asked, S0).length, 0);
+asked.pick.inCart = 3; assert.deepEqual(R.pending(asked, S0).map((x) => x.kind), ['cart']); asked.pick.inCart = null;
+asked.qty = 2; assert.equal(R.pending(asked, S0).length, 1);
+// מספר הגרסה וסדר הקבצים זהים בכל מקום שמרכיב את הממשק
+const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), manifest = JSON.parse(file('manifest.json'));
+assert.equal(manifest.version, globalThis.Sal.version); assert.ok(file('android/app/build.gradle').includes(`versionName '${globalThis.Sal.version}'`));
+for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_scripts[0].js)], ['app.html', file('app.html')], ['build-assets', file('android/build-assets.mjs')], ['demo', file('demo/build.mjs')]]) {
+  const at = ['core/text.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/version.js', 'chains/registry.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'panel.js'].map((f) => text.indexOf(f));
+  assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), name);
+}
 console.log('ok');

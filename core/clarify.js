@@ -17,11 +17,14 @@
   const alias = (query) => ALIAS[key(query)] ?? null;
 
   // זיכרון: מפתח הפריט -> { code, query }. גרסה 0.1.0 שמרה רק מחרוזת של קוד.
+  // מ-0.8.0 נשמרים גם name, brand, unit, method ו-price, כדי למצוא תחליף ולזהות התייקרות גם כשהמוצר נעלם מהתוצאות.
+  const DETAILS = ['name', 'brand', 'unit', 'method', 'price'];
   function recall(mem, query) {
     const v = mem?.[key(query)];
     if (!v) return null;
-    return typeof v === 'string' ? { code: v, query } : { code: v.code ?? null, query: v.query || query };
+    return typeof v === 'string' ? { code: v, query } : { ...details(v), code: v.code ?? null, query: v.query || query };
   }
-  const remember = (mem, query, code, search = query) => { mem[key(query)] = { code: code ?? null, query: search }; return mem; };
+  const details = (p) => Object.fromEntries(DETAILS.filter((k) => p?.[k] != null).map((k) => [k, p[k]]));
+  const remember = (mem, query, code, search = query, product = null) => { mem[key(query)] = { ...details(product), code: code ?? null, query: search }; return mem; };
   Sal.clarify = { ask, alias, recall, remember };
 })();

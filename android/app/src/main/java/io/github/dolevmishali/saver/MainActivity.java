@@ -21,6 +21,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
+import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
@@ -221,6 +222,23 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().flush();
     }
 
+    /** Android has no "delete this site's cookies", so each one is replaced with an expired one, for every scope it may have been set with. */
+    private static void forgetCookies(String site) {
+        CookieManager jar = CookieManager.getInstance();
+        String host = Uri.parse(site).getHost(), base = host.substring(host.indexOf('.')); // www.store.co.il -> .store.co.il
+        for (String path : new String[] {"/", "/online", "/online/he", "/he", "/api"}) {
+            String all = jar.getCookie(site.substring(0, site.length() - 1) + path);
+            if (all == null) continue;
+            for (String c : all.split(";")) {
+                String gone = c.split("=", 2)[0].trim() + "=; Max-Age=0; Secure; Path=" + path;
+                jar.setCookie(site, gone);
+                jar.setCookie(site, gone + "; Domain=" + host);
+                jar.setCookie(site, gone + "; Domain=" + base);
+            }
+        }
+        jar.flush();
+    }
+
     private void closeShop() {
         hideShop();
         ui.evaluateJavascript("__saverClosed()", null);
@@ -320,6 +338,22 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void hide() {
             runOnUiThread(MainActivity.this::hideShop);
+        }
+
+        /** Forgets the store's sign-in on this device: its cookies and its site storage. The other store is untouched. */
+        @JavascriptInterface
+        public void signOut(String shop) {
+            String site = SITES.get(shop);
+            if (site == null) return;
+            runOnUiThread(() -> {
+                WebView old = shops.remove(shop);
+                if (old != null) {
+                    shopHolder.removeView(old);
+                    old.destroy(); // otherwise the open page writes its session back
+                }
+                forgetCookies(site);
+                WebStorage.getInstance().deleteOrigin(site.substring(0, site.length() - 1));
+            });
         }
 
         @JavascriptInterface

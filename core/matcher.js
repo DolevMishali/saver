@@ -21,9 +21,28 @@
   }
   const packUnits = (desc) => +(String(desc ?? '').match(/^\D{0,4}(\d+)\s*יחידות/)?.[1] ?? 0);
 
-  function score(item, p, rank, remembered) {
+  // גרסאות מיוחדות שכתובות בשם המוצר
+  const specials = (name) => [...new Set(words(name).map(stem).filter((w) => SPECIAL.includes(w)))].sort();
+
+  // ---- העדפות מההגדרות. נבדקות רק מול מה שכתוב בשם, בחברה ובתיאור שהרשת מוסרת. ----
+  const LIKES = { mehadrin: ['מהדרין', 'בד"צ'], organic: ['אורגני', 'אורגנית', 'אורגניים'], whole: ['מלא', 'מלאה', 'מלאים'], sugarfree: ['ללא סוכר', 'ללא תוספת סוכר', 'דל סוכר', 'מופחת סוכר', 'דיאט', 'זירו'] };
+  const MILK = ['חלב', 'שמנת', 'יוגורט'].map(stem);   // "חלב מלא" הוא לא דגן מלא
+  const HOT = ['חריף', 'חריפה', 'חריפים', 'צילי', "צ'ילי", 'ספייסי'];
+  const phrase = (t) => words(t).map(stem), listed = (t) => String(t ?? '').split(/[,\n]+/).map(phrase).filter((w) => w.length);
+  const inside = (all, part) => all.some((_, i) => part.every((t, j) => all[i + j] === t));
+  // prefs: { mehadrin, organic, whole, sugarfree, nohot, brands: 'תנובה, אסם', avoid: 'סויה' }
+  function wishes(prefs) {
+    const likes = Object.entries(LIKES).filter(([id]) => prefs?.[id]).map(([id, list]) => ({ id, list: list.map(phrase) })), brands = listed(prefs?.brands), avoid = [...(prefs?.nohot ? HOT.map(phrase) : []), ...listed(prefs?.avoid)];
+    return likes.length || brands.length || avoid.length ? { likes, brands, avoid } : null;
+  }
+
+  function score(item, p, rank, remembered, wish) {
     const qRaw = words(item.query), q = qRaw.map(stem);
-    const nRaw = words(p.name), n = nRaw.map(stem).filter((w) => !FILLER.has(w) || q.includes(w));
+    const all = words(p.name).map(stem), brand = words(p.brand).map(stem), text = [...all, '|', ...brand, '|', ...words(p.description).map(stem)];
+    // מה שביקשו בהגדרות הוא לא "גרסה מיוחדת שלא ביקשו", ומה שביקשו להימנע ממנו לא נבחר לבד, אלא אם הרשימה עצמה מבקשת אותו
+    const wanted = wish ? [...wish.likes.map((l) => (l.id === 'whole' && MILK.some((w) => all.includes(w)) ? null : l.list.find((w) => inside(text, w)))), wish.brands.find((w) => inside(text, w))].filter(Boolean) : [], liked = new Set(wanted.flat());
+    const shun = !!wish && wish.avoid.some((w) => inside(text, w) && !inside(q, w));
+    const nRaw = words(p.name), n = all.filter((w) => (!FILLER.has(w) && !liked.has(w)) || q.includes(w));
     const hay = [...n, ...words(`${p.brand} ${p.description}`).map(stem)];
     const hit = q.filter((t) => hay.some((h) => same(t, h))).length / (q.length || 1);
     const head = !!n[0] && q.some((t) => same(t, n[0]));
@@ -42,11 +61,13 @@
     if (!p.inStock) s -= 100;
     // מוצר זכור שאזל לא חוסם את השורה: תחליף ודאי במלאי ינצח אותו, אבל תחליף חלש לא.
     if (remembered === p.code) s += p.inStock ? 200 : 60;
-    return { score: s, fit: hit === 1, sure: hit === 1 && head && p.inStock, special };
+    if (hit === 1) s += wanted.length * 34;   // חזק מהבונוס על שם מדויק, חלש מהזיכרון
+    if (shun) s -= 60;
+    return { score: s, fit: hit === 1, sure: hit === 1 && head && p.inStock && (!shun || remembered === p.code), special, liked: wanted.length, shun };
   }
 
-  function rank(item, products, { cheap = false, remembered = null } = {}) {
-    const list = products.map((p, i) => ({ ...p, ...score(item, p, i, remembered) })).sort((a, b) => b.score - a.score);
+  function rank(item, products, { cheap = false, remembered = null, prefs = null } = {}) {
+    const wish = wishes(prefs), list = products.map((p, i) => ({ ...p, ...score(item, p, i, remembered, wish) })).sort((a, b) => b.score - a.score);
     // תחליף לזכור שאזל: מעדיפים אריזה באותו גודל, לא כפולה במחיר כפול.
     const usual = list.find((p) => p.code === remembered), usualSize = usual && !usual.inStock ? packSize(usual.unit) : null;
     if (usualSize) for (const p of list) { const s = p.inStock && packSize(p.unit); if (s && s.unit === usualSize.unit && s.value !== usualSize.value) p.score -= 25; }
@@ -55,7 +76,7 @@
     if (cheap && top?.sure && top.code !== remembered) {
       // "הכי זול" לא קופץ לגרסה מיוחדת שלא ביקשו (חריף, אורגני...), ולא מחליף
       // את המתאים ביותר בשביל פער זניח. כשכן מחליפים, מסמנים למה, כדי שזה לא יהיה בשקט.
-      const peers = list.filter((p) => p.sure && p.special === top.special && p.score >= top.score - 14 && p.ppuBase === top.ppuBase && p.ppu > 0);
+      const peers = list.filter((p) => p.sure && p.special === top.special && p.liked >= top.liked && p.score >= top.score - 14 && p.ppuBase === top.ppuBase && p.ppu > 0);
       const best = peers.sort((a, b) => a.ppu - b.ppu)[0];
       if (best && best !== top && best.ppu <= top.ppu * .97) {
         best.cheaper = { than: top.name, pct: Math.round((1 - best.ppu / top.ppu) * 100) };
@@ -105,5 +126,5 @@
     const s = fixedStep(p, r.method);
     return s ? { ...r, qty: +(Math.max(1, Math.ceil(r.qty / s - 1e-6)) * s).toFixed(3) } : r;
   }
-  Sal.matcher = { rank, quantity, step, portions, packPrice, packSize, key };
+  Sal.matcher = { rank, quantity, step, portions, packPrice, packSize, packUnits, specials, FILLER, key };
 })();
