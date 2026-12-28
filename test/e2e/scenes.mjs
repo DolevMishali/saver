@@ -1,0 +1,153 @@
+// מסלולי הקנייה, מהפתיחה ועד דף התשלום. אותם מסלולים רצים על ה-HTML של ה-APK (phone-fast.mjs) ועל ה-APK עצמו בטלפון וירטואלי (phone-android.mjs).
+// אף מסלול לא לוחץ על הזמנה או על תשלום. need: יכולת שקיימת רק באחד ה"טלפונים".
+import assert from 'node:assert/strict';
+import { barcode, idOf } from './stores.mjs';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ROOT = "const root=document.getElementById('sal-auto').shadowRoot,panel=root.querySelector('.panel'),top=root.querySelector('.veil')??root.querySelector('.stage'),B=(t)=>[...top.querySelectorAll('button,a')].filter((b)=>!b.closest('[hidden]')&&(b.textContent.includes(t)||b.getAttribute('aria-label')===t));";
+
+export function hands(p) {
+  const text = () => p.ui(ROOT + "return [...root.querySelectorAll('.stage,.veil')].map((e)=>[...e.querySelectorAll('textarea,input')].map((x)=>x.value).join(' ')+' '+e.textContent).join(' | ')");
+  const until = async (what, ms = 45000) => { const t = Date.now(); for (;;) { const ok = typeof what === 'function' ? await what() : (await text()).includes(what); if (ok) return ok; if (Date.now() - t > ms) throw new Error(`לא הופיע: ${what}\nעל המסך: ${(await text()).slice(0, 900)}`); await sleep(p.kind === 'fast' ? 25 : 150); } };
+  const can = (t) => p.ui(ROOT + `return B(${JSON.stringify(t)}).some((b)=>!b.disabled)`);
+  // exact: הכפתור הראשון, ולא האחרון
+  const click = async (t, { first = false } = {}) => { await until(() => can(t)).catch((e) => { throw new Error(`אין כפתור: ${t}\n${e.message}`); }); await p.ui(ROOT + `const b=B(${JSON.stringify(t)}).filter((b)=>!b.disabled);b.at(${first ? 0 : -1}).click()`); await sleep(40); };
+  const type = (t) => p.ui(ROOT + `const a=root.querySelector('.add textarea');a.value=${JSON.stringify(t)};a.dispatchEvent(new Event('input'));root.querySelector('.act1').click()`);
+  const row = (q) => p.ui(ROOT + `const li=[...root.querySelectorAll('.list ul>li')].find((l)=>l.textContent.includes(${JSON.stringify(q)}));return li&&li.textContent`);
+  const ready = () => until(() => p.ui(ROOT + "const b=root.querySelector('.dock .go');return !!b&&!b.disabled"));
+  const list = async (t) => { await type(t); await ready(); };
+  // הלחצן של רשת אחת במסך ההשוואה
+  const offer = async (shop, t) => { await until(() => p.ui(ROOT + `return [...top.querySelectorAll('.offer')].some((o)=>o.querySelector('strong').textContent===${JSON.stringify(shop)})`)); return p.ui(ROOT + `const o=[...top.querySelectorAll('.offer')].find((o)=>o.querySelector('strong').textContent===${JSON.stringify(shop)});const b=${t ? `[...o.querySelectorAll('button')].find((b)=>b.textContent.includes(${JSON.stringify(t)}))` : 'null'};if(b){b.click();return true}return o.textContent`); };
+  const faults = () => p.ui('return Sal.log.faults');
+  return { text, until, can, click, type, row, ready, list, offer, faults };
+}
+// פותח את ההשוואה וממלא ברשת אחת, כולל כרטיסיות הבדיקה אם יש
+async function fill(p, h, shop) {
+  await h.click('השוואת מחירים'); await h.until('השוואה לפי מוצר').catch(() => {});
+  assert.equal(await h.offer(shop, `סל ב${shop}`).catch(() => null) || await h.offer(shop, `הסל ב${shop}`), true, `אין כפתור מילוי ל${shop}`);
+}
+async function cards(p, h) {   // מאשר כל כרטיס, כמו משתמש שבדק
+  for (let i = 0; i < 12; i++) { if (!(await h.text()).includes('רגע לפני שממלאים') && !(await h.text()).includes('למלא את הסל')) return; await p.ui(ROOT + "const b=[...root.querySelectorAll('.dock .go')].find((b)=>!b.disabled);b&&b.click()"); await sleep(120); }
+}
+// בפעם הראשונה יש מסך הסבר לפני ההקלטה
+async function record(p, h) { await h.until(async () => /להתחיל להקליט|מקשיב|אין גישה/.test(await h.text())); if (await h.can('להתחיל להקליט')) await h.click('להתחיל להקליט'); }
+const cartOf = (p, shop) => Object.fromEntries(shop === 'carrefour' ? [...[...p.net.carts.carrefour.values()].at(-1) ?? []] : p.net.carts[shop]);
+const BASIC = "חלב 3% 1 ליטר, קוטג' 5%, שני ביצים L";
+
+export const SCENES = {
+  async 'פתיחה ראשונה: שאלה אחת, בלי כניסה, שתי רשתות, ובלי שום פנייה לקרפור'(p, h) {
+    await h.until('מה צריך לקנות?'); await p.shot('01-first'); await h.list(BASIC);
+    assert.match(await h.row("קוטג'"), /שופרסל/); assert.match(await h.row("קוטג'"), /רמי לוי/); assert.doesNotMatch(await h.text(), /נכנסים פעם אחת|קרפור/);
+    assert.equal(p.net.calls('carrefour'), 0); await p.shot('02-list');
+  },
+  async 'רשימה עם מוצר עמום: השאלה ליד המוצר, והרשימה והשאלה חוזרות אחרי סגירה'(p, h) {
+    await h.type("חלב 3% 1 ליטר, שמנת, קוטג' 5%"); await h.until('איזו שמנת?'); await p.shot('03-question'); await sleep(500); await p.kill(); await p.start();
+    await h.until('איזו שמנת?'); assert.match(await h.text(), /קוטג/); await h.click('לבישול'); await h.until(async () => /15%|לבישול/.test(await h.row('שמנת') ?? '') && !(await h.text()).includes('איזו שמנת?')); await h.ready();
+    await sleep(500); await p.kill(); await p.start(); await h.ready(); assert.match(await h.row('שמנת'), /לבישול/); assert.doesNotMatch(await h.text(), /איזו שמנת\?/);
+  },
+  async 'אותו מוצר לפי ברקוד: סלים מלאים, מי זול ובכמה, ומשלוח לא ידוע נאמר לפני שבוחרים'(p, h) {
+    await h.list(BASIC); await h.click('השוואת מחירים'); await h.until('כדאי להתחיל ברמי לוי'); const t = await h.text(); await p.shot('04-compare');
+    assert.match(t, /1\.50 ₪ פחות מהסל המלא בשופרסל במחירי המוצרים בלבד/); assert.match(t, /בכל השורות זה בדיוק אותו מוצר, לפי ברקוד/); assert.match(t, /משלוח לא ידוע/); assert.match(t, /מינימום לא ידוע/);
+    await h.click('השוואה לפי מוצר'); await h.until('אותו מוצר בדיוק'); await p.shot('05-matrix');
+  },
+  async 'מוצר של יצרן אחר בכל רשת: אומרים, לא מכריזים על זול, ומשווים רק את מה שזהה'(p, h) {
+    await h.list("קוטג' 5%, לחם אחיד"); await h.click('השוואת מחירים'); await h.until('הסלים שונים בהרכב'); const t = await h.text(); assert.match(t, /ב-1 מתוך 2 זה בדיוק אותו מוצר/); assert.match(t, /רמי לוי זול ב-0\.10 ₪ בחלק הזה/); assert.doesNotMatch(t, /פחות מהסל המלא/);
+    await h.click('השוואה לפי מוצר'); await h.click('להשוות את אותו מוצר'); await h.until('לא מצאתי את אותו מוצר');
+  },
+  async 'סל מלא של 210 ₪ מול סל של 180 ₪ שחסרים בו שניים: החלקי בנפרד ולא הזול'(p, h) {
+    await h.list('שמן זית, נייר טואלט, סבון כלים, ספוגים'); await h.click('השוואת מחירים'); await h.until('סל מלא ברמי לוי'); const t = await h.text(); await p.shot('06-partial');
+    assert.match(t, /210\.00 ₪/); assert.match(t, /180\.00 ₪/); assert.match(t, /סלים חלקיים/); assert.match(t, /אי אפשר לקבוע איזו רשת זולה יותר/); assert.match(t, /תומחרו 2 מתוך 4/); assert.ok(t.indexOf('סלים מלאים') < t.indexOf('סלים חלקיים')); assert.doesNotMatch(t, /כדאי להתחיל בשופרסל/);
+  },
+  async 'רמי לוי: מהרשימה לסל ולדף התשלום, כאורח ובלי הזמנה'(p, h) {
+    await h.list(`${BASIC}, חצי קילו עגבניה`); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסל מוכן'); await p.shot('07-done-ramilevy');
+    assert.deepEqual(cartOf(p, 'ramilevy'), { [idOf('ramilevy', 'חלב 3% קרטון')]: 1, [idOf('ramilevy', "קוטג' 5%")]: 1, [idOf('ramilevy', 'ביצים L')]: 2, [idOf('ramilevy', 'עגבנייה')]: .5 });
+    await h.click('לבדיקת הסל באתר רמי לוי'); await h.until(async () => await p.shown() === 'ramilevy'); await h.until(() => p.page('ramilevy', "return document.getElementById('modal')?.textContent.includes('חלון הכניסה')")); assert.match(await p.page('ramilevy', "return document.getElementById('cart').textContent"), new RegExp(`${idOf('ramilevy', 'ביצים L')}:2`)); await p.shot('08-ramilevy-site');
+    await p.back(); await h.until('הסל מוכן'); assert.equal(p.net.log.filter((c) => /order|payment/.test(c.path)).length, 0);
+  },
+  async 'שופרסל: כניסה באתר רק לפני המילוי, ואז הסל ודף הסיכום'(p, h) {
+    await h.list(BASIC); await fill(p, h, 'שופרסל'); await cards(p, h); await h.until('נכנסים פעם אחת לשופרסל'); assert.equal(p.net.carts.shufersal.size, 0); await h.click('כניסה באתר שופרסל'); await h.until(async () => await p.shown() === 'shufersal'); await h.until(() => p.page('shufersal', "return !!document.getElementById('enter')")); await p.shot('09-shufersal-login'); await p.signIn();
+    await h.until('הסל מוכן', 60000); assert.deepEqual(cartOf(p, 'shufersal'), { [idOf('shufersal', 'חלב 3% קרטון')]: 1, [idOf('shufersal', "קוטג' 5%")]: 1, [idOf('shufersal', 'ביצים L')]: 2 });
+    await h.click('לבדיקת הסל באתר שופרסל'); await h.until(() => p.page('shufersal', "return document.getElementById('cart')?.textContent.includes(':2')")); await p.shot('10-shufersal-cart'); await p.back();
+  },
+  async 'שופרסל: מוותרים על הכניסה, או סוגרים את דף הכניסה, והרשימה נשארת'(p, h) {
+    await h.list(BASIC); await fill(p, h, 'שופרסל'); await cards(p, h); await h.click('כניסה באתר שופרסל'); await h.until(async () => await p.shown() === 'shufersal'); await sleep(1800); await p.back(); await h.until('הכניסה לא הושלמה', 60000); await h.click('להמשיך ברמי לוי'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(p.net.carts.shufersal.size, 0); assert.equal(p.net.carts.ramilevy.size, 3);
+    assert.ok((await h.faults()).some((f) => f.step === 'login' && f.kind === 'unfinished')); await h.click('חזרה לרשימה'); await h.until('הרשימה שלי');
+  },
+  async 'בחשבון כבר יש חלב בסל: שואלים לפני שמחליפים כמות'(p, h) {
+    p.net.carts.shufersal.set(idOf('shufersal', 'ביצים L'), 5); p.net.signedIn = false; await h.type(BASIC); await h.ready(); await fill(p, h, 'שופרסל'); await h.until(async () => /כבר יש בסל|נכנסים פעם אחת/.test(await h.text())); assert.match(await h.text(), /כבר יש בסל שלכם באתר \(5\)\. הכמות תוחלף/); assert.equal(p.net.carts.shufersal.get(idOf('shufersal', 'ביצים L')), 5); await h.click('להחליף את הכמות'); await cards(p, h); await h.click('כניסה באתר שופרסל'); await h.until(() => p.page('shufersal', "return !!document.getElementById('enter')")); await p.signIn(); await h.until(async () => { await cards(p, h); return (await h.text()).includes('הסל מוכן'); }, 60000); assert.equal(p.net.carts.shufersal.get(idOf('shufersal', 'ביצים L')), 2);
+  },
+  async 'המוצר הרגיל אזל: כרטיס בדיקה, דילוג, והשאר נכנס'(p, h) {
+    await h.list(BASIC); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסל מוכן'); p.net.carts.ramilevy.clear(); p.net.soldOut.add("קוטג' 5%"); await p.ui("localStorage.setItem('sal:items','[]')"); await p.kill(); await p.start(); await h.type(BASIC); await h.until(async () => /לא זמין/.test(await h.row("קוטג'") ?? '')); await h.ready();
+    await h.click('השוואת מחירים'); assert.equal(await h.offer('רמי לוי', 'הסל ברמי לוי'), true); await h.until('אזל ברמי לוי'); await p.shot('24-soldout'); await h.click('לדלג'); await cards(p, h); await h.until(async () => /הסל מוכן|הסל התמלא חלקית/.test(await h.text())); assert.equal(p.net.carts.ramilevy.size, 2); assert.match(await h.text(), /דילגתם: קוטג/);
+  },
+  async 'שורה ברשימה: כמות בשתי הרשתות, עריכה, הסרה וביטול'(p, h) {
+    await h.list("קוטג' 5%, ביצים L"); await h.click("עוד קוטג' 5%"); await h.until(async () => /2 · 11\.80/.test(await h.row("קוטג'")) && /2 · 11\.60/.test(await h.row("קוטג'"))); await h.click('פחות ביצים L'); await h.until(async () => !(await h.row('ביצים'))); await h.click('ביטול'); await h.until(async () => !!(await h.row('ביצים')));
+    await p.ui(ROOT + "[...root.querySelectorAll('.list ul>li')].find((l)=>l.textContent.includes('ביצים')).querySelector('[data-k=row]').click()"); await h.click('עריכה'); await p.ui(ROOT + "root.querySelector('[data-k=edit]').value='טחינה גולמית'"); await h.click('חיפוש'); await h.until(async () => /11\.90/.test(await h.row('טחינה') ?? '')); assert.equal(await h.row('ביצים'), null);
+  },
+  async 'מבצע: שלוש יחידות ב-7 ₪ עם זוג ב-10 ₪ הן 17 ₪, ומועדון שלא אומת לא מוריד מחיר'(p, h) {   // האתרים לא מוסרים היום מבצע מאומת, ולכן המבצע מוזרק לתשובת החיפוש
+    const promo = (club) => p.ui(`for(const id of ['shufersal','ramilevy']){const c=Sal.chains[id],s=c.search0??=c.search;c.search=async(q)=>(await s(q)).map((x)=>({...x,price:7,promo:{qty:2,price:10,from:0,until:Date.now()+9e6,verified:true,club:${club}}}))}`);
+    await promo(false); await h.list('3 פסטה פנה'); await h.click('השוואת מחירים'); await h.until('17.00 ₪'); await p.shot('25-promo'); await p.back(); await h.click('ניקוי הרשימה'); await promo(true); await h.list('3 פסטה פנה'); await h.click('השוואת מחירים'); await h.until('הטבת מועדון לא אומתה'); assert.match(await h.text(), /21\.00 ₪/); assert.doesNotMatch(await h.text(), /17\.00 ₪/);
+  },
+  async 'הכי זול: כל רשת בוחרת לפי מחיר ליחידה, בלי ליישר לפי ברקוד'(p, h) { await h.click('הכי זול'); await h.list("קוטג' 5%, לחם אחיד"); assert.match(await h.row("קוטג'"), /5\.90/); await sleep(400); await p.kill(); await p.start(); await h.ready(); assert.equal(await p.ui('return JSON.parse(localStorage.getItem("sal:cheap"))'), true); },
+  async 'אין אינטרנט לרשת אחת: אומרים, ונסיון חוזר מצליח'(p, h) { p.net.broken.shufersal = true; await h.type("קוטג' 5%"); await h.until(async () => /החיפוש נכשל/.test(await h.row("קוטג'") ?? ''), 90000); p.net.broken = {}; await p.ui(ROOT + "[...root.querySelectorAll('.storeLine')].find((b)=>b.textContent.includes('לנסות שוב')).click()"); await h.until(async () => /5\.90/.test(await h.row("קוטג'") ?? ''), 90000); },
+  async 'הגדרות: רשת שהוסרה נשארת מחוץ להשוואה, יציאה מחשבון, ומחיקת הכול'(p, h) {
+    await h.click('הגדרות'); await h.click('שופרסל', { first: true }); await sleep(300); await p.kill(); await p.start(); await h.list("קוטג' 5%"); assert.doesNotMatch(await h.row("קוטג'"), /שופרסל/); p.net.signedIn = true; await h.click('הגדרות'); await h.click('יציאה מהחשבון בשופרסל'); await h.until(/fast/.test(p.kind) ? 'יצאתם מהחשבון בשופרסל' : async () => /יצאתם מהחשבון בשופרסל|לא הצלחתי לצאת/.test(await h.text()), 60000);
+    await h.click('למחוק את כל הנתונים'); await h.click('למחוק הכול'); await h.until('מה צריך לקנות?'); assert.equal(await p.ui('return JSON.parse(localStorage.getItem("sal:items")??"[]").length'), 0); await h.list("קוטג' 5%"); assert.match(await h.row("קוטג'"), /שופרסל/);
+  },
+  async 'קרפור בניסיון: מדליקים בהגדרות, שלוש רשתות בהשוואה, מילוי, והסל נפתח באתר'(p, h) {
+    await h.click('הגדרות'); await h.until('בניסיון, וכבויה'); await h.click('קרפור', { first: true }); await h.until('בניסיון. אם משהו לא עובד'); await p.shot('11-settings'); await p.back(); await h.list(`${BASIC}, טחינה גולמית`);
+    await h.click('השוואת מחירים'); await h.until('בכל השורות זה בדיוק אותו מוצר'); const t = await h.text(); await p.shot('12-three'); assert.match(t, /מינימום 200\.00 ₪/); assert.match(t, /משלוח 35\.90 ₪/); assert.match(t, /מתחת למינימום/); assert.match(t, /כדאי להתחיל ברמי לוי/);
+    assert.equal(await h.offer('קרפור', 'סל בקרפור'), true); await cards(p, h); await h.until('הסל מוכן'); assert.deepEqual(cartOf(p, 'carrefour'), { [idOf('carrefour', 'חלב 3% קרטון')]: 1, [idOf('carrefour', "קוטג' 5%")]: 1, [idOf('carrefour', 'ביצים L')]: 2, [idOf('carrefour', 'טחינה גולמית')]: 1 });
+    assert.equal(p.net.carts.carrefour.size, 1); await h.click('לבדיקת הסל באתר קרפור'); await h.until(async () => await p.shown() === 'carrefour'); await h.until(() => p.page('carrefour', "return document.getElementById('cart')?.textContent.includes(':2')")); await p.shot('13-carrefour-site'); await p.back();
+  },
+  async 'אתר שחוסם: עוצרים בלי לעקוף, הרשת השנייה ממשיכה, והיומן יודע'(p, h) {
+    p.net.refuse.carrefour = 403; await p.seed({ 'sal:chains': '["ramilevy","carrefour"]' }); await p.kill(); await p.start(); await h.type("קוטג' 5%"); await h.until(async () => /החיפוש נכשל/.test(await h.row("קוטג'") ?? ''), 90000);
+    const n = p.net.calls('carrefour', /products/); await sleep(1500); assert.equal(p.net.calls('carrefour', /products/), n); assert.ok(n <= 4, `${n} פניות`); const f = (await h.faults()).find((x) => x.store === 'carrefour' && !x.quiet && x.step === 'search'); assert.equal(f.status, 403); assert.equal(f.page, 'bot'); await p.shot('14-blocked');
+    await h.ready(); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(p.net.carts.ramilevy.size, 1);
+  },
+  async 'היומן: התקלה מופיעה, והדיווח כולל סטטוס ורשת בלי תוכן של הדף'(p, h) {
+    p.net.refuse.shufersal = 403; await h.type("קוטג' 5%"); await h.until(async () => /החיפוש נכשל/.test(await h.row("קוטג'") ?? ''), 90000); await h.click('הגדרות'); await h.click('יומן התקלות'); await h.until('שופרסל'); await p.shot('15-log'); await h.click('דיווח על תקלה'); await h.until('זה בדיוק מה שישותף');
+    const r = await p.ui(ROOT + "return root.querySelector('.preview').textContent"); assert.match(r, /403/); assert.match(r, /שופרסל/); assert.doesNotMatch(r, /challenge-platform|<title>|רק רגע/); await p.shot('16-report');
+    if (p.kind === 'fast') { await h.click('לשתף'); assert.equal(p.out.shared.length, 1); }
+  },
+  async 'מילוי שנקטע: עצירה באמצע, ואז המשך בלי כפילות'(p, h) {
+    await h.list(`${BASIC}, פסטה פנה, שמן זית, נייר טואלט`); p.net.slow.ramilevy = 500; await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until(() => p.net.carts.ramilevy.size >= 2, 60000); await h.click('עצירה'); await h.until('המילוי נעצר'); const n = p.net.carts.ramilevy.size; assert.ok(n < 6, `${n} נכנסו`); p.net.slow = {};
+    await h.ready(); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(p.net.carts.ramilevy.size, 6); assert.equal(cartOf(p, 'ramilevy')[idOf('ramilevy', 'ביצים L')], 2);
+  },
+  async 'האפליקציה נסגרת באמצע מילוי: הרשימה נשמרת, ומה שנכנס לא נכנס פעמיים'(p, h) {
+    await h.list(`${BASIC}, פסטה פנה, שמן זית, נייר טואלט`); p.net.slow.ramilevy = 600; await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until(() => p.net.carts.ramilevy.size >= 2, 60000); await p.kill(); p.net.slow = {}; await p.start();
+    await h.until('הרשימה שלי'); await h.ready(); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(p.net.carts.ramilevy.size, 6); assert.equal(cartOf(p, 'ramilevy')[idOf('ramilevy', 'ביצים L')], 2);
+  },
+  async 'מוצר שהאתר משמיט: נאמר במפורש, השאר נכנס, והיומן יודע'(p, h) {
+    p.net.drop.add(idOf('ramilevy', "קוטג' 5%")); await h.list(BASIC); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסל התמלא חלקית'); assert.match(await h.text(), /לא נכנסו לסל: קוטג/); assert.equal(p.net.carts.ramilevy.size, 2); assert.ok((await h.faults()).some((f) => f.step === 'fill' && f.kind === 'not-added'));
+  },
+  async 'בחירה שלי לא מוחלפת: מוצר אחר שבחרתי נשאר אחרי סגירה, גם כשיש ברקוד משותף אחר'(p, h) {
+    await h.type('חלב 3%'); await h.until('2 ליטר'); await p.ui(ROOT + "const b=[...root.querySelectorAll('.list .chip')].find((b)=>b.textContent.includes('2 ליטר'));b.click()"); await h.until(async () => /13\.90/.test(await h.row('חלב') ?? '') && /13\.50/.test(await h.row('חלב') ?? '')); await sleep(500); await p.kill(); await p.start(); await h.ready(); assert.match(await h.row('חלב'), /13\.50/);
+  },
+  async 'תוצרת טרייה: עגבנייה במשקל בשתי הרשתות, ולא נחשבת זהה לפי ברקוד'(p, h) { await h.list('חצי קילו עגבניה'); assert.match(await h.row('עגבני'), /3\.45/); await h.click('השוואת מחירים'); await h.until('השוואת מחירים'); assert.doesNotMatch(await h.text(), /אותו מוצר, לפי ברקוד/); },
+  async 'שדרוג מ-0.9.2: הרשימה, הבחירה הזכורה, גודל הכתב והרשתות נשארים'(p, h) {
+    if (!p.upgrade) { const { OLD } = await import('./old-0.9.2.mjs'); await p.seed(OLD); await p.kill(); await p.start(); } else await p.upgrade();
+    await h.until('הרשימה שלי'); await h.ready(); const t = await h.text(); assert.match(t, /קוטג/); assert.match(await h.row('חלב'), /13\.50|13\.90/); assert.equal(await p.ui("return document.getElementById('sal-auto').shadowRoot.querySelector('.panel').dataset.size"), '1'); assert.deepEqual(await p.ui('return JSON.parse(localStorage.getItem("sal:chains")??"null")'), ['shufersal', 'ramilevy']); assert.equal(p.net.calls('carrefour'), 0);
+    await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(cartOf(p, 'ramilevy')[idOf('ramilevy', 'חלב 3% בקבוק')], 1);
+  },
+  async 'הקלטה: רק המוצרים שנאמרו נכנסים לרשימה'(p, h) {
+    await h.click('הקלטת רשימה'); await record(p, h); await p.say('אז אני צריך', 'אז אני צריך קוטג\' 5% ושני ביצים L'); await h.until("קוטג'"); await p.shot('17-voice'); await h.click('סיימתי'); await h.until('הרשימה שלי'); await h.ready(); assert.match(await h.row("קוטג'"), /5\.80/); assert.match(await h.row('ביצים'), /27\.80/); assert.doesNotMatch(await h.text(), /אני צריך/);
+  },
+  async 'סירוב למיקרופון: אפשר להמשיך להקליד, והרשימה לא נפגעת'(p, h) {
+    await h.list("קוטג' 5%"); await p.denyMic?.(); await h.click('הקלטת רשימה'); await record(p, h); await h.until('אין גישה למיקרופון'); await p.shot('17b-no-mic'); await p.back(); await h.list('ביצים L'); const t = await h.text(); assert.match(t, /קוטג/); assert.match(t, /ביצים/);
+  },
+  async 'תמונה: מה שזוהה מוצג לאישור, ורק מה שאושר נכנס'(p, h) {
+    await h.click('מוצרים מתמונה'); await p.takePhoto(h); await h.until('זה מה שמצאתי', 180000); await p.shot('18-photo'); assert.match(await h.text(), /פסטה/); assert.equal(await p.ui('return JSON.parse(localStorage.getItem("sal:items")??"[]").length'), 0); if (await h.can('כן, נכון')) await h.click('כן, נכון'); await h.click('לרשימה'); await h.until('הרשימה שלי'); assert.match(await h.text(), /פסטה/);
+  },
+  async 'תמונה שהזיהוי שלה איטי, או שמבטלים אותו: הודעה ברורה, והרשימה נשמרת'(p, h) {
+    await h.list("קוטג' 5%"); p.hold?.(true); await p.ui('Sal.camera.limit=600'); await h.click('מוצרים מתמונה'); await p.takePhoto(h); await h.until('לוקח יותר מדי זמן', 60000); assert.ok((await h.faults()).some((f) => f.step === 'photo' && f.kind === 'slow')); await p.ui('Sal.camera.limit=60000'); await p.takePhoto(h); await h.until('מזהה מוצרים'); await p.shot('18b-photo-wait'); await h.click('ביטול'); await h.until('הזיהוי בוטל'); await p.back(); p.hold?.(false); await h.list('ביצים L'); const t = await h.text(); assert.match(t, /קוטג/); assert.match(t, /ביצים/);
+  },
+  async 'שיתוף רשימה מוואטסאפ לאפליקציה: נכנסת כטיוטה, ולא נשלח חיפוש לפני אישור'(p, h) { await h.until('מה צריך לקנות?'); const n = p.net.calls('ramilevy', /catalog/); await p.share("חלב 3% 1 ליטר\nקוטג' 5%"); await h.until("קוטג' 5%"); await sleep(400); assert.equal(p.net.calls('ramilevy', /catalog/), n); await p.ui(ROOT + "root.querySelector('.act1').click()"); await h.ready(); assert.match(await h.text(), /הרשימה שלי/); },
+  async 'שליחה לאישור: טקסט בלבד, ונאמר שאין מעקב אישורים'(p, h) { await h.list(BASIC); await h.click('שיתוף'); await h.until('אין מעקב אישורים מקוון'); const t = await h.text(); assert.match(t, /רשימה לאישור · 3 פריטים/); assert.match(t, /אומדן/); assert.doesNotMatch(t, /https?:|נשלח בהצלחה/); await p.shot('19-share'); },
+  async 'תנאי שימוש ופרטיות בלי חשבון ובכתב גדול מאוד: קריאים, בלי גלילה לצד, וחוזרים לרשימה'(p, h) {
+    await p.ui(ROOT + "const b=root.querySelector('.round.a');b.click();b.click()"); for (const doc of ['תנאי שימוש', 'מדיניות פרטיות', 'הצהרת נגישות']) { await h.click(doc); await h.until('טיוטת פיתוח'); if (p.kind !== 'fast') assert.equal(await p.ui(ROOT + "const s=root.querySelector('.sheet');return s.scrollWidth<=s.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth+1"), true, doc); await p.shot('20-' + { 'תנאי שימוש': 'terms', 'מדיניות פרטיות': 'privacy', 'הצהרת נגישות': 'access' }[doc]); await h.click('חזרה לרשימה'); await h.until('מה צריך לקנות?'); }
+  },
+  async 'שלוש רשתות במסך קטן ובכתב גדול מאוד: שום דבר לא נחתך לצד'(p, h) {
+    await p.seed({ 'sal:chains': '["shufersal","ramilevy","carrefour"]', 'sal:size': '2' }); await p.kill(); await p.start(); await p.small?.(true); try { await h.list("קוטג' 5%, לחם אחיד, חצי קילו עגבניה"); const ok = () => p.ui(ROOT + "return [...top.querySelectorAll('*')].filter((e)=>e.clientWidth&&e.scrollWidth>e.clientWidth+2&&!e.closest('.quick')&&getComputedStyle(e).overflowX!=='visible').map((e)=>e.className+': '+e.textContent.slice(0,40))"); await p.shot('21-small-list'); if (p.kind !== 'fast') assert.deepEqual(await ok(), []); await h.click('השוואת מחירים'); await h.until('השוואה לפי מוצר'); await p.shot('22-small-compare'); if (p.kind !== 'fast') assert.deepEqual(await ok(), []); await h.click('השוואה לפי מוצר'); await h.until('אותו מוצר בדיוק'); await p.shot('23-small-matrix'); if (p.kind !== 'fast') assert.deepEqual(await ok(), []); } finally { await p.small?.(false); }
+  }
+};
+export { barcode, idOf, sleep, ROOT };

@@ -1,1 +1,1 @@
-{"type": "module", "private": true, "scripts": {"test": "node test/run.mjs && node --test test/checkout.mjs test/audit.mjs"}}
+{"type": "module", "private": true, "scripts": {"test": "node test/run.mjs && node --test test/checkout.mjs test/audit.mjs", "e2e": "npm --prefix test/e2e install --no-audit --no-fund --silent && node test/e2e/run.mjs"}}

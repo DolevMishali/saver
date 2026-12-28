@@ -209,9 +209,15 @@
     }
     const prefKey = key(query) + '|' + (e.item.size ? e.item.size.value + e.item.size.unit : '');
     const remembered = prefs.remember !== false && prefs.packs?.[prefKey];
-    const token = selected || e.packToken || remembered;
-    const plan = Sal.matcher.packPlan(query,e.item,Object.fromEntries(ids.map(id=>[id,e.rows[id]])),token);
+    let token = selected || e.packToken || remembered;
+    const options = Object.fromEntries(ids.map(id=>[id,e.rows[id]]));
+    let plan = Sal.matcher.packPlan(query,e.item,options,token);
     if (!plan) return;
+    if (!token && !plan.target) {   // המוצר הזכור בכל רשת הוא אותה אריזה, למשל אחרי שדרוג מגרסה שלא שמרה אריזות: לא שואלים שוב
+      const known = ids.filter(id => e.rows[id].learned && e.rows[id].pick?.inStock);
+      const usual = known.length && plan.choices.find(c => known.every(id => c.products[id] === e.rows[id].pick));
+      if (usual) { token = usual.token; plan = Sal.matcher.packPlan(query,e.item,options,token); }
+    }
     if (selected) {
       e.packToken = selected;
       if (prefs.remember !== false) setPrefs({packs:{...prefs.packs,[prefKey]:selected}},false);
@@ -845,7 +851,8 @@
   // ---- כניסה לרשתות ----
   const LOCK = '<svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="48" fill="#ffe94a"/><path d="M34 44V34c0-19 28-19 28 0v10" fill="none" stroke="#2b0f3a" stroke-width="7"/><rect x="25" y="42" width="46" height="34" rx="9" fill="#d91c63"/><path d="M48 54v10" stroke="#fff" stroke-width="7" stroke-linecap="round"/></svg>';
   function loginSheet(id, { title, text, strong, yes, no, done }) {
-    let close, fault = null, settled = false; const finish = (...a) => { if (settled) return; settled = true; done(...a); };   // ביטול חלון הכניסה מבטל גם מילוי שיגיע מה-callback אחר כך const trouble = h('button', { className: 'link small', hidden: true, onclick: () => report(fault) }, 'דיווח על תקלה');
+    let close, fault = null, settled = false; const finish = (...a) => { if (settled) return; settled = true; done(...a); };   // ביטול חלון הכניסה מבטל גם מילוי שיגיע מה-callback אחר כך
+    const trouble = h('button', { className: 'link small', hidden: true, onclick: () => report(fault) }, 'דיווח על תקלה');
     const status = h('p', { role: 'status' }, text), go = h('button', { className: 'go', onclick: () => {
       go.disabled = true; trouble.hidden = true; status.textContent = `פותח את הכניסה של ${chain(id).name}…`; Sal.log.step('login', { kind: 'start', store: id });
       chain(id).login(async (how) => {

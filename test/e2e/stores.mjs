@@ -1,0 +1,73 @@
+// שלוש חנויות מדומות, במבנה התשובות שהאתרים האמיתיים מחזירים. אין כאן אף מוצר, מחיר או פרט אמיתי, חוץ מצורת הנתונים.
+// הן משרתות גם את הבדיקה המהירה (jsdom) וגם את הטלפון הווירטואלי (דרך server.mjs, ב-https).
+const code13 = (n) => { const d = '729999' + String(n).padStart(6, '0'); return d + (10 - [...d].reduce((s, c, i) => s + c * (i % 2 ? 3 : 1), 0) % 10) % 10; };
+export const HOSTS = { 'www.shufersal.co.il': 'shufersal', 'www.rami-levy.co.il': 'ramilevy', 'www.carrefour.co.il': 'carrefour' };
+// שם, חברה, יחידה, מחיר לפי רשת [שופרסל, רמי לוי, קרפור]. null: אין ברשת. kg: נשקל. own: יצרן אחר בכל רשת.
+const LIST = [
+  ['חלב 3% קרטון', 'תנובה', '1 ליטר', [7.1, 6.9, 7]], ['חלב 3% בקבוק', 'תנובה', '2 ליטר', [13.9, 13.5, 13.7]],
+  ["קוטג' 5%", 'תנובה', '250 גרם', [5.9, 5.8, 5.9]], ['ביצים L', '', '12 יחידות', [14.5, 13.9, 14.9]],
+  ['שמנת מתוקה 38%', 'תנובה', '250 מ"ל', [7.9, 7.5, 8.1]], ['שמנת לבישול 15%', 'תנובה', '250 מ"ל', [6.4, 6.2, 6.6]], ['שמנת חמוצה 15%', 'תנובה', '200 גרם', [3.1, 2.9, 3.2]],
+  ['קפה נמס', 'עלית', '200 גרם', [24.9, 23.9, 25.9]], ['פסטה פנה', 'אוסם', '500 גרם', [6, 5.5, 5.9]],
+  ['לחם אחיד', 'מאפייה', '750 גרם', [7.4, 7.2, 8], { own: true }], ['עגבנייה', '', '', [6.9, 5.9, 11.9], { kg: true }],
+  ['שמן זית', 'יד מרדכי', '750 מ"ל', [90, 90, 91]], ['נייר טואלט', 'לילי', '32 יחידות', [90, 90, 92]], ['סבון כלים', 'פיירי', '750 מ"ל', [null, 15, 16]], ['ספוגים', 'סנו', '5 יחידות', [null, 15, 16]],
+  ['טחינה גולמית', 'אחוה', '500 גרם', [12.9, 11.9, 13.5], { hidden: 2 }]   // קרפור לא מחזירה אותה בחיפוש לפי שם, רק לפי ברקוד
+].map(([name, brand, unit, price, more = {}], i) => ({ n: i + 1, name, brand, unit, price, barcode: more.kg ? null : code13(i + 1), ...more }));
+export const barcode = (name) => LIST.find((p) => p.name === name)?.barcode;
+export const idOf = (shop, name) => { const p = LIST.find((x) => x.name === name); return shop === 'shufersal' ? (p.kg ? 'P_46' : `P_${barOf(p, 0)}`) : String((shop === 'ramilevy' ? 1000 : 5000) + p.n); };
+const barOf = (p, s) => (p.barcode && p.own ? code13(p.n + 1000 * (s + 1)) : p.barcode);
+
+export function stores() {
+  const s = { log: [], refuse: {}, broken: {}, slow: {}, carts: { shufersal: new Map(), ramilevy: new Map(), carrefour: new Map() }, signedIn: false, drop: new Set(), carrefourCarts: 0, soldOut: new Set() };
+  s.reset = () => { s.log = []; s.refuse = {}; s.broken = {}; s.slow = {}; s.signedIn = false; s.drop = new Set(); s.soldOut = new Set(); s.carrefourCarts = 0; for (const c of Object.values(s.carts)) c.clear(); };
+  const norm = (t) => String(t).replace(/ות$|ייה$|יה$|ה$|ים$/, ''), words = (q) => String(q).split(/\s+/).filter(Boolean).map(norm);
+  const find = (shop, q) => { const at = ['shufersal', 'ramilevy', 'carrefour'].indexOf(shop); return LIST.filter((p) => p.price[at] != null && !(p.hidden === at) && words(q).some((w) => words(p.name).includes(w))).map((p) => ({ ...p, cost: p.price[at], bar: barOf(p, at), at })); };
+  const byBar = (shop, b) => { const at = ['shufersal', 'ramilevy', 'carrefour'].indexOf(shop); return LIST.filter((p) => p.price[at] != null && barOf(p, at) === String(b)).map((p) => ({ ...p, cost: p.price[at], bar: barOf(p, at), at })); };
+  const page = (title, body, script = '') => ({ type: 'text/html; charset=utf-8', body: `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="_csrf" content="${s.signedIn ? 'in' : 'out'}"><title>${title}</title></head><body><h1>${title}</h1>${body}<script>${script}</script></body></html>` });
+  const js = (b, status = 200) => ({ status, type: 'application/json', body: JSON.stringify(b) });
+
+  const SHOPS = {
+    shufersal(m, path, q, body) {
+      const cart = s.carts.shufersal;
+      if (path.endsWith('/search/results')) { const list = /^\d{13}$/.test(q.get('q')) ? byBar('shufersal', q.get('q')) : find('shufersal', q.get('q')); return js({ results: list.map((p) => ({ code: idOf('shufersal', p.name), name: p.name, brandName: p.brand, unitDescription: p.unit, price: { value: p.cost }, sellingMethod: { code: p.kg ? 'BY_WEIGHT' : 'BY_UNIT' }, weightIncrement: p.kg ? 100 : 0, allCategoryCodes: p.kg ? ['A04'] : [], stock: { stockLevelStatus: { code: s.soldOut.has(p.name) ? 'outOfStock' : 'inStock' } }, baseProductImageSmall: '', cartStatus: { inCart: cart.has(idOf('shufersal', p.name)), qty: cart.get(idOf('shufersal', p.name)) ?? 0 } })) }); }
+      if (path.endsWith('/my-account')) return s.signedIn ? page('החשבון שלי', '') : { status: 302, location: '/online/he/login' };
+      if (path.endsWith('/login')) { if (m === 'POST') { s.signedIn = true; return { status: 302, location: '/online/he/' }; } return page('כניסה', '<form method="post" action="/online/he/login"><button id="enter">כניסה לבדיקה</button></form>'); }
+      if (path.endsWith('/cart/add')) { if (!s.signedIn) return { status: 403, type: 'text/html', body: 'Forbidden' }; const b = JSON.parse(body); if (!s.drop.has(b.productCode)) cart.set(b.productCode, b.qty); return { type: 'text/html; charset=utf-8', body: [...cart].map(([c, n]) => `<div data-entry-qty="${n}" data-product-code="${c}"></div>`).join('') }; }
+      if (path.endsWith('/cart/cartsummary')) return s.signedIn ? page('סיכום הסל', `<p id="cart">${[...cart].map(([c, n]) => `${c}:${n}`).join(' ')}</p><button id="order">שליחת הזמנה</button>`) : { status: 302, location: '/online/he/login' };
+      return page('שופרסל לבדיקה', '');
+    },
+    ramilevy(m, path, q, body) {
+      if (path === '/api/catalog') { const b = JSON.parse(body), list = /^\d{13}$/.test(b.q) ? byBar('ramilevy', b.q) : find('ramilevy', b.q); return js({ data: list.map((p) => ({ id: +idOf('ramilevy', p.name), name: p.name, barcode: p.bar ? +p.bar : 26804, gs: { BrandName: p.brand, Net_Content: { text: p.unit } }, price: { price: p.cost }, prop: p.kg ? { by_kilo: 1 } : {}, multiplication: p.kg ? .5 : 1, group: p.kg ? { name: 'ירקות' } : {}, available_in: s.soldOut.has(p.name) ? [] : [331] })) }); }
+      if (path === '/api/v2/cart') { const b = JSON.parse(body); if (!s.drop.has(String(b.id))) s.carts.ramilevy.set(String(b.id), b.amount); return js({ ok: true }); }
+      if (path === '/api/v2/cart/items') return js([...s.carts.ramilevy]);
+      // החנות של הדף: מה שהמתאם משתמש בו ב-$nuxt, עם שמירה אצל השרת כמו באתר
+      return page(path.includes('checkout') ? 'תשלום' : 'רמי לוי לבדיקה', '<p id="cart"></p><p id="modal"></p>', `(async()=>{const items=Object.fromEntries((await (await fetch('/api/v2/cart/items')).json()).map(([id,amount])=>[id,{id:+id,amount}]));const cart={items,loadingCart:false},state={cart,authuser:{user:null}};
+        document.getElementById('cart').textContent=Object.values(items).map(i=>i.id+':'+i.amount).join(' ');
+        window.$nuxt={$store:{state,getters:{'cart/getStoreId':331},commit(n,p){cart.loadingCart=true;fetch('/api/v2/cart',{method:'POST',body:JSON.stringify({id:p.id,amount:p.amount})}).then(async()=>{const now=await (await fetch('/api/v2/cart/items')).json();for(const [id,amount] of now)cart.items[id]={id:+id,amount};}).finally(()=>{cart.loadingCart=false})}},$root:{$emit(n){document.getElementById('modal').textContent='חלון הכניסה של האתר'}}};})()`);
+    },
+    carrefour(m, path, q, body, headers) {
+      const hit = path.match(/^\/v2\/retailers\/1540\/branches\/(\d+)\/(\w+)(?:\/(\d+))?$/), carts = s.carts.carrefour;
+      const U = (u) => [parseFloat(u), String(u).replace(/^[\d.]+\s*/, '')];
+      if (hit?.[2] === 'products') { const code = JSON.parse(q.get('filters')).must.term.barcode, list = code ? byBar('carrefour', code) : find('carrefour', q.get('query')); return js({ total: list.length, products: list.map((p) => ({ id: +idOf('carrefour', p.name), names: { 1: { long: p.name, short: p.name } }, brand: { names: { 1: p.brand } }, weight: p.kg ? 0 : U(p.unit)[0], unitOfMeasure: { names: { 1: U(p.unit)[1] } }, numberOfItems: 1, isWeighable: !!p.kg, unitResolution: p.kg ? .5 : 1, family: { categories: [{ names: { 1: p.kg ? 'ירקות ופירות' : 'מזווה' } }] }, image: { url: p.bar ? `https://www.carrefour.co.il/img/gs1-products/1540/{{size}}/${p.bar}-1/${p.bar}/x.{{extension||'jpg'}}` : '' }, branch: { regularPrice: p.cost, isActive: true, isVisible: true, isOutOfStock: s.soldOut.has(p.name) } })) }); }
+      if (hit?.[2] === 'carts') {
+        const view = (id) => ({ cart: { id: +id, lines: [...(carts.get(id) ?? [])].map(([r, n]) => ({ retailerProductId: +r, quantity: n })) } });
+        if (!hit[3]) { const id = String(900 + ++s.carrefourCarts); carts.set(id, new Map()); return js(view(id), 201); }
+        if (!carts.has(hit[3])) return js({}, 404);
+        if (m === 'POST' && headers['x-http-method-override'] === 'PATCH') for (const l of JSON.parse(body).lines) if (!s.drop.has(String(l.retailerProductId))) carts.get(hit[3]).set(String(l.retailerProductId), l.quantity);
+        return js(view(hit[3]));
+      }
+      if (path.startsWith('/img/')) return { status: 404, type: 'text/plain', body: '' };
+      return page('קרפור לבדיקה', '<div id="cart" hidden></div>', `const f=JSON.parse(localStorage.getItem('frontend')||'{}');if(f.serverCartId&&f.cartClosed==='0')fetch('/v2/retailers/1540/branches/3003/carts/'+f.serverCartId+'?appId=4').then(r=>r.json()).then(c=>{const e=document.getElementById('cart');e.hidden=false;e.textContent=c.cart.lines.map(l=>l.retailerProductId+':'+l.quantity).join(' ')})`);
+    }
+  };
+  const BOT = '<!doctype html><title>רק רגע...</title><p>בדיקה</p><script src="/cdn-cgi/challenge-platform/h"></script>';
+  // answer: {status, type, body, location}, או null כשהחיבור נופל
+  s.handle = async (shop, method, url, headers = {}, body = '') => {
+    const u = new URL(url, 'https://x.invalid'); s.log.push({ shop, method, path: u.pathname });
+    if (s.slow[shop]) await new Promise((r) => setTimeout(r, s.slow[shop]));
+    if (s.broken[shop]) return null;
+    if (s.refuse[shop]) return { status: s.refuse[shop], type: 'text/html; charset=utf-8', body: BOT };
+    return { status: 200, ...SHOPS[shop](method, u.pathname, u.searchParams, body, headers) };
+  };
+  s.calls = (shop, re = /./) => s.log.filter((c) => c.shop === shop && re.test(c.path)).length;
+  return s;
+}
