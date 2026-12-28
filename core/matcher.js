@@ -39,12 +39,17 @@
       if (ps && ps.unit === item.size.unit) s += ps.value === item.size.value ? 14 : item.size.value % ps.value === 0 ? 7 : 0;
     }
     if (!p.inStock) s -= 100;
-    if (remembered === p.code) s += 200;
+    // מוצר זכור שאזל לא חוסם את השורה: תחליף ודאי במלאי ינצח אותו, אבל תחליף חלש לא.
+    if (remembered === p.code) s += p.inStock ? 200 : 60;
     return { score: s, fit: hit === 1, sure: hit === 1 && head && p.inStock };
   }
 
   function rank(item, products, { cheap = false, remembered = null } = {}) {
     const list = products.map((p, i) => ({ ...p, ...score(item, p, i, remembered) })).sort((a, b) => b.score - a.score);
+    // תחליף לזכור שאזל: מעדיפים אריזה באותו גודל, לא כפולה במחיר כפול.
+    const usual = list.find((p) => p.code === remembered), usualSize = usual && !usual.inStock ? packSize(usual.unit) : null;
+    if (usualSize) for (const p of list) { const s = p.inStock && packSize(p.unit); if (s && s.unit === usualSize.unit && s.value !== usualSize.value) p.score -= 25; }
+    if (usualSize) list.sort((a, b) => b.score - a.score);
     const top = list[0];
     if (cheap && top?.sure && top.code !== remembered) {
       const peers = list.filter((p) => p.sure && p.score >= top.score - 14 && p.ppuBase === top.ppuBase && p.ppu > 0);

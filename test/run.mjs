@@ -23,6 +23,13 @@ const pep = [P('a', 'מארז פלפל מתוק 500 גרם', 14.9, 'BY_UNIT', ''
 assert.equal(rank(parse('פלפל')[0], pep)[0].code, 'b');
 assert.equal(rank(parse('פלפל חריף')[0], pep)[0].code, 'c');
 assert.equal(rank(parse('פלפל')[0], pep, { remembered: 'a' })[0].code, 'a');
+// מוצר זכור שאזל: תחליף ודאי במלאי מנצח, תחליף חלש לא, וכשכולם אזלו הזכור נשאר ראשון
+const milkOos = P('m1', 'חלב 3% תנובה', 7.2, 'BY_UNIT', '1 ליטר', { inStock: false });
+assert.equal(rank(parse('חלב 3%')[0], [milkOos, P('m2', 'חלב 3% טרה', 7.4, 'BY_UNIT', '1 ליטר')], { remembered: 'm1' })[0].code, 'm2');
+assert.equal(rank(parse('חלב 3%')[0], [milkOos, P('m3', 'משקה חלב שקדים', 11.9, 'BY_UNIT', '1 ליטר')], { remembered: 'm1' })[0].code, 'm1');
+assert.equal(rank(parse('חלב 3%')[0], [P('m2', 'חלב 3% טרה', 7.4, 'BY_UNIT', '1 ליטר', { inStock: false }), milkOos], { remembered: 'm1' })[0].code, 'm1');
+assert.equal(rank(parse('חלב 3%')[0], [{ ...milkOos, inStock: true }, P('m2', 'חלב 3% טרה', 6.9, 'BY_UNIT', '1 ליטר')], { remembered: 'm1' })[0].code, 'm1');
+assert.equal(rank(parse('חלב 3%')[0], [P('m1', 'חלב 3% בקרטון', 7.2, 'BY_UNIT', '1 ליטר', { inStock: false }), P('m4', 'חלב 3% בקרטון גדול', 13.4, 'BY_UNIT', '2 ליטר'), P('m2', 'חלב 3% טרה', 7.4, 'BY_UNIT', '1 ליטר')], { remembered: 'm1' })[0].code, 'm2');
 assert.equal(rank(parse('עגבנייה')[0], [P('x', 'עגבניות שרי', 9, 'BY_UNIT', ''), P('y', 'עגבניה', 9, 'BY_WEIGHT', '')])[0].code, 'y');
 const milk = P('m', 'חלב', 7, 'BY_UNIT', '1 ליטר'), eggs = P('e', 'ביצים L', 14, 'BY_UNIT', '12 יחידות');
 assert.equal(quantity(parse('2 ליטר חלב')[0], milk).qty, 2); assert.equal(quantity(parse('12 ביצים')[0], eggs).qty, 1); assert.equal(quantity(parse('2 ביצים')[0], eggs).qty, 2);

@@ -184,7 +184,10 @@
       let search = known?.query ?? alias(item.query) ?? item.query, options = await find(id, item, search, known?.code);
       if (!options.length && search !== item.query) { search = item.query; options = await find(id, item, search); }
       const pick = options[0] ?? null;
-      return { item, search, options, pick, learned: !!pick && pick.code === known?.code, ...(pick ? quantity(item, pick) : {}) };
+      // המוצר הרגיל אזל או נעלם מהתוצאות, ונבחר תחליף במלאי: מסמנים, כדי שלא ייכנס לסל בשקט.
+      const usual = known?.code && pick?.inStock && pick.code !== known.code ? options.find((o) => o.code === known.code) : null;
+      const substitute = usual === null || usual?.inStock ? null : usual ? `הרגיל אזל: ${usual.name}` : 'הרגיל לא נמצא';
+      return { item, search, options, pick, learned: !!pick && pick.code === known?.code, substitute, ...(pick ? quantity(item, pick) : {}) };
     } catch (e) { return { item, search: item.query, options: [], pick: null, error: e.message }; }
   }
   // עד שלושה חיפושים במקביל בכל רשת
@@ -259,8 +262,8 @@
     if (!r.pick) return [`לא נמצא ${inStore(cur)}. לוחצים לתיקון`, 1];
     if (!r.pick.inStock) return [`אזל ${inStore(cur)}`, 1];
     if (r.twin) return ['כבר ברשימה, בשורה אחרת', 1];
-    if (!r.on) return ['לא בטוח שזה המוצר', 1];
-    const p = r.pick; return [[kg(r) ? '' : p.unit, kg(r) && r.qty === 1 ? '' : costText(r), kg(r) && p.price != null ? `${money(p.price)} לק"ג` : ''].filter(Boolean).join(', ')];
+    if (!r.on) return [r.substitute ? `${r.substitute}. לא בטוח שזה התחליף` : 'לא בטוח שזה המוצר', 1];
+    const p = r.pick; return [[r.substitute && `${r.substitute}, נבחר תחליף`, kg(r) ? '' : p.unit, kg(r) && r.qty === 1 ? '' : costText(r), kg(r) && p.price != null ? `${money(p.price)} לק"ג` : ''].filter(Boolean).join(', '), r.substitute ? 1 : 0];
   }
   const isLoose = (r) => r.pick && !r.pick.produce && !r.item.size && r.options.some((o) => o.fit && o.inStock && o.method === 'BY_WEIGHT' && !o.produce);
   // השאלה הבאה על הפריט, אם יש: סוג, מוצר לא ודאי, או כמות במעדנייה
@@ -282,7 +285,7 @@
 
   function choose(e, r, p, extra = {}) {
     const old = { qty: r.qty, method: r.method };
-    Object.assign(r, { note: null, pick: p, learned: false, chosen: true, error: null }, quantity(r.item, p));
+    Object.assign(r, { note: null, pick: p, learned: false, chosen: true, error: null, substitute: null }, quantity(r.item, p));
     if (r.touched && old.method === r.method && step(p, r.method) === 1) r.qty = Math.ceil(old.qty);
     Object.assign(r, extra); e.open = null; learn(ids.find((id) => e.rows[id] === r), e.item.query, r); settle();
   }
@@ -296,7 +299,7 @@
         if (options instanceof Error) throw options;
         if (!options.length) throw new Error('לא נמצאו מוצרים כאלה. נסו אפשרות אחרת.');
         const p = options[0], old = r.touched && r.qty;
-        Object.assign(r, { search: query, options, pick: p, learned: false, chosen: false, answered: true, error: null }, quantity(e.item, p));
+        Object.assign(r, { search: query, options, pick: p, learned: false, chosen: false, answered: true, error: null, substitute: null }, quantity(e.item, p));
         if (old && !kg(r)) r.qty = Math.ceil(old);
         if (p.sure && !isLoose(r)) { r.chosen = true; learn(id, e.item.query, r); }
       } catch (x) { r.error = x.message; }
