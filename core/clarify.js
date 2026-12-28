@@ -12,11 +12,11 @@
     { word: 'גבינה', question: 'איזו גבינה?', options: [['צהובה', 'גבינה צהובה'], ['לבנה', 'גבינה לבנה'], ['קוטג\'', 'קוטג\''], ['בולגרית', 'גבינה בולגרית']] }
   ].map((r) => ({ ...r, key: key(r.word), options: r.options.map(([label, query]) => ({ label, query })) }));
 
-  const ask = (query) => RULES.find((r) => r.key === key(query)) ?? null;
+  const ask = (query) => RULES.find((r) => r.key === key(query)) ?? Sal.ranges?.rule(query) ?? null;
 
   // מילים שאנשים כותבים והחנויות לא מכירות
   const ALIAS = Object.fromEntries([['גמבה', 'פלפל אדום'], ['תפוד', 'תפוח אדמה'], ['תפודים', 'תפוח אדמה'], ['נס קפה', 'קפה נמס'], ['שמנת להקצפה', 'שמנת מתוקה'], ['שמן צמחי', 'שמן קנולה'], ['כרפס', 'סלרי'], ['קוואקר', 'שיבולת שועל'], ['מלפפון חמוץ', 'מלפפון במלח']].map(([a, b]) => [key(a), b]));
-  const alias = (query) => ALIAS[key(query)] ?? null;
+  const alias = (query) => ALIAS[key(query)] ?? Sal.ranges?.full(query) ?? null;   // "javel" הוא אקונומיקה סנו ג'אבל
 
   // זיכרון: מפתח הפריט -> { code, query }. גרסה 0.1.0 שמרה רק מחרוזת של קוד.
   // מ-0.8.0 נשמרים גם name, brand, unit, method ו-price, כדי למצוא תחליף ולזהות התייקרות גם כשהמוצר נעלם מהתוצאות. מ-0.11.0 גם barcode.

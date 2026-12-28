@@ -2,7 +2,7 @@ name: E2E
 # כל מסלולי הקנייה על ה-HTML של ה-APK, ואז על ה-APK עצמו בטלפון וירטואלי, מול חנויות מדומות שרצות בתוך הבדיקה.
 # לא מפרסם גרסה ולא נוגע ב-mobile-app. ה-APK כאן חתום במפתח זמני ומיועד רק לבדיקה.
 on:
-  push: { branches: ['claude/saver-0.11.0-barcode-carrefour'] }
+  push: { branches: ['claude/saver-0.11.2-like-for-like'] }
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: 'e2e-${{ github.ref }}', cancel-in-progress: true }

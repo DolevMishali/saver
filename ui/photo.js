@@ -42,7 +42,7 @@
       shot = null; mode = rows.length ? 'done' : 'ask';
       if (seen.error) { if (seen.error === 'slow') cam.drop(); fault = Sal.log.fault('photo', { kind: seen.error === 'slow' ? 'slow' : 'look', name: seen.name, error: seen.why, ms: Date.now() - t0 }); say(ERROR[seen.error] ?? ERROR.look); draw(); return; }
       const found = Sal.scan.scan(seen), up = img && upright(img, seen.turn);
-      const fresh = found.map((f) => ({ item: f.query ? { query: f.query, count: f.count > 1 ? f.count : null, size: f.size, group: null } : null, status: f.status, on: f.status === 'sure', pic: up ? crop(up, f.box) : null, edit: !f.query }));
+      const fresh = found.map((f) => ({ item: f.query ? { query: f.query, count: f.count > 1 ? f.count : null, size: f.size, group: null } : null, status: f.status, bare: f.query && !f.type, on: f.status === 'sure', pic: up ? crop(up, f.box) : null, edit: !f.query }));
       Sal.log.step('photo', { kind: 'seen', ms: Date.now() - t0, find: seen.ms?.[0], lines: seen.ms?.[1], read: seen.ms?.[2], texts: seen.texts.length, count: fresh.length, sure: fresh.filter((r) => r.on).length, unread: fresh.filter((r) => !r.item).length });
       rows = [...rows, ...fresh]; mode = rows.length ? 'done' : 'ask';
       if (!fresh.length) say('לא מצאתי מוצרים בתמונה. כדאי להתקרב, לצלם את חזית האריזה, ובאור טוב.');
@@ -53,11 +53,11 @@
     function finish() { const items = ready().map((r) => r.item); if (!items.length) return; done = true; shut(); close(); desk.addItems(items); }
 
     // ---- שורה ----
-    function save(r) { const [first, ...more] = parse(r.draft ?? ''); if (!first) return; fixed++; Object.assign(r, { item: first, status: 'sure', on: true, edit: false, draft: null }); rows = rows.flatMap((x) => (x === r ? [r, ...more.map((item) => ({ item, status: 'sure', on: true, pic: r.pic }))] : [x])); draw(); }
+    function save(r) { const [first, ...more] = parse(r.draft ?? ''); if (!first) return; fixed++; Object.assign(r, { item: first, status: 'sure', bare: false, on: true, edit: false, draft: null }); rows = rows.flatMap((x) => (x === r ? [r, ...more.map((item) => ({ item, status: 'sure', on: true, pic: r.pic }))] : [x])); draw(); }
     function gone(r) { const old = rows, name = r.item?.query ?? 'פריט שלא זוהה'; rows = rows.filter((x) => x !== r); dropped++; if (!rows.length) mode = 'ask'; say(`נמחק: ${name}`, () => { dropped--; rows = old; mode = 'done'; say(''); draw(); }); draw(); }
     const more = (r, by) => { const n = (r.item.count ?? 1) + by; if (n < 1) return; r.item = { ...r.item, count: n > 1 ? n : null }; draw(); };
     function row(r, i) {
-      const name = r.item?.query ?? 'לא הצלחתי לקרוא', size = r.item?.size && amountText({ size: r.item.size }), sub = !r.item ? 'מה זה? כותבים כאן, או מוחקים' : r.status === 'check' && !r.on ? 'לא בטוח. נכון?' : size;
+      const name = r.item?.query ?? 'לא הצלחתי לקרוא', size = r.item?.size && amountText({ size: r.item.size }), sub = !r.item ? 'מה זה? כותבים כאן, או מוחקים' : r.status === 'check' && !r.on ? (r.bare ? (Sal.clarify.ask(name) ? 'איזה מוצר בדיוק? בוחרים אחר כך ברשימה' : 'קראתי רק שם. כדאי להוסיף איזה מוצר זה') : 'לא בטוח. נכון?') : size;
       const pic = r.pic ? h('span', { className: 'thumb shot' }, r.pic) : h('span', { className: 'thumb shot' }, icon(CAMERA, 2));
       const field = r.edit && h('input', { className: 'field', type: 'text', 'data-k': 'e' + i, value: r.draft ?? (r.item ? asText(r.item) : ''), placeholder: 'שם המוצר', 'aria-label': r.item ? `תיקון: ${name}` : 'שם המוצר', enterkeyhint: 'done', autocomplete: 'off', oninput: () => { r.draft = field.value; }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); r.draft = field.value; save(r); } } });
       const open = () => { r.edit = !r.edit; r.draft = null; draw(); if (r.edit) list.querySelector(`[data-k=e${i}]`)?.focus(); }, unsure = r.item && r.status === 'check' && !r.on;
