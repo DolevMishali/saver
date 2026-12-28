@@ -87,7 +87,7 @@ final class Camera {
                     photo = load(uri, shot);
                     r.put("preview", picture(photo));
                 } catch (IOException | RuntimeException | OutOfMemoryError e) {
-                    r.put("error", "read");
+                    r.put("error", "read").put("name", e.getClass().getSimpleName());
                 } finally {
                     shot.delete();
                 }
@@ -126,7 +126,7 @@ final class Camera {
                 said = sight.look(new Sight.Photo(b.getWidth(), b.getHeight(), px));
             } catch (OrtException | IOException | RuntimeException | OutOfMemoryError | UnsatisfiedLinkError e) {
                 android.util.Log.w("Saver", "photo", e);
-                said = "{\"error\":\"look\"}";
+                said = "{\"error\":\"look\",\"name\":\"" + e.getClass().getSimpleName() + "\"}"; // for the fault log: what kind, never what was in the photo
             }
             String json = said;
             host.runOnUiThread(() -> answer.to(id, json));

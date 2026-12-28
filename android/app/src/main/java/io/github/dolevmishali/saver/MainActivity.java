@@ -10,6 +10,7 @@ import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -21,7 +22,9 @@ import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -70,6 +73,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Faults.watch(this);
         root = new FrameLayout(this);
         paintEdges();
         root.setOnApplyWindowInsetsListener((v, in) -> {
@@ -116,8 +120,7 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-                recreate();
-                return true;
+                return rendererGone(null, d);
             }
         });
         ui.addJavascriptInterface(new Bridge(), "SaverNative");
@@ -140,13 +143,51 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-                recreate();
-                return true;
+                return rendererGone(id, d);
+            }
+
+            // Only the page itself, not its pictures and ads. The store's own text and address stay out.
+            @Override
+            public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
+                if (r.isForMainFrame()) fault("page", id, "http", "status", e.getStatusCode());
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                if (!r.isForMainFrame()) return;
+                int code = e.getErrorCode();
+                fault("page", id, code == ERROR_HOST_LOOKUP ? "dns" : code == ERROR_TIMEOUT ? "timeout" : code == ERROR_FAILED_SSL_HANDSHAKE ? "ssl" : "net", "code", code);
+            }
+
+            @Override
+            public void onReceivedSslError(WebView v, SslErrorHandler h, SslError e) {
+                fault("page", id, "ssl", "code", e.getPrimaryError());
+                super.onReceivedSslError(v, h, e); // refuses the page
             }
         });
         shops.put(id, shop);
         shopHolder.addView(shop, 0);
         return shop;
+    }
+
+    /** Tells the fault log on our screen about something only Android sees. */
+    private void fault(String step, String shop, String kind, String name, int value) {
+        try {
+            ui.evaluateJavascript("__saverFault(" + JSONObject.quote(step) + "," + new JSONObject().put("store", shop).put("kind", kind).put(name, value) + ")", null);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** A browser window died. Our screen may be the one, so the note goes to a file and is read after the restart. */
+    private boolean rendererGone(String shop, RenderProcessGoneDetail d) {
+        try {
+            Faults.note(this, new JSONObject().put("kind", "renderer").put("store", shop).put("crashed", d.didCrash()));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        recreate();
+        return true;
     }
 
     private static String sharedText(Intent i) {
@@ -318,6 +359,15 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private static final class Refused extends IOException {
+        final int status;
+
+        Refused(int status) {
+            super("status " + status);
+            this.status = status;
+        }
+    }
+
     /** Downloads a recipe page the user asked for. Public https addresses only. */
     private String download(String address) throws IOException {
         URL url = new URL(address.replaceFirst("(?i)^http:", "https:"));
@@ -340,7 +390,7 @@ public class MainActivity extends Activity {
                     url = new URL(url, next.replaceFirst("(?i)^http:", "https:"));
                     continue;
                 }
-                if (code != 200) throw new IOException("status " + code);
+                if (code != 200) throw new Refused(code);
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 try (InputStream in = c.getInputStream()) {
                     byte[] buf = new byte[16384];
@@ -366,6 +416,28 @@ public class MainActivity extends Activity {
 
     /** Reachable only from our own screen, which never leaves its address. */
     private class Bridge {
+        @JavascriptInterface
+        public String device() {
+            return Faults.device(MainActivity.this).toString();
+        }
+
+        /** Crashes since the last start, each returned once. */
+        @JavascriptInterface
+        public String crashes() {
+            return Faults.take(MainActivity.this).toString();
+        }
+
+        /** Opens Android's share window with the text the user has just read. The user picks where it goes, or closes it. */
+        @JavascriptInterface
+        public void share(String text) {
+            runOnUiThread(() -> MainActivity.this.open(Faults.share(MainActivity.this, text)));
+        }
+
+        @JavascriptInterface
+        public void copy(String text) {
+            runOnUiThread(() -> Faults.copy(MainActivity.this, text));
+        }
+
         @JavascriptInterface
         public void voiceInfo(int id, String lang) {
             runOnUiThread(() -> voice.info(lang, r -> {
@@ -490,7 +562,8 @@ public class MainActivity extends Activity {
                     try {
                         r.put("html", download(url));
                     } catch (IOException | RuntimeException e) {
-                        r.put("error", String.valueOf(e.getMessage()));
+                        r.put("error", String.valueOf(e.getMessage())).put("type", e.getClass().getSimpleName());
+                        if (e instanceof Refused) r.put("status", ((Refused) e).status);
                     }
                 } catch (JSONException e) {
                     throw new IllegalStateException(e);

@@ -26,14 +26,14 @@
         session = null; turn++; clear(timer); timer = null;
         if (e.type === 'final') { keep(e.text || partial, e.confidence, !e.text); fails = 0; }
         else if (SILENT.has(e.code)) { if (partial) keep(partial, 0, true); fails = now() - t0 < 400 ? fails + 1 : 0; }   // חוזר מיד שוב ושוב: משהו תקוע
-        else if (AGAIN.has(e.code)) { if (partial) keep(partial, 0, true); fails++; }
+        else if (AGAIN.has(e.code)) { if (partial) keep(partial, 0, true); fails++; Sal.log?.step('speech', { kind: e.code, fails }); }
         else { halt(e.code); return; }
         if (closing) { halt(null); return; }
         if (fails >= TRIES) { halt('failed'); return; }
         if (now() - heard > QUIET) { halt('quiet'); return; }
         timer = later(begin, fails ? 300 * fails : 30);
       };
-      try { session = engine.start(lang, onDevice, on); } catch { halt('failed'); }
+      try { session = engine.start(lang, onDevice, on); } catch (e) { Sal.log?.fault('speech', { kind: 'failed', error: e, onDevice }); halt('failed'); }
     }
     return {
       get state() { return state; }, get partial() { return partial; },

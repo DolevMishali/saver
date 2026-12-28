@@ -1,6 +1,6 @@
 // מתאם לשופרסל. רשת נוספת = קובץ נוסף עם אותו ממשק: id, name, checkoutUrl, search(), add().
 (() => {
-  const Sal = globalThis.Sal;
+  const Sal = globalThis.Sal, { fail, ask, refused, json, look } = Sal.site;
   const BASE = 'https://www.shufersal.co.il/online/he';
   let fresh = null;   // אסימון מהבדיקה האחרונה: הוא מתחלף בהתחברות, והדף הפתוח עלול להיות ישן
   const csrf = () => fresh ?? document.querySelector('meta[name="_csrf"]')?.content ?? '';
@@ -24,31 +24,32 @@
   });
 
   async function search(query, limit = 20) {
-    const r = await fetch(`${BASE}/search/results?${new URLSearchParams({ q: query, limit })}`, {
+    const r = await ask(`${BASE}/search/results?${new URLSearchParams({ q: query, limit })}`, {
       credentials: 'include', headers: { accept: 'application/json', 'x-requested-with': 'XMLHttpRequest' }
     });
-    if (!r.ok) throw new Error(`החיפוש נכשל (${r.status})`);
-    return ((await r.json()).results ?? []).map(map);
+    if (!r.ok) throw await refused(r, `החיפוש נכשל (${r.status})`);
+    const data = await json(r); if (!Array.isArray(data?.results)) Sal.note?.({ kind: 'shape', status: r.status });   // לא ידוע אם זה מה שהאתר מחזיר כשאין תוצאות, ולכן רק נרשם
+    return (data?.results ?? []).map(map);
   }
 
   // האתר קובע את הכמות (לא מוסיף עליה) ומחזיר את הסל המעודכן; מאמתים מולו.
   async function add(code, method, qty) {
-    const r = await fetch(`${BASE}/cart/add?${new URLSearchParams({ 'cartContext[openFrom]': 'SEARCH', 'cartContext[recommendationType]': 'REGULAR' })}`, {
+    const token = csrf(), r = await ask(`${BASE}/cart/add?${new URLSearchParams({ 'cartContext[openFrom]': 'SEARCH', 'cartContext[recommendationType]': 'REGULAR' })}`, {
       method: 'POST', credentials: 'include',
-      headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest', CSRFToken: csrf() },
+      headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest', CSRFToken: token },
       body: JSON.stringify({ productCodePost: code, productCode: code, sellingMethod: method, qty, frontQuantity: qty, comment: '', affiliateCode: '' })
     });
-    if (!r.ok) throw new Error(r.status === 403 ? 'פג תוקף החיבור. רעננו את הדף ונסו שוב' : `האתר החזיר שגיאה ${r.status}`);
-    const cart = new DOMParser().parseFromString(await r.text(), 'text/html');
-    const row = [...cart.querySelectorAll('[data-entry-qty]')].find((e) => e.dataset.productCode === code);
-    if (!row) throw new Error('האתר לא הוסיף את המוצר');
+    if (!r.ok) { const e = await refused(r, r.status === 403 ? 'פג תוקף החיבור. רעננו את הדף ונסו שוב' : `האתר החזיר שגיאה ${r.status}`); e.info.signed = !!token; throw e; }   // signed: האם היה אסימון, לא האסימון עצמו
+    const html = await r.text(), cart = new DOMParser().parseFromString(html, 'text/html'), rows = [...cart.querySelectorAll('[data-entry-qty]')];
+    const row = rows.find((e) => e.dataset.productCode === code);
+    if (!row) throw fail('האתר לא הוסיף את המוצר', { kind: 'not-added', status: r.status, page: rows.length ? null : look(html, r.url), rows: rows.length });
     const got = parseFloat(row.dataset.entryQty);
-    if (Math.abs(got - qty) > .001) throw new Error(`האתר עדכן לכמות ${got} במקום ${qty}`);
+    if (Math.abs(got - qty) > .001) throw fail(`האתר עדכן לכמות ${got} במקום ${qty}`, { kind: 'qty', asked: qty, got });
   }
   // דף החשבון מפנה לדף ההתחברות כשאין חיבור.
   async function loggedIn() {
-    const r = await fetch(`${BASE}/my-account`, { credentials: 'include', cache: 'no-store' });
-    if (!r.ok) throw new Error(`בדיקת החיבור נכשלה (${r.status})`);
+    const r = await ask(`${BASE}/my-account`, { credentials: 'include', cache: 'no-store' });
+    if (!r.ok) throw await refused(r, `בדיקת החיבור נכשלה (${r.status})`);
     fresh = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('meta[name="_csrf"]')?.content || null;
     return !new URL(r.url).pathname.includes('/login');
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import '../core/text.js'; import '../core/parser.js'; import '../core/matcher.js';
+import '../core/text.js'; import '../core/log.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/matcher.js';
 import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
@@ -238,7 +238,7 @@ asked.qty = 2; assert.equal(R.pending(asked, S0).length, 1);
 const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), manifest = JSON.parse(file('manifest.json'));
 assert.equal(manifest.version, globalThis.Sal.version); assert.ok(file('android/app/build.gradle').includes(`versionName '${globalThis.Sal.version}'`));
 for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_scripts[0].js)], ['app.html', file('app.html')], ['build-assets', file('android/build-assets.mjs')], ['demo', file('demo/build.mjs')]]) {
-  const at = ['core/text.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/version.js', 'chains/registry.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'panel.js'].map((f) => text.indexOf(f));
+  const at = ['core/text.js', 'core/log.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map((f) => text.lastIndexOf(f));
   assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), name);
 }
 // ---- 0.9.0: הקלטה ----
@@ -314,4 +314,43 @@ for (const [lines, want] of [
   assert.deepEqual(rows({ items: [{ k: 2, s: .5, b: at(1) }] }), ['תפוזים:check']); assert.deepEqual(rows({}), []);
   assert.deepEqual(rows({ items: [pack(0), pack(1), { k: 26, s: .7, b: [0, .15, .7, .85] }], texts: [on(0, 'חלב'), on(1, 'שוקו')] }), ['חלב:sure', 'שוקו:sure']);   // תיבה אחת מסביב לשתיים
 }
+// ---- 0.9.2: יומן תקלות ----
+const L = globalThis.Sal.log, site = globalThis.Sal.site;
+{ // סודות לא נכנסים, בשום שדה ובשום דרך: בהודעה, בציטוט מדף, בשדה לא מוכר, במידע שהגיע מהדף
+  const secrets = ['9f8e7d6c-5b4a-3928-1706-aabbccddeeff', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcDEF123', 'hunter2!', 'dolev@example.com', '050-123-4567', '0501234567', '4580 1234 1234 1234', '4580123412341234', 'AbCdEfGhIjKlMnOpQrStUvWxYzAb', 'דולב כהן, רחוב הדקל 7'];
+  const [csrf, jwt, pass, mail, phone, phone2, card, card2, token, page] = secrets;
+  const texts = [`CSRFToken: ${csrf}`, `_csrf="${csrf}" failed`, `Authorization: Bearer ${jwt}`, `bearer ${token}`, `password=${pass}`, `סיסמה: ${pass}`, `Cookie: JSESSIONID=${csrf}; a=1`, `https://u:${encodeURIComponent('hunter2!')}@www.shufersal.co.il/online/he?token=${token}&m=${mail}#${jwt}`, `user ${mail} call ${phone} or ${phone2}`, `card ${card} ${card2}`,
+    `Unexpected token '<', "<div>${page}</div>" is not valid JSON`, `<b>${page}</b>`, jwt, token];
+  for (const t of texts) for (const error of [t, new Error(t), site.fail(t, { kind: 'http', status: 403, token, cookie: `a=${csrf}`, page: `<b>${page}</b>`, type: `text/html; ${token}`, account: mail, card: 4580123412341234, phone: 501234567 })])
+    L.fault('login', { store: 'shufersal', error, password: pass, csrf, html: page, headers: { a: token }, list: [token], site: `x.co.il/${token}`, where: [`at f (https://x/${token}:1:2)`], kind: `x ${pass}` });
+  L.step('login', { kind: 'start', password: pass, token, url: `https://x/?${token}`, card: 4580123412341234 });
+  const all = JSON.stringify([L.faults, L.steps]) + L.report({ items: true, speech: true });
+  for (const s of [...secrets, 'hunter2', 'הדקל']) assert.ok(!all.includes(s), `דלף ליומן: ${s}`);
+  assert.ok(all.includes('403')); L.clear();
+}
+for (const t of ['האתר עדכן לכמות 2.5 במקום 3', 'פג תוקף החיבור. רעננו את הדף ונסו שוב', 'החיפוש נכשל (403)', "Cannot read properties of null (reading 'items')", 'window.$nuxt is undefined']) assert.equal(L.scrub(t), t);   // מה שצריך כדי לתקן נשאר
+{ // איחוד, מוצרים, גיל, גודל, צעדים, ודיווח שזהה למה שמוצג
+  let t = new Date(2026, 11, 28, 17, 0).getTime(); L.clock = () => t; L.step('fill', { kind: 'start', store: 'ramilevy', count: 2 });
+  const id = L.fault('search', { store: 'ramilevy', item: 'חלב 3%', error: site.fail('החיפוש נכשל (403)', { kind: 'http', status: 403, page: 'bot' }) }); t += 6e4;
+  assert.equal(L.fault('search', { store: 'ramilevy', item: { q: '5 ק"ג אורז 2 ק"ג' }, error: site.fail('החיפוש נכשל (403)', { kind: 'http', status: 403, page: 'bot' }) }), id);
+  assert.equal(L.faults.length, 1); assert.equal(L.faults[0].n, 2); assert.deepEqual(L.faults[0].items.map((x) => x.q), ['חלב 3%', '5 ק"ג אורז 2 ק"ג']);
+  L.fault('search', { store: 'shufersal', item: 'חלב 3%', kind: 'shape', quiet: true }); assert.equal(L.count, 1); assert.equal(L.faults.length, 2);
+  L.hear({ said: ['חלב ותגיד לו שאני בא'], rows: ['חלב', 'תגיד לו שאני בא [talk]'] });
+  const base = L.report({ text: 'לא מצא כלום', about: id }), bare = L.report({ about: id, items: false }), full = L.report({ list: ['2 חלב', 'לחם'], speech: true });
+  assert.ok(base.includes('מה קרה: לא מצא כלום') && base.includes('1. 17:01 חיפוש, רמי לוי: החיפוש נכשל (403). דף שבודק אם זה רובוט (2 פעמים)') && base.includes('status=403') && base.includes('חלב 3%') && base.includes('17:00 מילוי הסל רמי לוי: התחלה, count=2'), base);
+  assert.ok(!bare.includes('חלב') && !bare.includes('אורז') && bare.includes('השמות לא צורפו')); for (const x of [base, bare]) assert.ok(!x.includes('תגיד לו') && !x.includes('הרשימה (')); assert.ok(full.includes('- 2 חלב') && full.includes('תגיד לו'));
+  for (let i = 0; i < 300; i++) { t += 7e5; L.fault('fill', { kind: 'qty', asked: i, got: i + 1, items: Array.from({ length: 20 }, (_, k) => ({ q: `מוצר ארוך מאוד מספר ${i}-${k}` })) }); L.step('fill', { kind: 'end' }); }
+  assert.ok(L.faults.length <= 60 && JSON.stringify(L.faults).length <= 60000); assert.ok(L.report({ about: L.faults[0].id }).length < 9000); assert.equal(L.faults[0].more, 8); assert.equal(L.heard.length, 0);
+  t += 15 * 864e5; assert.equal(L.faults.length, 0);
+  // אחסון: מה שהיה שמור נשאר לפני החדש, אחסון תקול לא מפיל, ומחיקה מוחקת גם מהמכשיר
+  const disk = {}, store = { get: async (k) => disk[k], set: async (k, v) => { disk[k] = structuredClone(v); }, del: async (k) => { delete disk[k]; } };
+  L.clear(); L.fault('screen', { kind: 'script', error: 'a' }); disk.log = { v: 1, faults: [{ id: 'old', t: t - 9e5, step: 'fill', kind: 'qty' }], steps: [{ t: t - 9e5, step: 'fill', kind: 'start' }], heard: 'שבור' };
+  await L.open(store); assert.deepEqual(L.faults.map((f) => f.kind), ['script', 'qty']); L.fault('app', { kind: 'crash', name: 'NullPointerException', where: ['MainActivity.shop:141', 'https://x/secret'], at: t - 8e5 });
+  assert.deepEqual(L.faults.map((f) => f.kind), ['script', 'crash', 'qty']); assert.equal(L.faults[1].trail.length, 1); assert.deepEqual(L.faults[1].where, ['MainActivity.shop 141']); L.flush(); assert.equal(disk.log.faults.length, 3);
+  const { undo } = L.clear(); assert.equal(disk.log, undefined); assert.equal(L.faults.length, 0); undo(); assert.equal(disk.log.faults.length, 3); L.clear();
+  await L.open({ get: async () => { throw new Error('x'); }, set: () => { throw new Error('x'); } }); L.fault('fill', null); L.fault('!!', { item: { q: '' }, error: { message: 5 } }); L.step(null, 7); L.flush(); assert.equal(L.faults.length, 2); L.clear(); L.clock = Date.now;
+}
+assert.deepEqual([['', ''], ['<iframe src="/_Incapsula_Resource">', ''], ['<p>Access Denied</p>', ''], ['<p>שלום</p>', '/online/he/login'], [`<p>captcha</p>${'x'.repeat(50000)}`, '']].map((x) => site.look(...x)), ['blank', 'bot', 'denied', 'login', 'other']);
+// כל catch כותב ליומן, או מסביר בהערה למה לא
+for (const f of ['panel.js', 'chains/native.js', 'chains/remote.js', 'chains/shufersal.js', 'chains/ramilevy.js', 'core/recorder.js', 'ui/voice.js', 'ui/photo.js', 'ui/settings.js', 'ui/report.js']) assert.ok(!/catch\s*(?:\(\w+\))?\s*\{\s*\}/.test(file(f)), f);
 console.log('ok');
