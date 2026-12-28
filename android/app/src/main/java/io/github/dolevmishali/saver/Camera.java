@@ -39,7 +39,7 @@ final class Camera {
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private int ask;
     private volatile Bitmap photo;
-    private Sight sight; // used on the worker only
+    private volatile Sight sight; // made and closed on the worker only
 
     Camera(Activity host, Answer answer) {
         this.host = host;
@@ -87,7 +87,7 @@ final class Camera {
                     photo = load(uri, shot);
                     r.put("preview", picture(photo));
                 } catch (IOException | RuntimeException | OutOfMemoryError e) {
-                    r.put("error", "read");
+                    r.put("error", "read").put("name", e.getClass().getSimpleName());
                 } finally {
                     shot.delete();
                 }
@@ -126,7 +126,7 @@ final class Camera {
                 said = sight.look(new Sight.Photo(b.getWidth(), b.getHeight(), px));
             } catch (OrtException | IOException | RuntimeException | OutOfMemoryError | UnsatisfiedLinkError e) {
                 android.util.Log.w("Saver", "photo", e);
-                said = "{\"error\":\"look\"}";
+                said = "{\"error\":\"look\",\"name\":\"" + e.getClass().getSimpleName() + "\"}"; // for the fault log: what kind, never what was in the photo
             }
             String json = said;
             host.runOnUiThread(() -> answer.to(id, json));
@@ -136,6 +136,8 @@ final class Camera {
     /** Forgets the photo, and the models with it: they are only needed while the screen is open. */
     void drop() {
         photo = null;
+        Sight busy = sight;
+        if (busy != null) busy.stop = true; // a recognition that nobody waits for ends at its next step
         ShotFile.file(host).delete();
         work.execute(() -> {
             if (sight != null) sight.close();

@@ -352,7 +352,7 @@ for (const t of ['האתר עדכן לכמות 2.5 במקום 3', 'פג תוקף
 }
 assert.deepEqual([['', ''], ['<iframe src="/_Incapsula_Resource">', ''], ['<p>Access Denied</p>', ''], ['<p>שלום</p>', '/online/he/login'], [`<p>captcha</p>${'x'.repeat(50000)}`, '']].map((x) => site.look(...x)), ['blank', 'bot', 'denied', 'login', 'other']);
 // כל catch כותב ליומן, או מסביר בהערה למה לא
-for (const f of ['panel.js', 'chains/native.js', 'chains/remote.js', 'chains/shufersal.js', 'chains/ramilevy.js', 'core/recorder.js', 'ui/voice.js', 'ui/settings.js', 'ui/report.js']) assert.ok(!/catch\s*(?:\(\w+\))?\s*\{\s*\}/.test(file(f)), f);
+for (const f of ['panel.js', 'chains/native.js', 'chains/remote.js', 'chains/shufersal.js', 'chains/ramilevy.js', 'core/recorder.js', 'core/live.js', 'ui/voice.js', 'ui/photo.js', 'ui/settings.js', 'ui/report.js']) assert.ok(!/catch\s*(?:\(\w+\))?\s*\{\s*\}/.test(file(f)), f);
 // ---- 0.11.0: ברקוד ----
 const B = globalThis.Sal.barcode, A = globalThis.Sal.align;
 for (const [value, want] of [[7290004127329, '7290004127329'], ['07290004127329', '7290004127329'], ['012345678905', '0012345678905'], ['96385074', '0000096385074'],

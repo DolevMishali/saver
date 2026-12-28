@@ -107,7 +107,10 @@ final class Sight implements AutoCloseable {
         }
     }
 
+    volatile boolean stop; // set from outside when nobody waits for the answer any more
+
     private float[] run(OrtSession s, float[] in, long... shape) throws OrtException {
+        if (stop) throw new IllegalStateException("stopped");
         try (OnnxTensor t = OnnxTensor.createTensor(env, FloatBuffer.wrap(in), shape); OrtSession.Result r = s.run(Collections.singletonMap(s.getInputNames().iterator().next(), t))) {
             FloatBuffer b = ((OnnxTensor) r.get(0)).getFloatBuffer();
             float[] out = new float[b.remaining()];

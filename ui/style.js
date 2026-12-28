@@ -100,7 +100,7 @@
   .shopping .add{border:1px solid #d9d4ed;box-shadow:0 5px 15px #30216909}
   .shopping .add:focus-within{outline:2px solid var(--pink)}
   .shopping:has(.none:not([hidden])) textarea{min-height:118px}
-  .shopping .add button{background:var(--pink);color:white}
+  .shopping .add button{background:var(--pink);color:white} .shopping .add .cam{background:#f4f2fc;color:var(--ink)}
   .network{align-self:flex-start;min-height:44px;font-weight:700;color:var(--pink)}
   .network:before{content:'חיפוש ב־';color:var(--soft);font-weight:500}
   .shopping .list{border-radius:24px 24px 0 0;border-top:1px solid #ebe8f5}
