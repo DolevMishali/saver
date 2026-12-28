@@ -67,7 +67,8 @@ export const SCENES = {
     for (const [q, on] of [['קמח חיטה לבן', 'true'], ['אבקת אפייה', 'true'], ['סוכר לבן', 'false'], ['מלח שולחן', 'false'], ['ביצים L', 'true'], ['חמאה', 'true'], ['חלב 3%', 'true']]) { const b = await has(q); assert.ok(b, `חסר: ${q}`); assert.equal(b[0], on, q); }
     assert.doesNotMatch(await h.text(), /מלח לימון|סוכר וניל|קמח תופח|לא נמצא בסופר/);
     await h.click('הוספת 5 מוצרים לרשימה'); await h.ready(); assert.equal(await p.ui('return JSON.parse(localStorage.getItem("sal:items")??"[]").length||null') ?? 5, 5); const t = await h.text(); assert.doesNotMatch(t, /מלח|סוכר/);
-    for (let i = 0; i < 6; i++) if (/איזה חלב|איזה גודל ביצים/.test(await h.text())) { if (await h.can('3%')) await h.click('3%', { first: true }); else if (await h.can('L')) await h.click('L', { first: true }); await sleep(300); }
+    // השאלות מופיעות אחת אחרי השנייה, כל אחת כשהחיפוש שלה נגמר
+    for (let i = 0; i < 60; i++) { const t = await h.text(); if (/איזה חלב/.test(t)) await h.click('3%', { first: true }); else if (/איזו אריזה להשוות/.test(t) && await h.can('1 ליטר · ')) await h.click('1 ליטר · ', { first: true }); else if (/איזה גודל ביצים/.test(t) && await h.can('L')) await h.click('L', { first: true }); else if (!/מחפש|בודקים מחיר|בחרו|ממתין לבחירה/.test(t)) break; await sleep(300); }
     await h.ready(); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until(async () => /הסל מוכן|הסל התמלא/.test(await h.text())); const cart = cartOf(p, 'ramilevy'); for (const q of ['מלח שולחן', 'מלח לימון', 'סוכר לבן', 'סוכר וניל']) assert.equal(cart[idOf('ramilevy', q)], undefined, q); assert.equal(cart[idOf('ramilevy', 'קמח חיטה לבן')], 1); assert.equal(cart[idOf('ramilevy', 'חמאה')], 1); assert.equal(Object.keys(cart).length, 5);
   },
   async 'סוכר ונייר טואלט בשלוש רשתות: אותה חברה ואותו גודל בכולן, גם כשכל רשת מציעה קודם משהו אחר'(p, h) {

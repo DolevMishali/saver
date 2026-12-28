@@ -919,7 +919,7 @@
             // נבחר מוצר אחר באחת הרשתות: אומרים מה נבחר בכל אחת, ולא רק ברשת הנוכחית
             kinds[at] === 'same' && h('span', { className: 'sub same' }, icon(TICK, 4), 'אותו מוצר בדיוק'),
             vs && vs.map((v, i) => v && h('span', { className: 'sub' }, `${chain(ids[i]).name}: ${v.name}${v.unit ? ` · ${v.unit}` : ''}`)),
-            note && h('span', { className: 'sub' }, note.text),
+            note && h('span', { className: 'sub' }, vs ? note.text.replace(/: .*/, '') : note.text),
             kinds[at] === 'other' && !cheapest && (e.apart?.sig === sigOf(e) ? h('span', { className: 'sub' }, e.apart.text) : h('button', { className: 'link small', disabled: !!e.aligning, onclick: () => level(e) }, e.aligning ? 'מחפש…' : 'להשוות את אותו מוצר'))),
             rows.map((x, i) => h('span', { className: (costs[i] != null && costs[i] === min) || (perWin != null && pers[i].value === perWin) ? 'cost win' : 'cost' }, !x ? '…' : x.skip ? 'בלי' : !x.pick || !x.pick.inStock ? 'אין' : x.twin ? '–' : !x.on ? '?' : costs[i] == null ? 'בשקילה' : isOdd && note?.per && pers?.[i] ? h('span', {}, pers[i].value.toFixed(2), h('i', { className: 'per' }, perName(pers[i].base))) : (about(x) ? 'כ-' : '') + costs[i].toFixed(2))));
         }));
