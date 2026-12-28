@@ -1,11 +1,11 @@
 // מתאם לרמי לוי. רץ בתוך הדף של האתר עצמו (צריך את $nuxt), ולכן פעיל רק באפליקציית הטלפון.
 (() => {
-  const Sal = globalThis.Sal, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const Sal = globalThis.Sal, { fail, ask, refused, json, look } = Sal.site, wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const raw = new Map();                         // המוצר המלא, כפי שהסל של האתר דורש
   const asked = { get: (c) => { try { return sessionStorage.getItem('saver:' + c); } catch { return null; } }, set: (c, q) => { try { sessionStorage.setItem('saver:' + c, q); } catch { /* מלא */ } } };
   async function shop() {
     for (let i = 0; i < 80; i++) { if (window.$nuxt?.$store?.state?.cart) return window.$nuxt.$store; await wait(200); }
-    throw new Error('אתר רמי לוי לא נטען');
+    throw fail('אתר רמי לוי לא נטען', { kind: 'no-app', page: look(document.documentElement?.outerHTML, location.href), nuxt: !!window.$nuxt });
   }
   const inCart = (s, code) => Object.values(s.state.cart.items ?? {}).find((i) => String(i.id) === code);
 
@@ -27,22 +27,23 @@
   }
   async function search(q) {
     const s = await shop(), store = s.getters['cart/getStoreId'] ?? 331;
-    const r = await fetch('/api/catalog?', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q, store: String(store), aggs: 0 }) });
-    if (!r.ok) throw new Error(`החיפוש נכשל (${r.status})`);
-    return ((await r.json()).data ?? []).map((p) => { raw.set(String(p.id), p); asked.set(p.id, q); return map(p, s, +store); });
+    const r = await ask('/api/catalog?', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q, store: String(store), aggs: 0 }) });
+    if (!r.ok) throw await refused(r, `החיפוש נכשל (${r.status})`);
+    const found = await json(r); if (!Array.isArray(found?.data)) Sal.note?.({ kind: 'shape', status: r.status });
+    return (found?.data ?? []).map((p) => { raw.set(String(p.id), p); asked.set(p.id, q); return map(p, s, +store); });
   }
   // amount הוא הכמות הסופית. עדכון חדש מבטל עדכון שעוד לא נשמר, ולכן מחכים לסיום.
   async function add(code, method, qty) {
     const s = await shop();
     if (!raw.has(code) && asked.get(code)) await search(asked.get(code));
-    if (!raw.has(code)) throw new Error('המוצר לא נמצא. חפשו שוב');
-    const settle = async () => { await wait(250); for (let i = 0; s.state.cart.loadingCart; i++) { if (i > 80) throw new Error('האתר לא ענה בזמן'); await wait(150); } };
+    if (!raw.has(code)) throw fail('המוצר לא נמצא. חפשו שוב', { kind: 'notfound' });
+    const settle = async () => { await wait(250); for (let i = 0; s.state.cart.loadingCart; i++) { if (i > 80) throw fail('האתר לא ענה בזמן', { kind: 'timeout', cartLoading: true }); await wait(150); } };
     await settle();
     s.commit('cart/updateItem', { ...JSON.parse(JSON.stringify(raw.get(code))), amount: qty });
     await settle();
     const got = inCart(s, code)?.amount;
-    if (got == null) throw new Error('האתר לא הוסיף את המוצר');
-    if (Math.abs(got - qty) > .001) throw new Error(`האתר עדכן לכמות ${got} במקום ${qty}`);
+    if (got == null) throw fail('האתר לא הוסיף את המוצר', { kind: 'not-added' });
+    if (Math.abs(got - qty) > .001) throw fail(`האתר עדכן לכמות ${got} במקום ${qty}`, { kind: 'qty', asked: qty, got });
   }
   // המשתמש נטען רגע אחרי הדף, ולכן ממתינים לפני שקובעים שאין חיבור
   const loggedIn = async () => { const s = await shop(); for (let i = 0; i < 12; i++) { if (s.state.authuser?.user) return true; await wait(250); } return false; };

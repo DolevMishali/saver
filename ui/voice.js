@@ -35,12 +35,13 @@
   // desk הוא הגשר ל-panel.js. draft: שורות מהקלטה שנסגרה בלי להוסיף
   async function voice(desk, draft = []) {
     const engine = Sal.voice, lang = LANGS[desk.prefs.voice] ? desk.prefs.voice : 'he-IL'; let mine = (await desk.store.get('mine')) ?? [], known = vocabulary([...desk.usual(), ...mine]);
-    let rows = draft, ghost = null, seg = 1 + Math.max(0, ...draft.map((r) => r.seg ?? 0)), rec = null, info = null, mode = 'check', message = '', undo = null, done = false, alive = true;
+    const said = []; let fault = null, rows = draft, ghost = null, seg = 1 + Math.max(0, ...draft.map((r) => r.seg ?? 0)), rec = null, info = null, mode = 'check', message = '', undo = null, done = false, alive = true;
 
-    const orb = h('span', { className: 'orb', 'aria-hidden': 'true' }, icon(MIC, 2.2)), title = heading('h2', 'מקליטים רשימה'), status = h('p', { role: 'status' }), back = h('button', { className: 'link', hidden: true, onclick: () => { undo?.(); } }, 'להחזיר');
+    const orb = h('span', { className: 'orb', 'aria-hidden': 'true' }, icon(MIC, 2.2)), title = heading('h2', 'מקליטים רשימה'), status = h('p', { role: 'status' }), back = h('button', { className: 'link', hidden: true, onclick: () => { undo?.(); } }, 'להחזיר'), trouble = h('button', { className: 'link small', hidden: true, onclick: () => { const f = fault; fault = null; desk.report(f); } }, 'דיווח על תקלה');
     const side = h('div', { className: 'side', hidden: true }), live = h('p', { className: 'live' }), list = h('ul', { className: 'heard' }), hint = h('p', { className: 'hint' }), note = h('p', { className: 'small soft' }), roll = h('div', { className: 'roll' }, hint, list, live, side, note), end = h('div', { className: 'end' });
-    const close = desk.sheet('הקלטת רשימה', 'voice', () => [h('div', { className: 'top hear' }, orb, h('div', {}, title, status, back)), roll, end], leave);
-    const shut = () => { alive = false; rec?.close(); };
+    const close = desk.sheet('הקלטת רשימה', 'voice', () => [h('div', { className: 'top hear' }, orb, h('div', {}, title, status, back, trouble)), roll, end], leave);
+    // הטקסט נשמר ביומן ליומיים, כדי שאפשר יהיה לתקן את הפירוק. לדיווח הוא נכנס רק כשמסמנים.
+    const shut = () => { if (alive && said.length) { Sal.log.hear({ said, rows: rows.map((r) => (r.item ? asText(r.item) : r.said) + (r.out ? ` [${r.out}]` : '')) }); Sal.log.step('speech', { kind: 'end', turns: said.length, products: kept(rows).filter((r) => r.item).length, aside: rows.filter((r) => r.out).length }); } alive = false; rec?.close(); };
     function leave() { shut(); if (!done && rows.some((r) => !r.out || r.item)) { const old = rows; desk.say('ההקלטה לא נוספה לרשימה', () => voice(desk, old), 'להמשיך'); } }
 
     const shown = () => ghost ?? rows, ready = (l) => kept(l).filter((r) => r.item), offers = (l) => l.filter((r, i) => r.item && ['maybe', 'not', 'gone'].includes(r.out) && l.findIndex((x) => x.item && x.item.query === r.item.query && (!x.out || x.out === r.out)) === i);
@@ -51,12 +52,12 @@
 
     function press() {
       if (hears() || mode === 'finishing') return;
-      ghost = null; rows.forEach((r) => { r.open = false; }); say('');
+      ghost = null; fault = null; rows.forEach((r) => { r.open = false; }); say(''); Sal.log.step('speech', { kind: 'start', lang, onDevice: info.onDevice });
       rec ??= Sal.recorder(engine, {
         lang, onDevice: info.onDevice,
-        onstate: (s, reason) => { if (!alive) return; mode = s; if (s === 'paused') { ghost = null; if (reason) say(reason === 'language' ? `שירות הדיבור של הטלפון לא מזהה ${LANGS[lang]}. אפשר להכתיב במיקרופון של המקלדת, או לכתוב.` : (REASON[reason] ?? REASON.failed)(kept(rows).length)); } draw(); },
+        onstate: (s, reason) => { if (!alive) return; mode = s; if (s === 'paused') { if (reason && !['quiet', 'left', 'call'].includes(reason)) fault = Sal.log.fault('speech', { kind: reason, lang, onDevice: info.onDevice, service: info.service }); else if (reason) Sal.log.step('speech', { kind: 'stopped', heardAny: said.length > 0 }); ghost = null; if (reason) say(reason === 'language' ? `שירות הדיבור של הטלפון לא מזהה ${LANGS[lang]}. אפשר להכתיב במיקרופון של המקלדת, או לכתוב.` : (REASON[reason] ?? REASON.failed)(kept(rows).length)); } draw(); },
         onpartial: (text) => { ghost = text ? extend(rows, { text, seg }, { lang, known }) : null; draw(); },
-        onsegment: (x) => { ghost = null; rows = extend(rows, { ...x, seg: seg++ }, { lang, known }); say(''); draw(); },
+        onsegment: (x) => { said.push(x.text); ghost = null; rows = extend(rows, { ...x, seg: seg++ }, { lang, known }); say(''); draw(); },
         onlevel: (v) => orb.style.setProperty('--level', v.toFixed(2))
       });
       rec.start();
@@ -112,7 +113,7 @@
       const TITLE = { check: 'מקליטים רשימה', intro: 'מקליטים רשימה', none: 'אין כאן זיהוי דיבור', denied: 'אין גישה למיקרופון', starting: 'רגע…', listening: 'מקשיב', finishing: 'רושם…', paused: now.length ? 'זה מה ששמעתי' : 'ההקלטה נעצרה' };
       if (title.textContent !== TITLE[mode]) title.textContent = TITLE[mode];
       const text = message || (mode === 'listening' ? 'רק מוצרים וכמויות נרשמים. אפשר לעצור לחשוב.' : ''); if (status.textContent !== text) status.textContent = text;
-      status.hidden = !text; back.hidden = !undo; orb.dataset.on = String(mode === 'listening'); if (!on) orb.style.removeProperty('--level');
+      status.hidden = !text; back.hidden = !undo; trouble.hidden = !fault; orb.dataset.on = String(mode === 'listening'); if (!on) orb.style.removeProperty('--level');
       const field = list.querySelector('[data-k=edit]'), typing = field && field === desk.root.activeElement ? [field.selectionStart, field.selectionEnd] : null;
       list.replaceChildren(...now.map((r) => row(r, !!ghost && !rows.includes(r))));
       if (typing) { const f = list.querySelector('[data-k=edit]'); f?.focus(); f?.setSelectionRange(...typing); }
@@ -141,14 +142,15 @@
     }
     async function allow() {
       mode = 'check'; say(''); draw(); desk.store.set('heard', true);
-      const said = await engine.allow().catch(() => 'denied'); if (!alive) return;
+      const said = await engine.allow().catch((e) => { fault = Sal.log.fault('speech', { kind: 'denied', error: e }); return 'denied'; }); if (!alive) return;
+      if (said !== 'granted') Sal.log.step('speech', { kind: said });
       if (said !== 'granted') { mode = 'denied'; say(said === 'blocked' ? 'הטלפון חסם את המיקרופון ל-Saver. מפעילים אותו בהגדרות, תחת "הרשאות", וחוזרים לכאן.' : 'בלי הרשאה למיקרופון אי אפשר להקליט. אם השאלה לא מופיעה שוב, מפעילים בהגדרות, תחת "הרשאות".'); draw(); return; }
       mode = 'paused'; press();
     }
 
     draw();
-    info = await engine.info(lang).catch(() => null); if (!alive) return;
-    if (!info?.available) { info = null; mode = 'none'; say('בטלפון הזה אין שירות לזיהוי דיבור. אפשר להכתיב במיקרופון של המקלדת, אם יש בה, או לכתוב.'); draw(); return; }
+    info = await engine.info(lang).catch((e) => { fault = Sal.log.fault('speech', { error: e }); return null; }); if (!alive) return;
+    if (!info?.available) { fault ??= Sal.log.fault('speech', { kind: 'no-service', lang }); info = null; mode = 'none'; say('בטלפון הזה אין שירות לזיהוי דיבור. אפשר להכתיב במיקרופון של המקלדת, אם יש בה, או לכתוב.'); draw(); return; }
     if (rows.length) { mode = 'paused'; draw(); return; }
     if (!info.allowed || !(await desk.store.get('heard'))) { if (alive) { mode = 'intro'; draw(); } return; }
     if (alive) { mode = 'paused'; press(); }

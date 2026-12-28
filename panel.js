@@ -8,7 +8,7 @@
 
   const store = globalThis.chrome?.storage?.local
     ? { get: async (k) => (await chrome.storage.local.get(k))[k], set: (k, v) => chrome.storage.local.set({ [k]: v }), del: (k) => chrome.storage.local.remove(k) }
-    : { get: async (k) => { try { return JSON.parse(localStorage.getItem('sal:' + k) ?? 'null') ?? undefined; } catch { return undefined; } }, set: async (k, v) => { try { localStorage.setItem('sal:' + k, JSON.stringify(v)); } catch { /* אין אחסון: ממשיכים בלי לזכור */ } }, del: async (k) => { try { localStorage.removeItem('sal:' + k); } catch { /* אין אחסון */ } } };
+    : { get: async (k) => { try { return JSON.parse(localStorage.getItem('sal:' + k) ?? 'null') ?? undefined; } catch { return undefined; } }, set: async (k, v) => { try { localStorage.setItem('sal:' + k, JSON.stringify(v)); } catch (e) { if (k !== 'log') Sal.log.fault('storage', { kind: 'full', name: e?.name }); /* ממשיכים בלי לזכור */ } }, del: async (k) => { try { localStorage.removeItem('sal:' + k); } catch { /* אין אחסון */ } } };
 
   const { h, money, sum, draw, icon, picture, thumb, heading, PLUS, TICK, MIC, GEAR } = Sal.ui;
 
@@ -22,7 +22,7 @@
   // ב-Karantina הספרות 8 ו-0 כמעט זהות, ולכן ספרות תמיד ב-Assistant.
   // בתוסף הגופנים נטענים מקובצי התוסף. באפליקציה הם כבר מוטמעים בדף.
   if (globalThis.chrome?.runtime?.getURL) for (const [family, f, weight] of [['Karantina', 'karantina', '700'], ['Assistant', 'assistant', '400 800']]) for (const [part, unicodeRange] of [['he', 'U+0590-05FF,U+200C-2010,U+20AA'], ['la', f === 'karantina' ? 'U+0000-002D,U+003A-00FF' : 'U+0000-00FF,U+2212']])
-    fetch(chrome.runtime.getURL(`brand/fonts/${f}-${part}.woff2`)).then((r) => r.arrayBuffer()).then((b) => new FontFace(family, b, { weight, unicodeRange }).load()).then((face) => document.fonts.add(face)).catch(() => {});
+    fetch(chrome.runtime.getURL(`brand/fonts/${f}-${part}.woff2`)).then((r) => r.arrayBuffer()).then((b) => new FontFace(family, b, { weight, unicodeRange }).load()).then((face) => document.fonts.add(face)).catch((e) => Sal.log.fault('screen', { error: e, quiet: true }));
 
   // קיצורי המקלדת של האתר לא צריכים לתפוס הקלדה בפאנל. Escape סוגר חלון פתוח, ואחריו את הפאנל.
   for (const t of ['keydown', 'keyup', 'keypress']) host.addEventListener(t, (e) => { if (e.key !== 'Escape') e.stopPropagation(); else if (t === 'keydown' && !panel.hidden && !closeSheet?.()) toggle(false); });
@@ -37,7 +37,7 @@
 
   let screen = '';
   const view = (name, el) => {
-    closeSheet?.(); screen = name; stage.replaceChildren(el);
+    closeSheet?.(); if (screen !== name) Sal.log.step('view', { kind: name }); screen = name; stage.replaceChildren(el);
     if (!panel.hidden && [document.body, null].includes(document.activeElement)) el.querySelector('h1')?.focus({ preventScroll: true });   // הכפתור שנלחץ נעלם עם המסך הקודם
   };
 
@@ -68,14 +68,15 @@
 
   async function find(id, item, query, code) { return rank({ ...item, query }, await chain(id).search(query), { cheap: cheapest, remembered: code, prefs }); }
   async function lookup(id, item) {
-    const known = recall(await memory(id), item.query);
+    const known = recall(await memory(id), item.query), t0 = Date.now();
     try {
       let search = known?.query ?? alias(item.query) ?? item.query, options = await find(id, item, search, known?.code);
       if (!options.length && search !== item.query) { search = item.query; options = await find(id, item, search); }
+      if (!options.length) Sal.log.fault('search', { kind: 'notfound', store: id, item: { q: search } });
       // הרגיל אזל או נעלם: המדיניות של הפריט קובעת אם לקחת תחליף, לדלג או לשאול. בכל מקרה השורה מסומנת.
       const d = decide(options, { known, policy: policyOf(item.query) });
       return { item, search, options, ...d, paid: known?.price ?? null, ...(d.pick ? quantity(item, d.pick) : {}) };
-    } catch (e) { return { item, search: item.query, options: [], pick: null, error: e.message }; }
+    } catch (e) { return { item, search: item.query, options: [], pick: null, error: e.message, fault: Sal.log.fault('search', { store: id, item: item.query, error: e, ms: Date.now() - t0 }) }; }
   }
   // עד שלושה חיפושים במקביל בכל רשת
   const lanes = {};
@@ -124,7 +125,7 @@
       for (const id of ids) { const r = same.rows[id]; if (!r?.pick) continue; const q = quantity(item, r.pick); if (q.method === r.method) { grow(r, q.qty); undo.push(() => grow(r, -q.qty)); grew = true; } }
       if (!grew) { same.item = { ...old, count: (old.count ?? 1) + (item.count ?? 1) }; if (items.includes(same)) search(same); undo.push(() => { same.item = old; search(same); }); }
     });
-    items = [...fresh, ...items]; settle();
+    items = [...fresh, ...items]; if (fresh.length) Sal.log.step('list', { kind: 'added', count: fresh.length }); settle();
     for (const e of fresh) { const need = ids.filter((id) => !e.rows[id]); if (need.length) search(e, need); }
     return () => { undo.forEach((f) => f()); items = items.filter((e) => !fresh.includes(e)); settle(); };
   }
@@ -184,12 +185,12 @@
       try {
         const options = await lane(id, () => find(id, e.item, query).catch((x) => x));
         if (options instanceof Error) throw options;
-        if (!options.length) throw new Error('לא נמצאו מוצרים כאלה. נסו אפשרות אחרת.');
+        if (!options.length) throw Sal.site.fail('לא נמצאו מוצרים כאלה. נסו אפשרות אחרת.', { kind: 'notfound' });
         const p = options[0], old = r.touched && r.qty;
         Object.assign(r, { search: query, options, pick: p, learned: false, chosen: false, answered: true, error: null, substitute: null, usual: null, granted: false, only: false, skip: null }, quantity(e.item, p));
         if (old && !kg(r)) r.qty = Math.ceil(old);
         if (p.sure && !isLoose(r)) { r.chosen = true; learn(id, e.item.query, r); }
-      } catch (x) { r.error = x.message; }
+      } catch (x) { r.error = x.message; r.fault = Sal.log.fault('search', { store: id, item: query, error: x }); }
       r.busy = false;
     }));
     e.open = null; settle();
@@ -231,6 +232,7 @@
       r.note && h('p', { className: 'light' }, r.note),
       shown && key(shown.name) !== key(e.item.query) && h('p', { className: 'light' }, `ביקשת: ${asText(e.item)}`),
       r.error && h('button', { className: 'chip', onclick: act(() => { delete e.rows[cur]; e.open = null; search(e, [cur]); }) }, 'לנסות שוב'),
+      r.error && h('button', { className: 'chip quiet', 'data-k': 'rep', onclick: () => report(r.fault) }, 'דיווח על תקלה'),
       r.skip && h('button', { className: 'chip', 'data-k': 'back', onclick: () => { r.skip = null; e.open = null; settle(); } }, 'להחזיר לקנייה'),
       r.options.length > 1 && h('button', { className: 'chip quiet', 'data-k': 'alt', 'aria-expanded': String(!!e.others), onclick: act(() => { e.others = !e.others; e.open = true; }) }, 'מוצר אחר'),
       p && h('button', { className: 'chip quiet', 'data-k': 'pen', 'aria-expanded': String(!!e.editing), onclick: act(() => { e.editing = !e.editing; e.open = true; e.focus = e.editing && 'edit'; }) }, 'עריכה'),
@@ -357,7 +359,7 @@
     const list = prefs.all ? items.filter((e) => e.rows[id] && !e.rows[id].skip) : toCheck(id);
     if (list.length) check(id, list, !!prefs.all); else fill(id);
   }
-  function check(id, list, all) { reviewDraw = Sal.screens.review(desk, { id, list, all }); }
+  function check(id, list, all) { Sal.log.step('review', { kind: 'start', store: id, count: list.length }); reviewDraw = Sal.screens.review(desk, { id, list, all }); }
   function accept(e, id = cur) {
     const r = e.rows[id], list = reasons(r, info(e, id));
     if (!r.twin && r.pick?.inStock) { r.chosen = true; r.answered = true; }
@@ -411,35 +413,39 @@
   // ---- כניסה לרשתות ----
   const LOCK = '<svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="48" fill="#ffe94a"/><path d="M34 44V34c0-19 28-19 28 0v10" fill="none" stroke="#2b0f3a" stroke-width="7"/><rect x="25" y="42" width="46" height="34" rx="9" fill="#d91c63"/><path d="M48 54v10" stroke="#fff" stroke-width="7" stroke-linecap="round"/></svg>';
   function loginSheet(id, { title, text, strong, yes, no, done }) {
-    let close; const status = h('p', { role: 'status' }, text), go = h('button', { className: 'go', onclick: () => {
-      go.disabled = true; status.textContent = `פותח את הכניסה של ${chain(id).name}…`;
-      chain(id).login(async () => {
+    let close, fault = null; const trouble = h('button', { className: 'link small', hidden: true, onclick: () => report(fault) }, 'דיווח על תקלה');
+    const status = h('p', { role: 'status' }, text), go = h('button', { className: 'go', onclick: () => {
+      go.disabled = true; trouble.hidden = true; status.textContent = `פותח את הכניסה של ${chain(id).name}…`; Sal.log.step('login', { kind: 'start', store: id });
+      chain(id).login(async (how) => {
         status.textContent = 'בודק שהכניסה הצליחה…';
-        if (await chain(id).loggedIn().catch(() => false)) { close(); done(true); return; }
+        let failed = null; const inNow = await chain(id).loggedIn().catch((e) => { failed = e; return false; });
+        if (inNow) { Sal.log.step('login', { kind: 'ok', store: id, ms: how?.ms }); close(); done(true); return; }
+        fault = Sal.log.fault('login', { ...how, ...failed?.info, kind: 'unfinished', store: id, checkFailed: !!failed || !!how?.checkFailed }); trouble.hidden = false;
         status.textContent = 'הכניסה לא הושלמה. אפשר לנסות שוב.'; go.disabled = false;
       });
     } }, yes);
-    close = sheet(title, 'talk', (shut) => [h('div', { className: 'top' }, draw(LOCK, 'lock'), heading('h2', title), status, h('p', { className: 'small' }, `הסיסמה מוקלדת בדף של ${chain(id).name}, ולא עוברת דרכנו.`), strong && h('p', {}, h('b', {}, strong))),
+    close = sheet(title, 'talk', (shut) => [h('div', { className: 'top' }, draw(LOCK, 'lock'), heading('h2', title), status, trouble, h('p', { className: 'small' }, `הסיסמה מוקלדת בדף של ${chain(id).name}, ולא עוברת דרכנו.`), strong && h('p', {}, h('b', {}, strong))),
       h('div', { className: 'end' }, go, h('button', { className: 'alt', onclick: () => { shut(); done(false, true); } }, no))], () => done(false));
   }
 
   // ---- מתכון: קישור או טקסט -> מרכיבים -> רשימה ----
-  function recipe(text = '') {
+  function recipe(text = '', auto = true) {
     sheet('מוצרים ממתכון', '', (close) => {
-      const src = h('textarea', { id: 'r', className: 'field', value: text, placeholder: 'https://…' }), msg = h('p', { className: 'bad', role: 'alert' }), go = h('button', { className: 'go', onclick: run }, 'למצוא את המרכיבים');
+      const src = h('textarea', { id: 'r', className: 'field', value: text, placeholder: 'https://…' }), msg = h('p', { className: 'bad', role: 'alert' }), go = h('button', { className: 'go', onclick: run }, 'למצוא את המרכיבים'); let fault = null;
+      const trouble = h('button', { className: 'link small', hidden: true, onclick: () => { const typed = src.value; report(fault, () => recipe(typed, false)); } }, 'דיווח על תקלה');
       async function run() {
-        const value = src.value.trim(), url = Sal.recipe.link(value); msg.textContent = '';
+        const value = src.value.trim(), url = Sal.recipe.link(value); msg.textContent = ''; trouble.hidden = true;
         if (!value) { msg.textContent = 'הדביקו קישור למתכון, או את רשימת המרכיבים.'; src.focus(); return; }
-        go.disabled = true; go.textContent = 'קורא את המתכון…';
+        go.disabled = true; go.textContent = 'קורא את המתכון…'; const site = url ? new URL(url).hostname : null; Sal.log.step('recipe', { kind: 'start', fromLink: !!url });
         try {
           const found = url ? Sal.recipe.fromHtml(await Sal.fetchPage(url)) : { name: 'המרכיבים שלך', lines: value.split(/\n+/) }, list = found ? Sal.recipe.ingredients(found.lines) : [];
-          if (!list.length) throw new Error('לא מצאתי כאן רשימת מרכיבים. אפשר להעתיק אותה מהאתר ולהדביק כאן.');
+          if (!list.length) throw Sal.site.fail('לא מצאתי כאן רשימת מרכיבים. אפשר להעתיק אותה מהאתר ולהדביק כאן.', { kind: 'unread', lines: found?.lines.length ?? 0 });
           if (src.isConnected) { close(); ingredients(found.name, list); } return;
-        } catch (e) { msg.textContent = e.message; }
+        } catch (e) { msg.textContent = e.message; fault = Sal.log.fault('recipe', { site, error: e }); trouble.hidden = false; }
         go.disabled = false; go.textContent = 'למצוא את המרכיבים';
       }
-      if (text) setTimeout(run);
-      return [h('div', { className: 'top' }, heading('h2', 'יש מתכון?'), h('label', { htmlFor: 'r' }, 'מדביקים קישור למתכון, או את המרכיבים עצמם. אפשר גם לשתף לכאן מהדפדפן.')), h('div', { className: 'end' }, src, msg, go)];
+      if (text && auto) setTimeout(run);
+      return [h('div', { className: 'top' }, heading('h2', 'יש מתכון?'), h('label', { htmlFor: 'r' }, 'מדביקים קישור למתכון, או את המרכיבים עצמם. אפשר גם לשתף לכאן מהדפדפן.')), h('div', { className: 'end' }, src, msg, trouble, go)];
     });
   }
   function ingredients(title, list) {
@@ -473,7 +479,7 @@
     const move = (i) => { [...box.children].slice(0, -1).forEach((el, j) => { el.style.transform = `translateX(${(j - i) * 190}px) scale(${j === i ? 1 : .72})`; el.style.visibility = Math.abs(j - i) > 3 ? 'hidden' : ''; }); rail.style.backgroundPosition = `${i * -190}px 0`; };
     view('fill', h('div', { className: 'screen' }, h('div', { className: 'title' }, heading('h1', 'הסל מתמלא'), now), box, h('ul', { className: 'steps roll' }, lines), h('div', { className: 'low' }, h('span', { className: 'small' }, app && !Sal.native ? 'אפשר לעבור ללשונית אחרת, אבל לא לסגור את זו.' : 'משאירים את האפליקציה פתוחה עד הסוף.'), stop))); move(0);
     if (app && shop.needsLogin) {   // גם מרענן את האסימון של האתר לפני ההוספה
-      let ok; try { ok = await shop.loggedIn(); } catch (e) { home(); say(e.message); return; }
+      let ok; try { ok = await shop.loggedIn(); } catch (e) { const f = Sal.log.fault('login', { store: id, error: e }); home(); say(e.message, () => report(f), 'דיווח'); return; }
       if (stopped) { home(); return; }
       if (!ok) {
         const other = ids.find((x) => x !== id && !chain(x).needsLogin && rowsOf(x).some((r) => r.on)); home();
@@ -481,14 +487,16 @@
           done: (inNow, pressed) => { if (inNow) entered(id); else if (pressed && other) start(other); } }); return;
       }
     }
-    const failed = [];
+    const failed = [], began = Date.now(); Sal.log.step('fill', { kind: 'start', store: id, count: todo.length });
     for (const [i, { e, r }] of todo.entries()) {
-      if (stopped) { home(); say('המילוי נעצר. מה שכבר נכנס נשאר בסל.'); return; }
+      if (stopped) { Sal.log.step('fill', { kind: 'stopped', store: id, done: i, failed: failed.length }); home(); say('המילוי נעצר. מה שכבר נכנס נשאר בסל.'); return; }
       move(i); now.textContent = `${i + 1} מתוך ${todo.length}: ${r.pick.name}`; lines[i].className = 'now'; lines[i].scrollIntoView({ block: 'nearest' });
       if (sentNow(r) && r.sent === stamp(r)) { lines[i].className = 'in'; continue; }   // כבר נכנס, וכך לא דורסים שינוי שנעשה באתר
+      const t0 = Date.now();
       try { await shop.add(r.pick.code, r.method, r.qty); Object.assign(r, { sent: stamp(r), sentAt: Date.now() }); lines[i].className = 'in'; await learn(id, e.item.query, r); }
-      catch (x) { failed.push({ e, r, why: x.message }); lines[i].className = 'fail'; }
+      catch (x) { failed.push({ e, r, why: x.message, fault: Sal.log.fault('fill', { store: id, item: { q: e.item.query, name: r.pick.name, code: r.pick.code }, error: x, asked: r.qty, byWeight: kg(r) || null, place: i + 1, ms: Date.now() - t0 }) }); lines[i].className = 'fail'; }
     }
+    Sal.log.step('fill', { kind: 'end', store: id, count: todo.length, failed: failed.length, ms: Date.now() - began });
     if (stopped && failed.length === todo.length) { home(); return; }
     const good = todo.filter((x) => !failed.some((f) => f.r === x.r));
     if (good.length) { for (const { e } of good) often[e.item.query] = (often[e.item.query] ?? 0) + 1; last = snapshot(); store.set('often', often); store.set('last', last); }
@@ -500,7 +508,8 @@
     const todo = items.filter((e) => e.rows[id]?.on).reverse().map((e) => ({ e, r: e.rows[id] }));
     const was0 = new Map(todo.map(({ r }) => [r, r.pick.price])); todo.forEach(({ r }) => { r.busy = true; }); paint();
     await Promise.all(todo.map(({ e, r }) => lane(id, async () => {
-      const found = await chain(id).search(r.search).catch(() => []), p = found.find((o) => o.code === r.pick.code), was = r.pick;
+      const found = await chain(id).search(r.search).catch((x) => { Sal.log.fault('search', { store: id, item: e.item.query, error: x, signedIn: true }); return []; }), p = found.find((o) => o.code === r.pick.code), was = r.pick;
+      if (p && (p.price !== was.price || p.inCart != null || !p.inStock)) Sal.log.step('fill', { kind: 'changed', store: id, inCart: p.inCart, inStock: p.inStock, priceMoved: p.price !== was.price });
       if (p?.inStock) { r.was = was0.get(r); Object.assign(r.pick, { price: p.price, inCart: p.inCart }); }
       else if (found.length) {   // אזל או נעלם בחשבון: אותה מדיניות תחליף כמו בחיפוש רגיל
         const options = rank({ ...e.item, query: r.search }, found, { cheap: cheapest, remembered: was.code, prefs });
@@ -515,7 +524,8 @@
 
   function finish(id, good, failed) {
     const shop = chain(id), n = good.length, { sum: total, unpriced } = Sal.basket.total(good.map((x) => x.r));
-    const out = [...failed.map((f) => f.r.pick.name), ...items.filter((e) => { const r = e.rows[id]; return !r?.skip && !r?.twin && (!r?.on || waits(e, id).length); }).map((e) => e.item.query)];
+    const left = items.filter((e) => { const r = e.rows[id]; return !r?.skip && !r?.twin && (!r?.on || waits(e, id).length); }), out = [...failed.map((f) => f.r.pick.name), ...left.map((e) => e.item.query)];
+    if (left.length) { const row = left.map((e) => e.rows[id]), n = (f) => row.filter(f).length; Sal.log.fault('fill', { kind: 'left', store: id, items: left.map((e) => ({ q: e.item.query })), missing: n((r) => !r?.pick), soldOut: n((r) => r?.pick && !r.pick.inStock), notSure: n((r) => r?.pick?.inStock && !r.on) }); }
     const off = skippedIn(id).map((e) => e.item.query), swapped = good.filter(({ r }) => r.granted).map(({ r }) => `${r.pick.name} (${r.substitute})`);
     const AT = [[2, -12, 14], [25, -4, 44], [49, 6, 24], [72, 14, 4]];
     const pay = 'לתשלום באתר ' + shop.name, back = () => { home(); return true; }; Sal.back = back;
@@ -523,9 +533,9 @@
     view('done', h('div', { className: 'screen' }, h('div', { className: 'title' }, heading('h1', n ? 'הסל מוכן' : 'הסל לא התמלא'), h('p', { role: 'status' }, !n ? failed[0]?.why ?? '' : (n === 1 ? 'מוצר אחד מחכה' : `${n} מוצרים מחכים`) + ` ב${shop.name}`)),
       h('div', { className: 'show' }, h('div', { className: 'peek', 'aria-hidden': 'true' }, good.slice(0, 4).map(({ r }, i) => { const p = h('span', { className: 'pic', style: `left:${AT[i][0]}%;bottom:calc(min(270px,72%) - 34px + ${AT[i][2]}px);transform:rotate(${AT[i][1]}deg)` }, picture(r.pick.name, r.pick.image)); return p; })),
         h('div', { className: 'sack' }, h('span', {}, 'סכום משוער'), sum(total), h('span', { className: 'small' }, unpriced === 1 ? 'בלי מוצר אחד שנשקל בחנות' : unpriced ? `בלי ${unpriced} מוצרים שנשקלים בחנות` : 'הסכום הסופי באתר'))),
-      h('div', { className: 'end white' }, out.length > 0 && h('p', { className: 'bad' }, `לא נכנסו לסל: ${out.join(', ')}${n && failed[0] ? ` (${failed[0].why})` : ''}`),
+      h('div', { className: 'end white' }, out.length > 0 && h('p', { className: 'bad' }, `לא נכנסו לסל: ${out.join(', ')}${n && failed[0] ? ` (${failed[0].why})` : ''}`), failed.length > 0 && h('button', { className: 'link small', onclick: () => report(failed[0].fault) }, 'דיווח על תקלה'),
         off.length > 0 && h('p', {}, `דילגתם: ${off.join(', ')}`), swapped.length > 0 && h('p', {}, `תחליפים: ${swapped.join(', ')}`),
-        !n ? h('button', { className: 'go ink', onclick: () => fill(id) }, 'לנסות שוב') : shop.openCheckout ? h('button', { className: 'go ink', onclick: shop.openCheckout }, pay) : app ? h('a', { className: 'go ink', href: shop.checkoutUrl, target: '_blank' }, pay) : [h('a', { className: 'go ink', href: shop.checkoutUrl }, pay), h('button', { className: 'alt', onclick: () => location.reload() }, 'הצגת הסל')],
+        !n ? h('button', { className: 'go ink', onclick: () => fill(id) }, 'לנסות שוב') : shop.openCheckout ? h('button', { className: 'go ink', onclick: async () => { try { await shop.openCheckout(); } catch (e) { Sal.log.fault('checkout', { store: id, error: e }); } } }, pay) : app ? h('a', { className: 'go ink', href: shop.checkoutUrl, target: '_blank' }, pay) : [h('a', { className: 'go ink', href: shop.checkoutUrl }, pay), h('button', { className: 'alt', onclick: () => location.reload() }, 'הצגת הסל')],
         h('button', { className: 'alt', onclick: back }, 'שכחתי משהו, חזרה לרשימה'), h('p', { className: 'small mid' }, n && Sal.native && !shop.needsLogin ? `אם עוד לא נכנסתם לחשבון, ${shop.name} תבקש את זה עכשיו. ההזמנה והתשלום רק בידיים שלכם.` : 'ההזמנה והתשלום רק בידיים שלכם.'))));
   }
 
@@ -546,16 +556,17 @@
   }
   function clearList() { const old = items; items = []; settle(); return () => { items = old; settle(); }; }
   async function wipe() {
-    items = []; clearTimeout(saveTimer); saveTimer = null;
-    await Promise.all(['items', 'list', 'last', 'often', 'policy', 'prefs', 'name', 'chains', 'ordered', 'cur', 'cheap', 'size', 'welcomed', 'heard', 'mine', ...Sal.registry.map((c) => 'picks:' + c.id)].map((k) => store.del(k)));
+    items = []; clearTimeout(saveTimer); saveTimer = null; await Sal.log.clear().gone;
+    await Promise.all(['items', 'list', 'last', 'often', 'policy', 'prefs', 'name', 'chains', 'ordered', 'cur', 'cheap', 'size', 'welcomed', 'heard', 'mine', 'log:site', ...Sal.registry.map((c) => 'picks:' + c.id)].map((k) => store.del(k)));
     for (const id of Object.keys(mem)) delete mem[id];
     [prefs, policies, often, last, name, cheapest, ids] = [{}, {}, {}, null, '', false, ready()]; cur = ids[0]; resize(0);
     await Promise.all(ids.map(memory)); home(); say('הכול נמחק');
   }
-  const settings = () => Sal.screens.settings(desk);
+  const settings = () => Sal.screens.settings(desk), report = (about = null, then) => Sal.screens.report(desk, about, then);
 
   // מה שהמסכים בתיקיית ui צריכים מכאן
   const desk = {
+    settings, report, size: () => SIZES[+panel.dataset.size],
     addItems(list) { const undo = put(list); if (ui) ui.list.scrollTop = 0; say(list.length === 1 ? 'מוצר אחד נוסף לרשימה' : `${list.length} מוצרים נוספו לרשימה`, undo); },
     write() { ui?.input.focus(); }, usual: () => [...Object.keys(often), ...items.map((e) => e.item.query), ...(last ?? []).map((x) => x.item.query)],
     view, sheet, home, fill, say, settle, chain, ready, choose, change, edit, search, accept, otherList, policyChips, question, waits, toCheck, costText, amount, status, asText, perUnit: Sal.basket.perUnit, kg,
@@ -574,7 +585,12 @@
   }
   const takeLink = () => Sal.recipe?.link(Sal.shared?.()) ?? null;
   globalThis.__saverShared = () => { if (!ids.length) return; pendingLink = takeLink(); if (!pendingLink || screen === 'fill') return; open(); };   // שיתוף קישור מהדפדפן כשהאפליקציה כבר פתוחה
+  if (app) Sal.log.watch();   // בתוסף, בתוך דף של רשת, השגיאות של הדף הן לא שלנו
+  // היומן נפתח ראשון. קריסה מהפעם הקודמת נרשמת עם הצעדים שהיו לפניה.
   (async () => {
+    await Sal.log.open(store, app ? 'log' : 'log:site');
+    for (const c of Sal.crashes?.() ?? []) Sal.log.fault('app', { ...c, at: Math.min(c.at || Date.now(), Date.now()) });
+    Sal.log.step('app', { kind: 'open' });
     [prefs, policies] = [(await store.get('prefs')) ?? {}, (await store.get('policy')) ?? {}];
     [cheapest, often, last, name, cur] = [!!(await store.get('cheap')), (await store.get('often')) ?? {}, await store.get('last'), (await store.get('name')) ?? '', await store.get('cur')];
     // אורח קודם: בפתיחה הראשונה נכנסים ישר לרשימה עם כל הרשתות הפעילות, בלי שאלות ובלי כניסה

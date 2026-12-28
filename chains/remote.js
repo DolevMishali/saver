@@ -1,6 +1,6 @@
 // בדף האפליקציה: אותו ממשק של מתאם, אבל כל פעולה מתבצעת בלשונית של אתר הרשת ברקע.
 (() => {
-  const Sal = globalThis.Sal, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const Sal = globalThis.Sal, { fail } = Sal.site, STEP = { search: 'search', add: 'fill', loggedIn: 'login' }, wait = (ms) => new Promise((r) => setTimeout(r, ms));
   function remote({ id, name, home, match, loginUrl, checkoutUrl }) {
     let tabId = null, opening = null;
     const send = (tab, method, args = []) => chrome.tabs.sendMessage(tab, { sal: id, method, args });
@@ -10,24 +10,25 @@
       for (const t of await chrome.tabs.query({ url: match })) if (await alive(t.id)) return (tabId = t.id);
       tabId = (await chrome.tabs.create({ url: home, active: false })).id;
       for (let i = 0; i < 100; i++) { await wait(250); if (await alive(tabId)) return tabId; }
-      throw new Error(`אתר ${name} לא נטען. בדקו את החיבור לאינטרנט ונסו שוב.`);
+      throw fail(`אתר ${name} לא נטען. בדקו את החיבור לאינטרנט ונסו שוב.`, { kind: 'load', ms: 25000 });
     }
     const tab = () => (opening ??= connect().finally(() => { opening = null; }));
     async function call(method, ...args) {
       let r;
       // הלשונית יכולה להתחלף או להיסגר באמצע. בטוח לחזור על הבקשה: הכמות בסל נקבעת, לא מתווספת.
-      for (let i = 0; ; i++) { try { r = await send(await tab(), method, args); if (r) break; throw new Error('אין תשובה מהאתר'); } catch (e) { if (i) throw e; await wait(400); } }
-      if (!r.ok) throw new Error(r.error);
+      for (let i = 0; ; i++) { try { r = await send(await tab(), method, args); if (r) break; throw fail('אין תשובה מהאתר', { kind: 'replaced', tries: i + 1 }); } catch (e) { if (i) throw e; Sal.log.fault(STEP[method], { store: id, error: e, quiet: true }); await wait(400); } }
+      for (const x of r.notes ?? []) Sal.log.fault(STEP[method], { ...x, store: id, quiet: true });
+      if (!r.ok) throw fail(r.error, r.info ?? {});
       return r.value;
     }
     // פותח את דף ההתחברות של הרשת. הסיסמה מוקלדת שם בלבד. אחרי כניסה מוצלחת חוזרים לאפליקציה.
     async function login(done) {
       const me = await chrome.tabs.getCurrent(), t = await chrome.tabs.create({ url: loginUrl });
       const stop = () => { chrome.tabs.onUpdated.removeListener(seen); chrome.tabs.onRemoved.removeListener(gone); };
-      const gone = (i) => { if (i === t.id) stop(); };
+      const gone = (i) => { if (i === t.id) { stop(); Sal.log.fault('login', { kind: 'unfinished', store: id }); } };
       const seen = async (i, info) => {
         if (i !== t.id || info.status !== 'complete') return;
-        try { if (!(await call('loggedIn'))) return; } catch { return; }
+        try { if (!(await call('loggedIn'))) return; } catch (e) { Sal.log.fault('login', { store: id, error: e, quiet: true }); return; }
         stop(); await chrome.tabs.update(me.id, { active: true }); done();
       };
       chrome.tabs.onUpdated.addListener(seen); chrome.tabs.onRemoved.addListener(gone);
