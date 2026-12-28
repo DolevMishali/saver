@@ -36,7 +36,7 @@
   }
   function allows(policy, usual, o) {
     if (!o.inStock || !o.sure || !usual.name || !sameKind(usual, o)) return false;
-    if ((ratio(o, usual) ?? 1) > 1.3) return false;   // יקר בהרבה: שואלים
+    const r = ratio(o, usual); if (r == null || r > 1.3) return false;   // מחיר לא ידוע או יקר בהרבה: שואלים, לא מאשרים לבד
     if (has(policy, 'brand') && has(policy, 'size')) return true;
     return has(policy, 'brand') ? sameSize(usual, o) === true : has(policy, 'size') ? sameBrand(usual, o) === true : false;
   }

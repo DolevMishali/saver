@@ -46,11 +46,11 @@
   }
   function ingredients(lines) {
     const out = [];
-    for (const line of lines) for (const part of split(line)) {
+    for (const line of (lines ?? []).slice(0, 300)) { if (out.length >= 100) break; for (const part of split(String(line).slice(0, 500))) {
       const it = one(part); if (!it) continue;
       const twin = out.find((o) => key(o.query) === key(it.query));
       if (twin) twin.raw += ' + ' + it.raw; else out.push(it);
-    }
+    } }
     return out;
   }
 
@@ -77,6 +77,6 @@
     }
     return null;
   }
-  const link = (text) => String(text ?? '').match(/https?:\/\/[^\s<>"']+/)?.[0] ?? null;
+  const link = (text) => { const m = String(text ?? '').match(/https?:\/\/[^\s<>"']+/)?.[0]?.replace(/[).,;:!?]+$/, ''); if (!m) return null; try { const u = new URL(m); u.username = ''; u.password = ''; return u.href; } catch { return null; } };
   Sal.recipe = { ingredients, fromHtml, link };
 })();

@@ -13,11 +13,13 @@
       .replace(/<[a-z!/][\s\S]*$/i, GONE)                                                  // מהתגית הראשונה והלאה זה כבר תוכן של דף
       .replace(/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, GONE)                                   // מייל
       .replace(/\b(https?:\/\/)(?:[^\s/@]*@)?([\w.-]+)[^\s"')]*/gi, '$1$2')               // מכתובת נשאר רק שם האתר
-      .replace(/((?:[\w-]*(?:csrf|token|cookie|session|passw|pwd|secret|auth)[\w-]*|סיסמ[^\s:=]*|קוד)["']?\s*[:=]\s*)(?:bearer\s+)?["']?[^\s"',;]+/gi, `$1${GONE}`)
+      .replace(/((?:[\w-]*(?:csrf|token|cookie|session|passw|pwd|secret|auth|otp|pin|cvv|api[_-]?key|code)[\w-]*|סיסמ[^\s:=]*|קוד)["']?\s*[:=]\s*)(?:bearer\s+)?["']?[^\s"',;]+/gi, `$1${GONE}`)
+      .replace(/((?:password|סיסמה|הסיסמה)(?:\s+שלי)?\s+(?:is|היא)\s+)\S+/gi, `$1${GONE}`)
+      .replace(/(cookie\s*[:=]\s*)[^\n]+/gi, `$1${GONE}`)
       .replace(/\bbearer\s+\S+/gi, GONE)
       .replace(/(["'`])((?:(?!\1).)*)\1/g, (all, q, inside) => (plain || /^[\w$.<>-]{0,24}$/.test(inside) ? all : `${q}…${q}`))   // ציטוט מתוך תשובה של אתר
       .replace(/[\w+/=-]{16,}/g, (w) => (/\d/.test(w) || w.length > 27 ? GONE : w))       // אסימון או מזהה
-      .replace(/\+?\d(?:[\s-]?\d){6,}/g, GONE)                                            // טלפון, תעודת זהות, כרטיס
+      .replace(/\+?\d(?:[\s.-]?\d){6,}/g, GONE)                                            // טלפון, תעודת זהות, כרטיס
       .replace(/\s+/g, ' ').trim().slice(0, max);
   }
   const frame = (f) => { const m = String(f).match(/^\s*(?:at\s+)?(?:async\s+)?([\w$.<>]*)[^\w$]*.*?:(\d+)(?::(\d+))?\)?\s*$/); return m && [/^https?$/.test(m[1]) ? '' : m[1].slice(-48), m[3] ? `${m[2]}:${m[3]}` : m[2]].filter(Boolean).join(' '); };
@@ -111,7 +113,7 @@
   // הטקסט שמשתפים. מה שמוחזר כאן הוא מה שמוצג על המסך לפני השיתוף, מילה במילה.
   function report({ text = '', about = null, items = true, list = null, speech = false, info = {} } = {}) {
     trim(); const dev = Sal.device ?? {}, plain = (v) => String(v ?? '').replace(/[^\p{L}\p{N} .,()_+-]/gu, '').slice(0, 60), first = faults.find((f) => f.id === about), rest = [...faults].reverse().filter((f) => f !== first);
-    const head = ['דיווח על תקלה ב-Saver', `${date(now())}, ${clock(now())}`, '', `מה קרה: ${text.trim() || '(לא נכתב)'}`, '', `גרסה: ${Sal.version}${dev.build ? ` (${plain(dev.build)})` : ''}`,
+    const head = ['דיווח על תקלה ב-Saver', `${date(now())}, ${clock(now())}`, '', `מה קרה: ${text.trim().slice(0, 2000) || '(לא נכתב)'}`, '', `גרסה: ${Sal.version}${dev.build ? ` (${plain(dev.build)})` : ''}`,
       dev.model && `טלפון: ${plain(dev.maker)} ${plain(dev.model)}, אנדרואיד ${plain(dev.android)} (API ${plain(dev.sdk)})`, (dev.webview || dev.browser) && `דפדפן: ${plain(dev.webview || dev.browser)}`,
       ...Object.entries(info).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`)].filter((x) => x != null && x !== false && x !== undefined);
     const path = (f) => (f?.trail ?? []).map(line).join(' > ');
@@ -121,7 +123,7 @@
     const chosen = [first, ...rest].filter(Boolean);
     for (let n = Math.min(chosen.length, 15); ; n--) {
       const body = [...head, '', chosen.length ? `תקלות ביומן: ${chosen.length}${n < chosen.length ? `, מוצגות ${n}` : ''}` : 'תקלות ביומן: אין', ...chosen.slice(0, n).map(one), ...(steps.length ? ['', 'הצעדים האחרונים:', ...steps.slice(-12).map(line)] : []), ...tail].join('\n');
-      if (n <= 1 || body.length < 9000) return body;
+      if (body.length < 9000) return body; if (n <= 1) return body.slice(0, 9000);
     }
   }
 

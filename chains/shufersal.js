@@ -45,7 +45,7 @@
     const row = rows.find((e) => e.dataset.productCode === code);
     if (!row) throw fail('האתר לא הוסיף את המוצר', { kind: 'not-added', status: r.status, page: rows.length ? null : look(html, r.url), rows: rows.length });
     const got = parseFloat(row.dataset.entryQty);
-    if (Math.abs(got - qty) > .001) throw fail(`האתר עדכן לכמות ${got} במקום ${qty}`, { kind: 'qty', asked: qty, got });
+    if (!Number.isFinite(got) || Math.abs(got - qty) > .001) throw fail(`האתר עדכן לכמות ${got} במקום ${qty}`, { kind: 'qty', asked: qty, got });
   }
   // דף החשבון מפנה לדף ההתחברות כשאין חיבור.
   async function loggedIn() {

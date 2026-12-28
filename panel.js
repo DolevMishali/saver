@@ -108,7 +108,7 @@
       await refine(e, e.refinement, [id]);
       return;
     }
-    const s = e.saved?.[id]; if (s && s.code === r.pick?.code) Object.assign(r, { method: s.method, qty: s.qty, touched: s.touched ?? true });
+    const s = e.saved?.[id]; if (s && s.code === r.pick?.code) Object.assign(r, { method: s.method, qty: s.qty, touched: s.touched ?? true, sent: s.sent, sentAt: s.sentAt });
     // A retry may finish after the shopper has changed the weight in another store.
     const peer = ids.map(other=>e.rows[other]).find(a=>a?.touched && a.method==='BY_WEIGHT' && a.on);
     if (peer && r.method==='BY_WEIGHT' && r.pick && !r.touched) {
@@ -432,7 +432,7 @@
   // ---- מסך הבית ----
   const DEFAULTS = ['אבוקדו', 'קפה', 'בננות', 'חמאה', 'לחם', 'ביצים'];
   let ui = null, timer = null, saveTimer = null, compareDraw = null, toast = null, warned = '';
-  const keep = (e) => Object.fromEntries(Object.keys(Sal.chains).map((id) => { const r = e.rows[id]; return [id, r?.pick ? { code: r.pick.code, search: r.search, chosen: r.chosen, method: r.method, qty: r.qty, touched: !!r.touched } : e.saved?.[id]]; }).filter(([, v]) => v));
+  const keep = (e) => Object.fromEntries(Object.keys(Sal.chains).map((id) => { const r = e.rows[id]; return [id, r?.pick ? { code: r.pick.code, search: r.search, chosen: r.chosen, method: r.method, qty: r.qty, touched: !!r.touched, sent: r.sent, sentAt: r.sentAt } : e.saved?.[id]]; }).filter(([, v]) => v));
   const snapshot = () => items.map((e) => ({ item: e.item, packToken:e.packToken, refinement:e.refinement, q: keep(e) }));
   function load(list) { toast?.el.remove(); items = list.map((x, i) => ({ n: seq + list.length - i, item: x.item, packToken:x.packToken, refinement:x.refinement, saved: x.q, rows: {} })); seq += list.length; settle(); items.forEach((e) => search(e)); }
   function paint() { timer ??= setTimeout(() => { timer = null; render(); }, 16); saveTimer ??= setTimeout(() => { saveTimer = null; store.set('items', snapshot()); }, 300); }
@@ -767,19 +767,20 @@
   // ---- כניסה לרשתות ----
   const LOCK = '<svg viewBox="0 0 96 96" aria-hidden="true"><circle cx="48" cy="48" r="48" fill="#ffe94a"/><path d="M34 44V34c0-19 28-19 28 0v10" fill="none" stroke="#2b0f3a" stroke-width="7"/><rect x="25" y="42" width="46" height="34" rx="9" fill="#d91c63"/><path d="M48 54v10" stroke="#fff" stroke-width="7" stroke-linecap="round"/></svg>';
   function loginSheet(id, { title, text, strong, yes, no, done }) {
-    let close, fault = null; const trouble = h('button', { className: 'link small', hidden: true, onclick: () => report(fault) }, 'דיווח על תקלה');
+    let close, fault = null, settled = false; const finish = (...a) => { if (settled) return; settled = true; done(...a); };   // ביטול חלון הכניסה מבטל גם מילוי שיגיע מה-callback אחר כך const trouble = h('button', { className: 'link small', hidden: true, onclick: () => report(fault) }, 'דיווח על תקלה');
     const status = h('p', { role: 'status' }, text), go = h('button', { className: 'go', onclick: () => {
       go.disabled = true; trouble.hidden = true; status.textContent = `פותח את הכניסה של ${chain(id).name}…`; Sal.log.step('login', { kind: 'start', store: id });
       chain(id).login(async (how) => {
         status.textContent = 'בודק שהכניסה הצליחה…';
         let failed = null; const inNow = await chain(id).loggedIn().catch((e) => { failed = e; return false; });
-        if (inNow) { Sal.log.step('login', { kind: 'ok', store: id, ms: how?.ms }); close(); done(true); return; }
+        if (settled) return;
+        if (inNow) { Sal.log.step('login', { kind: 'ok', store: id, ms: how?.ms }); close(); finish(true); return; }
         fault = Sal.log.fault('login', { ...how, ...failed?.info, kind: 'unfinished', store: id, checkFailed: !!failed || !!how?.checkFailed }); trouble.hidden = false;
         status.textContent = 'הכניסה לא הושלמה. אפשר לנסות שוב.'; go.disabled = false;
       });
     } }, yes);
     close = sheet(title, 'talk', (shut) => [h('div', { className: 'top' }, draw(LOCK, 'lock'), heading('h2', title), status, trouble, h('p', { className: 'small' }, `הסיסמה מוקלדת בדף של ${chain(id).name}, ולא עוברת דרכנו.`), strong && h('p', {}, h('b', {}, strong))),
-      h('div', { className: 'end' }, go, h('button', { className: 'alt', onclick: () => { shut(); done(false, true); } }, no))], () => done(false));
+      h('div', { className: 'end' }, go, h('button', { className: 'alt', onclick: () => { shut(); finish(false, true); } }, no))], () => finish(false));
   }
 
   // ---- מתכון: קישור או טקסט -> מרכיבים -> רשימה ----
@@ -824,9 +825,16 @@
 
   // ---- הסל מתמלא ----
   const HOURS = 36e5, stamp = (r) => `${r.pick.code}|${r.method}|${r.qty}`, sentNow = (r) => !!r?.sent && Date.now() - r.sentAt < 3 * HOURS;
+  const filling = new Set();
   async function fill(id) {
+    if (filling.has(id)) return; filling.add(id);   // מילוי מקביל לאותה רשת היה מוסיף פעמיים
+    try { await fillNow(id); } finally { filling.delete(id); }
+  }
+  async function fillNow(id) {
     Sal.back = () => true;
-    const shop = chain(id), todo = items.filter((e) => e.rows[id]?.on && !waits(e, id).length).reverse().map((e) => ({ e, r: e.rows[id] })), now = h('p', { role: 'status' }, 'בודק חיבור לחשבון…');   // מה שמחכה להחלטה לא נכנס, גם אם דילגו על הכרטיסיות
+    const shop = chain(id), todo = items.filter((e) => e.rows[id]?.on && !waits(e, id).length).reverse().map((e) => ({ e, r: e.rows[id] }));
+    if (!todo.length) { home(); say('אין מה למלא כרגע.'); return; }
+    const now = h('p', { role: 'status' }, 'בודק חיבור לחשבון…');   // מה שמחכה להחלטה לא נכנס, גם אם דילגו על הכרטיסיות
     let stopped = false; const stop = h('button', { className: 'alt', onclick: () => { stopped = true; stop.disabled = true; stop.textContent = 'עוצר…'; } }, 'עצירה');
     const belt = todo.map(({ r }) => picture(r.pick.name, r.pick.image)), rail = h('div', { className: 'rail' }), box = h('div', { className: 'belt', 'aria-hidden': 'true' }, belt, rail);
     const lines = todo.map(({ r }) => h('li', {}, h('span', { className: 'dot' }, icon(TICK, 4)), h('span', { className: 'n' }, r.pick.name), h('span', { className: 'q' }, kg(r) ? weight(r.qty) : `x${r.qty}`)));

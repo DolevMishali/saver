@@ -2,7 +2,7 @@
 (() => {
   const Sal = globalThis.Sal;
   // מחיר BY_PACKAGE מוצג לק"ג, ומוצר במשקל שנקנה ביחידות נשקל רק בחנות: שניהם מחוץ לסכום.
-  const priced = (r) => r.pick.price != null && (r.pick.method === 'BY_UNIT' || r.method === 'BY_WEIGHT');
+  const priced = (r) => Number.isFinite(r.pick.price) && r.pick.price >= 0 && Number.isFinite(r.qty) && r.qty > 0 && (r.pick.method === 'BY_UNIT' || r.method === 'BY_WEIGHT');
 
   // A quote never assumes club eligibility or stacks deals on an already discounted price.
   function line(r, now = Date.now()) {
@@ -72,7 +72,8 @@
   // פיצול: כל פריט ברשת שבה הוא הזול ביותר. lists מיושרות לפי מיקום הפריט.
   // מחזיר null אם אי אפשר להכריע: רשת אחת, פריט בלי מחיר ידוע באף רשת,
   // או שכל הזולים באותה רשת (אז אין חיסכון מפיצול). saving מול הסל השלם הזול ביותר.
-  function split(lists) {
+  function split(lists, { skip = [], extraDelivery = null } = {}) {
+    if (skip.length) return null;   // אריזות שונות בין רשתות: הפיצול לא משווה אותה כמות
     if (lists.length < 2 || !lists[0].length) return null;
     const parts = lists.map(() => ({ count: 0, sum: 0 }));
     for (let i = 0; i < lists[0].length; i++) {
@@ -91,7 +92,7 @@
     const sums = lists.map((rows) => total(rows)).filter((t) => t.count > 0 && t.count === lists[0].length && !t.missing && !t.unpriced).map((t) => t.sum);
     if (sums.length < 2) return null;
     const sum = +used.reduce((a, p) => a + p.sum, 0).toFixed(2);
-    const saving = +(Math.min(...sums) - sum).toFixed(2);
+    const saving = +(Math.min(...sums) - sum - (extraDelivery ?? 0)).toFixed(2);   // משלוח נוסף ידוע נגרע מהחיסכון
     if (saving <= 0) return null;
     return { sum, saving, parts: parts.map((p) => ({ count: p.count, sum: +p.sum.toFixed(2) })) };
   }

@@ -30,9 +30,15 @@
   const usual = (item, p) => isProduce(item, p) ? 1 : !/מעושן|פסטרמה|נקניק/.test(p.name) && MEAT.test(p.name) ? (/עוף|פרגית/.test(p.name) ? 1 : .5) : .2;
 
   function packSize(desc) {
-    const m = String(desc ?? '').replace(/[״“”]/g, '"').match(/(\d+(?:\.\d+)?)\s*(ק"ג|קג|גרם|גר|ליטרים|ליטר|ל'|מ"ל|מל|ml|kg|g|l)(?![a-zא-ת])/i);
+    const s = String(desc ?? '').replace(/[״“”]/g, '"');
+    const multi = s.match(/(\d+)\s*(?:x|×|\*|יחידות(?:\s+של)?)\s*(\d+(?:\.\d+)?)\s*(ק"ג|קג|קילו|גרם|גר|ליטרים|ליטר|ל'|מ"ל|מל|ml|kg|g|l)(?![a-zא-ת])/i)
+      ?? s.match(/(\d+(?:\.\d+)?)\s*(ק"ג|קג|קילו|גרם|גר|ליטרים|ליטר|ל'|מ"ל|מל|ml|kg|g|l)\s*(?:x|×|\*)\s*(\d+)/i);
+    if (multi) { const [n, v, u] = multi.length === 4 && /יחידות|x|×|\*/.test(multi[0].slice(String(multi[1]).length, String(multi[1]).length + 8)) ? [multi[1], multi[2], multi[3]] : [multi[3], multi[1], multi[2]];
+      const big = /^(ק"ג|קג|קילו|ליטר|ליטרים|ל'|kg|l)$/i.test(u);
+      return { value: +n * +v * (big ? 1000 : 1), unit: /^(ליטר|ליטרים|ל'|מ"ל|מל|ml|l)$/i.test(u) ? 'ml' : 'g' }; }
+    const m = s.match(/(\d+(?:\.\d+)?)\s*(ק"ג|קג|קילו|גרם|גר|ליטרים|ליטר|ל'|מ"ל|מל|ml|kg|g|l)(?![a-zא-ת])/i);
     if (!m) return null;
-    const big = /^(ק"ג|קג|ליטר|ליטרים|ל'|kg|l)$/i.test(m[2]);
+    const big = /^(ק"ג|קג|קילו|ליטר|ליטרים|ל'|kg|l)$/i.test(m[2]);
     return { value: +m[1] * (big ? 1000 : 1), unit: /^(ליטר|ליטרים|ל'|מ"ל|מל|ml|l)$/i.test(m[2]) ? 'ml' : 'g' };
   }
   const packUnits = (desc) => +(String(desc ?? '').match(/^\D{0,4}(\d+)\s*יחידות/)?.[1] ?? 0);
@@ -106,7 +112,9 @@
   }
 
   function score(item, p, rank, remembered, wish) {
-    const qRaw = words(cleanPercent(item.query)), q = qRaw.map(stem);
+    const qRaw = words(cleanPercent(item.query));
+    const negated = new Set(); qRaw.forEach((w, i) => { if (['לא', 'בלי', 'ללא'].includes(w) && qRaw[i + 1]) negated.add(stem(qRaw[i + 1])); });
+    const q = qRaw.filter((w, i) => !['לא', 'בלי', 'ללא'].includes(w) && !['לא', 'בלי', 'ללא'].includes(qRaw[i - 1])).map(stem);   // המילה שנשללה אינה חלק מהבקשה
     const all = words(cleanPercent(p.name)).map(stem), brand = words(p.brand).map(stem), text = [...all, '|', ...brand, '|', ...words(p.description).map(stem)];
     // מה שביקשו בהגדרות הוא לא "גרסה מיוחדת שלא ביקשו", ומה שביקשו להימנע ממנו לא נבחר לבד, אלא אם הרשימה עצמה מבקשת אותו
     const wanted = wish ? [...wish.likes.map((l) => (l.id === 'whole' && MILK.some((w) => all.includes(w)) ? null : l.list.find((w) => inside(text, w)))), wish.brands.find((w) => inside(text, w))].filter(Boolean) : [], liked = new Set(wanted.flat());
@@ -132,7 +140,8 @@
     if (remembered === p.code) s += p.inStock ? 200 : 60;
     if (hit === 1) s += wanted.length * 34;   // חזק מהבונוס על שם מדויק, חלש מהזיכרון
     if (shun) s -= 60;
-    return { score: s, fit: hit === 1, sure: hit === 1 && head && p.inStock && (!shun || remembered === p.code), special, liked: wanted.length, shun };
+    if ([...negated].some((w) => hay.some((h) => same(w, h)))) s -= 45;   // "חומוס לא חריף" לא בוחר חריף
+    return { score: s, fit: hit === 1, sure: hit === 1 && head && p.inStock && (!shun || remembered === p.code) && ![...negated].some((w) => hay.some((h) => same(w, h))), special, liked: wanted.length, shun };
   }
 
   function rank(item, products, { cheap = false, remembered = null, prefs = null, intent = item.query } = {}) {
@@ -148,7 +157,7 @@
       // את המתאים ביותר בשביל פער זניח. כשכן מחליפים, מסמנים למה, כדי שזה לא יהיה בשקט.
       const peers = list.filter((p) => p.sure && p.special === top.special && p.liked >= top.liked && p.score >= top.score - 14 && p.ppuBase === top.ppuBase && p.ppu > 0);
       const best = peers.sort((a, b) => a.ppu - b.ppu)[0];
-      if (best && best !== top && best.ppu <= top.ppu * .97) {
+      if (best && best !== top && best.ppu <= top.ppu * .97 && !(best.price != null && top.price != null && best.price > top.price && !item.size)) {   // אריזה גדולה וזולה ליחידה אבל יקרה בסך הכול לא מחליפה בשקט
         best.cheaper = { than: top.name, pct: Math.round((1 - best.ppu / top.ppu) * 100) };
         list.unshift(...list.splice(list.indexOf(best), 1));
       }
@@ -164,13 +173,18 @@
       const qty = usual(item, p);
       return qty === 1 ? { qty, method: 'BY_WEIGHT' } : { qty, method: 'BY_WEIGHT', note: 'לא כתבתם כמות, אז בחרתי כמות רגילה. אפשר לשנות.' };
     }
+    if (count && size) {   // "2 קולה 1.5 ליטר": גם מספר וגם גודל אריזה
+      const ps = packSize(p.unit) ?? packSize(p.name);
+      if (ps && ps.unit === size.unit && ps.value !== size.value) return { qty: Math.max(1, Math.ceil(count * size.value / ps.value - .1)), method: p.method, note: `אין אריזה של ${size.value}${size.unit === 'ml' ? ' מ"ל' : ' גרם'}, חישבתי לפי הכמות הכוללת` };
+      return { qty: count, method: p.method };
+    }
     if (count) {
       const n = packUnits(p.unit);
       // "6 ביצים" הן יחידות ולא תבניות. במתכון (item.units) זה נכון גם ל-2 ביצים.
       if (!size && n > 1 && (item.units || (n >= 6 && count >= 5))) return { qty: Math.ceil(count / n), method: p.method, note: `${count} יחידות באריזות של ${n}` };
       return { qty: count, method: p.method };
     }
-    const ps = packSize(p.unit);
+    const ps = packSize(p.unit) ?? packSize(p.name);
     if (size && ps && ps.unit === size.unit) return { qty: Math.max(1, Math.ceil(size.value / ps.value - .1)), method: p.method };
     return { qty: 1, method: p.method };
   }
