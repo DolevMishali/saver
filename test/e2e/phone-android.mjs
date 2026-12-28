@@ -2,7 +2,8 @@
 // דרך קובץ הדגלים של WebView (קיים רק במכשיר פיתוח). מפעילים את המסך דרך DevTools של ה-WebView, ואת אנדרואיד דרך adb.
 import { execFileSync, spawnSync } from 'node:child_process'; import { createServer } from 'node:https'; import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { HOSTS, stores } from './stores.mjs';
-const PKG = 'io.github.dolevmishali.saver', FAKE = PKG + '.fakes', PORT = 8443, DEV = 9333, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const PKG = 'io.github.dolevmishali.saver', FAKE = PKG + '.fakes', PORT = 8443, sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let DEV = 9333;
 const adb = (...a) => { const r = spawnSync('adb', a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 180000 }); return (r.stdout + r.stderr).trim(); };
 const sh = (cmd) => adb('shell', cmd), q = (t) => `'${t.replace(/'/g, `'\\''`)}'`;
 export const kind = 'android';
@@ -35,10 +36,11 @@ export async function boot(apk) {
   if (process.env.FAKES) { console.log('שירותים מדומים:', adb('install', '-r', '-g', process.env.FAKES).split('\n').at(-1)); sh(`settings put secure voice_recognition_service ${FAKE}/.Speech`); console.log(sh(`am start -W -n ${FAKE}/.Draw`).split('\n').at(-1)); await sleep(3000); }
 
   let ui = null; const pages = new Map();
-  const targets = async () => { try { return await (await fetch(`http://127.0.0.1:${DEV}/json`, { signal: AbortSignal.timeout(5000) })).json(); } catch { return []; } };
+  const targets = async () => { try { return await (await fetch(`http://127.0.0.1:${DEV}/json`, { signal: AbortSignal.timeout(2500), headers: { connection: 'close' } })).json(); } catch { return []; } };
   async function attach() {
+    adb('forward', '--remove-all'); DEV++;   // יציאה חדשה לכל תהליך, כדי לא להיתקע על חיבור לתהליך שנסגר
     for (let i = 0; i < 60; i++) {
-      if (i === 25) { console.log('     המסך לא עלה, מפעיל שוב.', sh(`dumpsys activity activities | grep -m3 topResumed`)); sh(`am force-stop ${PKG}`); sh(`am start -W -n ${PKG}/.MainActivity`); }
+      if (i && i % 8 === 0) { console.log('     המסך לא עלה, מפעיל שוב.', sh(`dumpsys activity activities | grep -m3 topResumed`)); sh(`am force-stop ${PKG}`); sh(`am start -W -n ${PKG}/.MainActivity`); }
       const pid = sh(`pidof ${PKG}`).split(/\s+/)[0]; if (pid) { adb('forward', `tcp:${DEV}`, `localabstract:webview_devtools_remote_${pid}`); const t = (await targets()).find((x) => x.url.startsWith('https://app.saver.invalid')); if (t) { ui = await new Page(t.webSocketDebuggerUrl).open(); for (let j = 0; j < 60; j++) { if (await ui.run("return !!document.getElementById('sal-auto')&&!document.getElementById('splash')").catch(() => false)) return; await sleep(250); } } }
       await sleep(500);
     }
@@ -69,5 +71,5 @@ export async function boot(apk) {
     close: async () => { const crash = adb('logcat', '-d', '-b', 'crash').split('\n').filter((l) => l.includes(PKG)); if (crash.length) { console.log('     קריסה:', crash.slice(0, 4).join('\n     ')); adb('logcat', '-b', 'crash', '-c'); } }
   };
   p.tap = tap; p.sh = sh;
-  return { fresh: async () => { net.reset(); ui = null; pages.clear(); sh(`am force-stop ${PKG}; pm clear ${PKG}; pm grant ${PKG} android.permission.RECORD_AUDIO`); await p.start(); return p; }, close: async () => { server?.close(); server?.closeAllConnections?.(); } };
+  return { fresh: async () => { net.reset(); ui = null; pages.clear(); sh(`am force-stop ${PKG}; pm clear ${PKG}; pm grant ${PKG} android.permission.RECORD_AUDIO`); await sleep(1000); await p.start(); return p; }, close: async () => { server?.close(); server?.closeAllConnections?.(); } };
 }

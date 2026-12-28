@@ -1,8 +1,8 @@
 // npm run e2e: כל המסלולים על ה-HTML שנכנס ל-APK. npm run e2e -- --apk Saver.apk: אותם מסלולים על ה-APK עצמו, בטלפון וירטואלי שכבר דולק (adb).
-// npm run e2e -- כניסה: רק מסלולים שהשם שלהם מכיל "כניסה".
+// --part 1/3: שליש מהמסלולים, כדי להריץ במקביל. npm run e2e -- כניסה: רק מסלולים שהשם שלהם מכיל "כניסה".
 import { execFileSync } from 'node:child_process'; import { existsSync, mkdtempSync, readFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { fileURLToPath } from 'node:url';
 import { SCENES, hands } from './scenes.mjs';
-const args = process.argv.slice(2), at = args.indexOf('--apk'), apk = at >= 0 ? args.splice(at, 2)[1] : null, only = args.filter((a) => !a.startsWith('--')), here = (f) => fileURLToPath(new URL(f, import.meta.url));
+const args = process.argv.slice(2), at = args.indexOf('--apk'), apk = at >= 0 ? args.splice(at, 2)[1] : null, slice = args.indexOf('--part'), [part, parts] = slice >= 0 ? args.splice(slice, 2)[1].split('/').map(Number) : [1, 1], only = args.filter((a) => !a.startsWith('--')), here = (f) => fileURLToPath(new URL(f, import.meta.url));
 // מה שהזיהוי בטלפון מחזיר (Sight.java): אריזה אחת ברורה, ואחת שלא בטוח מה היא. נתונים מומצאים, לא תמונה אמיתית.
 const word = (t, x, y, h = .06, c = .95) => ({ t, c, x, y, w: .3, h });
 const SEEN = { turn: 0, ms: [50, 300, 400], items: [{ k: 26, s: .9, b: [.05, .1, .45, .9] }, { k: 26, s: .9, b: [.55, .1, .95, .9] }], texts: [word('פסטה', .25, .4, .12), word('פנה', .25, .55, .08), word('500 גרם', .25, .8), word('תה', .75, .4, .05, .62)] };
@@ -13,7 +13,7 @@ else {
   open = async (name) => { const p = await phone(html, { mic: /סירוב/.test(name) ? 'denied' : 'granted', photo: SEEN }); p.takePhoto = async (h) => h.click('לצלם'); await p.start(); return p; };
 }
 process.on('unhandledRejection', (e) => { stray.push(e); }); const stray = [];
-const names = Object.keys(SCENES).filter((n) => !only.length || only.some((o) => n.includes(o))), bad = []; let next = 0;
+const names = Object.keys(SCENES).filter((n) => !only.length || only.some((o) => n.includes(o))).filter((_, i) => i % parts === part - 1), bad = []; let next = 0;
 await Promise.all(Array.from({ length: lanes }, async () => {
   while (next < names.length) {
     const name = names[next++], t0 = Date.now(); let p, late = 0;
