@@ -6,7 +6,7 @@
   const QUIET = 45000, WAIT = 2500, TRIES = 3;
   const AGAIN = new Set(['client', 'busy', 'gone']), SILENT = new Set(['no-match', 'no-speech']);
 
-  function recorder(engine, { lang, onDevice, onstate, onpartial, onsegment, onlevel = () => {}, now = Date.now, later = setTimeout, clear = clearTimeout }) {
+  function recorder(engine, { lang, onDevice, onstate, onpartial, onsegment, onlevel = (/** @type {number} */ level) => {}, now = Date.now, later = setTimeout, clear = clearTimeout }) {
     let state = 'idle', session = null, partial = '', heard = 0, fails = 0, timer = null, closing = null, turn = 0;
     const set = (next, reason = null) => { if (state !== next || reason) { state = next; onstate(next, reason); } };
     const show = (text) => { if (text !== partial) { partial = text; onpartial(text); } };
