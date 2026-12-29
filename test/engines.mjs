@@ -15,12 +15,16 @@ const has = (words) => (p) => words.split(' ').every((w) => p.name.includes(w));
 // shelves: { [רשת]: מוצרים, או פונקציה שמקבלת את החיפוש }
 function world(shelves, { prefs = {}, saved = {}, shops = {} } = {}) {
   const w = {
-    saved: { ...saved }, said: [], rows: [], asked: [], changes: 0,
+    saved: { ...saved }, said: [], rows: [], asked: [], changes: 0, sent: [], loggedIn: true, carts: Object.fromEntries(Object.keys(shelves).map((id) => [id, new Map()])),
     state: { items: [], ids: Object.keys(shelves), cur: Object.keys(shelves)[0], cheapest: false, prefs }
   };
   const chains = Object.fromEntries(Object.entries(shelves).map(([id, shelf]) => [id, {
     id, name: id,
     search: async (q) => { w.asked.push([id, q]); return structuredClone(typeof shelf === 'function' ? await shelf(q) : shelf.filter(has(q))); },
+    needsLogin: false, checkoutUrl: 'https://example.com', openCheckout: () => { throw new Error('אסור: המנוע פתח את דף התשלום'); },
+    loggedIn: async () => w.loggedIn,
+    cart: async () => ({ items: [...w.carts[id]].map(([code, qty]) => ({ code, qty })) }),
+    add: async (code, method, qty) => { w.sent.push([id, code, qty]); if (w.refuse === code) throw Sal.site.fail('האתר סירב', { kind: 'refused' }); w.carts[id].set(code, qty); if (w.lost === code) throw Sal.site.fail('האתר לא ענה', { kind: 'timeout' }); return { items: [...w.carts[id]].map(([code, qty]) => ({ code, qty })) }; },
     byBarcode: async (b) => structuredClone(typeof shelf === 'function' ? [] : shelf.filter((p) => p.barcode === b))
   }]));
   w.chain = (id) => chains[id];
@@ -31,7 +35,18 @@ function world(shelves, { prefs = {}, saved = {}, shops = {} } = {}) {
   });
   w.list = Sal.engines.list({ state: w.state, match: w.match, fetchPage: async () => w.page, onRow: (e, what) => w.rows.push(what) });
   w.compare = Sal.engines.compare({ state: w.state, chain: w.chain, shopInfo: (id) => shops[id] ?? {} });
-  w.ready = () => Promise.all(w.state.ids.map((id) => w.match.memory(id)));
+  w.fill = Sal.engines.fill({
+    state: w.state, chain: w.chain, shopInfo: (id) => shops[id] ?? {}, checkLogin: true, match: w.match, compare: w.compare,
+    load: async (k) => w.saved[k], save: (k, v) => { w.saved[k] = structuredClone(v); }, policyOf: () => null, changed: () => { w.changes++; }
+  });
+  w.ready = () => Promise.all(w.state.ids.flatMap((id) => [w.match.memory(id), w.fill.open(id)]));
+  // ממלא כמו שהמסך עושה. halt: אחרי כמה מוצרים המשתמש עוצר
+  w.run = async (id, halt = Infinity) => {
+    let result, begun = 0;
+    const todo = w.fill.plan(id), marks = [];
+    await w.fill.exclusive(id, async () => { result = await w.fill.run(id, todo, { halted: () => begun >= halt, phase() {}, item(i, state) { marks[i] = state; if (state !== 'now') begun++; } }); });
+    return { ...result, marks };
+  };
   w.add = async (text) => {
     const list = parse(text).map((item, i) => ({ n: w.state.items.length + i + 1, item, rows: {} }));
     w.state.items = [...list, ...w.state.items];
@@ -293,4 +308,103 @@ test('השוואה: בזמן חיפוש אין הכרעה', async () => {
   assert.equal(w.compare.loading('ב'), true);
   assert.equal(w.compare.priceIssue(w.state.items[0].rows.ב), 'בודקים מחיר…');
   assert.equal(w.compare.table().sub, 'עוד מחפש מוצרים…');
+});
+
+const old = (w) => { for (const e of w.state.items) for (const r of Object.values(e.rows)) r.checkedAt = 0; };   // כאילו עברו יותר משתי דקות
+
+test('מילוי: רק מה שוודאי נשלח, ומה שמחכה להחלטה נשאר בחוץ', async () => {
+  const w = await filled({ א: [...basics(), product('9', 'טונה לחתול', { brand: 'לה קט' })] }, 'מלח, 3 אורז, טונה');
+  assert.deepEqual(w.fill.toCheck('א').map((e) => e.item.query), ['טונה']);
+  const r = await w.run('א');
+  assert.equal(r.kind, 'done');
+  assert.deepEqual(Object.fromEntries(w.carts.א), { 1: 1, 2: 3 });
+  const s = w.fill.summary('א', r);
+  assert.deepEqual(s.out, ['טונה']);
+  assert.equal(s.bill.big, 40);
+});
+
+test('מילוי: שוב, בלי שינוי, לא שולח דבר פעם שנייה', async () => {
+  const w = await filled({ א: basics() }, 'מלח, אורז');
+  await w.run('א');
+  assert.equal(w.sent.length, 2);
+  assert.equal((await w.run('א')).kind, 'done');
+  assert.equal(w.sent.length, 2);
+});
+
+test('מילוי: מחיר שעלה נאמר לפני שמשהו נשלח', async () => {
+  const shelf = basics(), w = await filled({ א: shelf }, 'מלח, אורז');
+  old(w);
+  shelf[0].price = 13;
+  const r = await w.run('א');
+  assert.equal(r.kind, 'news');
+  assert.deepEqual([r.news.before, r.news.after, w.sent.length], [20, 23, 0]);
+  assert.equal((await w.run('א')).kind, 'done');   // המשתמש ראה, ולא שואלים שוב
+  assert.equal(w.sent.length, 2);
+});
+
+test('מילוי: תקלת רשת בבדיקה החוזרת היא לא "אזל"', async () => {
+  let broken = false;
+  const w = await filled({ א: (q) => { if (broken) throw Sal.site.fail('האתר לא עונה', { kind: 'net' }); return basics().filter(has(q)); } }, 'מלח');
+  old(w);
+  broken = true;
+  const r = await w.run('א');
+  assert.equal(r.kind, 'news');
+  assert.deepEqual([r.news.missed.length, w.state.items[0].rows.א.pick.code, w.sent.length], [1, '1', 0]);
+  w.fill.vouch(r.news);   // המשתמש בחר להמשיך לפי המחיר הקודם
+  assert.equal((await w.run('א')).kind, 'done');
+  assert.equal(w.sent.length, 1);
+});
+
+test('מילוי: בלי חיבור לחשבון שום דבר לא נשלח', async () => {
+  const w = await filled({ א: basics() }, 'מלח');
+  w.chain('א').needsLogin = true;
+  w.loggedIn = false;
+  assert.equal((await w.run('א')).kind, 'login');
+  assert.equal(w.sent.length, 0);
+});
+
+test('מילוי: מוצר שהאתר סירב לו נרשם, והשאר נכנסים', async () => {
+  const w = await filled({ א: basics() }, 'מלח, אורז, קוטג');
+  w.refuse = '2';
+  const r = await w.run('א');
+  assert.deepEqual([r.good.length, r.failed.map((f) => f.why)], [2, ['האתר סירב']]);
+  assert.equal(r.marks.filter((m) => m === 'fail').length, 1);
+});
+
+test('מילוי: עצירה באמצע לא ממשיכה לשלוח', async () => {
+  const w = await filled({ א: basics() }, 'מלח, אורז, קוטג'), r = await w.run('א', 1);
+  assert.deepEqual([r.kind, r.begun, w.sent.length], ['stopped', true, 1]);
+});
+
+test('מילוי: כמות שהמשתמש שם באתר לא נדרסת בלי שאלה', async () => {
+  const w = await filled({ א: basics() }, 'מלח');
+  w.carts.א.set('1', 7);
+  const r = await w.run('א');
+  assert.equal(r.kind, 'check');
+  assert.deepEqual([w.carts.א.get('1'), w.sent.length], [7, 0]);
+});
+
+test('מילוי: מה שהוסר באתר לא חוזר, ומה שירד מהרשימה נאמר', async () => {
+  const w = await filled({ א: basics() }, 'מלח, אורז');
+  await w.run('א');
+  w.carts.א.delete('1');
+  const r = await w.run('א');
+  assert.deepEqual([r.gone.map((g) => g.r.pick.code), w.sent.length], [['1'], 2]);
+  w.list.remove(w.list.byName('אורז'));
+  assert.match(w.fill.leftovers()[0].text, /עדיין בסל באתר א, ולא ברשימה: אורז פרסי/);
+  w.fill.dismiss();
+  assert.deepEqual(w.fill.leftovers(), []);
+});
+
+test('מילוי: שתי לחיצות לא ממלאות פעמיים', async () => {
+  const w = await filled({ א: basics() }, 'מלח, אורז');
+  await Promise.all([w.run('א'), w.run('א')]);
+  assert.equal(w.sent.length, 2);
+});
+
+test('מילוי: האתר לא ענה, אבל המוצר מופיע בסל אחר כך: הוא נכנס', async () => {
+  const w = await filled({ א: basics() }, 'מלח, אורז');
+  w.lost = w.fill.plan('א')[0].r.pick.code;   // הראשון שנשלח. התשובה על השני כבר מראה את שניהם
+  const r = await w.run('א');
+  assert.deepEqual([r.good.length, r.failed.length], [2, 0]);
 });
