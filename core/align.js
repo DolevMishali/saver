@@ -27,5 +27,7 @@
   const has = (r, barcode) => r.options.find((o) => o.barcode === barcode) ?? null;
   // האם מותר לשורה הזו לעבור למוצר p. held: הברקוד בא מבחירה של המשתמש ברשת אחרת, ולכן מספיק שהוא במלאי.
   const takes = (r, p, held) => free(r) && !!p?.inStock && (held || good(r, p));
-  Sal.align = { targets, has, takes, mine, free, closed, added };
+  // מה נבחר עכשיו בכל הרשתות, כמפתח אחד: כשהוא משתנה, תשובה קודמת על השורה כבר לא נכונה
+  const signature = (rows) => rows.map((r) => r?.pick?.code).join('|');
+  Sal.align = { targets, has, takes, mine, free, closed, added, signature };
 })();

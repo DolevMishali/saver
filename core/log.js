@@ -35,7 +35,7 @@
   };
   const itemOf = (i) => { const o = typeof i === 'string' ? { q: i } : i ?? {}, out = {}; for (const k of ['q', 'name']) if (o[k]) out[k] = scrub(o[k], 80, true); if (/^[\w-]{1,24}$/.test(o.code ?? '')) out.code = String(o.code); return out.q || out.name ? out : null; };
   function tidy(data) {
-    const { item, items, error, ...rest } = data ?? {}, out = {}, foreign = error instanceof Error && !error.info;   // שגיאה שלא אנחנו ניסחנו: צריך גם איפה היא קרתה
+    const { item, items, error, ...rest } = data ?? {}, out = {}, foreign = error instanceof Error && !(/** @type {any} */ (error).info);   // שגיאה שלא אנחנו ניסחנו: צריך גם איפה היא קרתה
     const all = { ...(error?.info && typeof error.info === 'object' ? error.info : {}), ...(foreign ? { name: error.name, where: error.stack } : {}), ...rest, ...(error != null ? { error } : {}) };
     for (const [k, v] of Object.entries(all)) {
       if (v == null || v === '' || k === 'items' || k === 'item') continue;
@@ -120,7 +120,7 @@
     trim(); const dev = Sal.device ?? {}, plain = (v) => String(v ?? '').replace(/[^\p{L}\p{N} .,()_+-]/gu, '').slice(0, 60), first = faults.find((f) => f.id === about), rest = [...faults].reverse().filter((f) => f !== first);
     const head = ['דיווח על תקלה ב-Saver', `${date(now())}, ${clock(now())}`, '', `מה קרה: ${text.trim().slice(0, 2000) || '(לא נכתב)'}`, '', `גרסה: ${Sal.version}${dev.build ? ` (${plain(dev.build)})` : ''}`,
       dev.model && `טלפון: ${plain(dev.maker)} ${plain(dev.model)}, אנדרואיד ${plain(dev.android)} (API ${plain(dev.sdk)})`, (dev.webview || dev.browser) && `דפדפן: ${plain(dev.webview || dev.browser)}`,
-      ...Object.entries(info).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`)].filter((x) => x != null && x !== false && x !== undefined);
+      ...Object.entries(info).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`)].filter((x) => x != null && /** @type {any} */ (x) !== false);
     if (focus?.length) head.push('', ...focus);
     const path = (f) => (f?.trail ?? []).map(line).join(' > ');
     const one = (f, i, l) => [`${i + 1}. ${when(f.t)} ${title(f)}: ${cause(f)}${f.n > 1 ? ` (${f.n} פעמים)` : ''}${f.quiet ? ' (נפתר לבד)' : ''}`,
