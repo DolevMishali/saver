@@ -60,6 +60,7 @@ test('a mixed list of unavailable and unpriced items has no winner',()=>{
   assert.equal(q.full.length,0);assert.equal(q.gap,null);
 });
 
+await import('../core/request.js');
 await import('../core/matcher.js');
 const {packPlan,rank,detail}=globalThis.Sal.matcher;
 function product(unit,name='חלב 3%',barcode=unit,brand='') {

@@ -33,6 +33,8 @@ async function record(p, h) { await h.until(async () => /להתחיל להקלי
 const cartOf = (p, shop) => Object.fromEntries(shop === 'carrefour' ? [...[...p.net.carts.carrefour.values()].at(-1) ?? []] : p.net.carts[shop]);
 const BASIC = "חלב 3% 1 ליטר, קוטג' 5%, שני ביצים L";
 
+const KIWI = 'קיוו', PITAYA = 'פיטא';   // המפתחות שבהם נשמרת בחירה (core/text.js)
+
 export const SCENES = {
   async 'פתיחה ראשונה: שאלה אחת, בלי כניסה, שתי רשתות, ובלי שום פנייה לקרפור'(p, h) {
     await h.until('מה צריך לקנות?'); await p.shot('01-first'); await h.list(BASIC);
@@ -165,6 +167,26 @@ export const SCENES = {
     await h.type('חלב 3%'); await h.until('2 ליטר'); await p.ui(ROOT + "const b=[...root.querySelectorAll('.list .chip')].find((b)=>b.textContent.includes('2 ליטר'));b.click()"); await h.until(async () => /13\.90/.test(await h.row('חלב') ?? '') && /13\.50/.test(await h.row('חלב') ?? '')); await sleep(500); await p.kill(); await p.start(); await h.ready(); assert.match(await h.row('חלב'), /13\.50/);
   },
   async 'תוצרת טרייה: עגבנייה במשקל בשתי הרשתות, ולא נחשבת זהה לפי ברקוד'(p, h) { await h.list('חצי קילו עגבניה'); assert.match(await h.row('עגבני'), /3\.45/); await h.click('השוואת מחירים'); await h.until('השוואת מחירים'); assert.doesNotMatch(await h.text(), /אותו מוצר, לפי ברקוד/); },
+  async 'בחירה ישנה שגויה: "קיווי" הוא הפרי בשתי הרשתות, בלי שאלה, והבחירה השגויה לא עוברת לרשת השנייה'(p, h) {
+    p.net.shelf = true; await p.seed({ 'sal:picks:ramilevy': JSON.stringify({ [KIWI]: { name: 'משקה קיווי', brand: 'פריגת', unit: '1.5 ליטר', method: 'BY_UNIT', price: 7.9, barcode: barcode('משקה קיווי'), code: idOf('ramilevy', 'משקה קיווי'), query: 'קיווי' } }) }); await p.kill(); await p.start();
+    await h.list('קיווי'); const t = await h.row('קיווי'); assert.match(t, /שופרסל1 ק"ג · 12\.90/); assert.match(t, /רמי לוי1 ק"ג · 9\.90/); assert.doesNotMatch(t, /משקה|נעלי|דרושה בחירה/);
+  },
+  async 'בחירה שלי במפורש נשארת: מי שבחר משקה קיווי מקבל אותו גם בפעם הבאה ובשתי הרשתות'(p, h) {
+    p.net.shelf = true; await h.list('משקה קיווי'); const drink = { [KIWI]: { name: 'משקה קיווי', brand: 'פריגת', unit: '1.5 ליטר', method: 'BY_UNIT', price: 7.9, barcode: barcode('משקה קיווי'), code: idOf('ramilevy', 'משקה קיווי'), query: 'קיווי', own: true } };
+    await p.seed({ 'sal:picks:ramilevy': JSON.stringify(drink), 'sal:items': '[]' }); await p.kill(); await p.seed({ 'sal:items': '[]' }); await p.start(); await h.list('קיווי');
+    await h.until(async () => /שופרסל1 · 8\.90/.test(await h.row('קיווי'))); assert.match(await h.row('קיווי'), /רמי לוי1 · 7\.90/);
+  },
+  async 'רבים שהאתר לא מבין: "אגסים" נמצאים כאגס, ו"בננות אורגניות" שואלות במקום לבחור מעדן'(p, h) {
+    p.net.shelf = true; await h.list('אגסים, בננות אורגניות'); assert.match(await h.row('אגס'), /שופרסל1 ק"ג · 11\.90 ₪רמי לוי1 ק"ג · 9\.90/); const t = await h.row('בננות אורגניות'); assert.match(t, /דרושה בחירה/); assert.doesNotMatch(t, /מעדן/); assert.match(t, /בננה/);
+  },
+  async 'פרי שלא כתוב בקוד: רשת אחת מראה אותו על המדף, ובשנייה לא נבחר לבד מוצר מעובד'(p, h) {
+    p.net.shelf = true; await h.list('פיטאיה'); await h.until(async () => /רמי לוידרושה בחירה/.test(await h.row('פיטאיה'))); assert.match(await h.row('פיטאיה'), /שופרסל1 ק"ג · 29\.90/);
+  },
+  async 'בחירה ישנה שלא ברור אם היא שגויה: שואלים פעם אחת, והתשובה נשמרת'(p, h) {
+    p.net.shelf = true; await p.seed({ 'sal:chains': '["shufersal"]', 'sal:picks:shufersal': JSON.stringify({ [PITAYA]: { name: 'פיטאיה מסוכרת', unit: '200 גרם', method: 'BY_UNIT', price: 19.9, code: 'P_1', query: 'פיטאיה' } }) }); await p.kill(); await p.start();
+    await h.type('פיטאיה'); await h.until('למה התכוונתם?'); await p.ui(ROOT + "[...root.querySelectorAll('.chip')].find((b)=>b.textContent==='פיטאיה').click()"); await h.until(async () => /29\.90/.test(await h.row('פיטאיה')) && !/דרושה בחירה/.test(await h.row('פיטאיה')));
+    const kept = JSON.parse((await p.storage())['sal:picks:shufersal'])[PITAYA]; assert.equal(kept.own, true); assert.equal(kept.name, 'פיטאיה');
+  },
   async 'שדרוג מ-0.9.2: הרשימה, הבחירה הזכורה, גודל הכתב והרשתות נשארים'(p, h) {
     if (!p.upgrade) { const { OLD } = await import('./old-0.9.2.mjs'); await p.seed(OLD); await p.kill(); await p.start(); } else await p.upgrade();
     await h.until('הרשימה שלי'); await h.ready(); const t = await h.text(); assert.match(t, /קוטג/); assert.match(await h.row('חלב'), /13\.50|13\.90/); assert.equal(await p.ui("return document.getElementById('sal-auto').shadowRoot.querySelector('.panel').dataset.size"), '1'); assert.match(t, /חיפוש ב־?\s*שופרסל\s*·\s*רמי לוי|שופרסל\s*·\s*רמי לוי/); assert.doesNotMatch(t, /קרפור/); assert.equal(p.net.calls('carrefour'), 0);

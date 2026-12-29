@@ -26,7 +26,7 @@
   const ONE = Object.fromEntries(['בצל', 'מלפפון', 'פלפל', 'לימון', 'קישוא', 'גזר', 'אגס', 'תפוז'].map((w) => [w.replace('ן', 'נ') + 'ים', w])), final = (w) => w.replace(/[מנצפכ]$/, (c) => ({ מ: 'ם', נ: 'ן', צ: 'ץ', פ: 'ף', כ: 'ך' }[c]));
   const HOME = new Set(['מלח', 'פלפל', 'פלפל שחור', 'פלפל לבן', 'סוכר', 'סוכר לבן', 'שמן', 'שמן קנולה', 'שמן זית', 'שמן צמחי', 'פפריקה', 'פפריקה מתוקה', 'כמון', 'כורכום', 'קינמון'].map(key));
   const isHome = (q) => HOME.has(key(q.replace(/(?:^|\s)(?:דק|גס|טחון|טחונה|גרוס)(?=\s|$)/g, ' ')));
-  const known = (t) => Sal.matcher.basic(t) || Sal.matcher.freshRequest(t) || isHome(t);
+  const known = (t) => Sal.matcher.basic(t) || Sal.request.fresh(t) || isHome(t);
 
   const num = (w) => WORDS[w.replace('_', ' ')] ?? (/^\d+(?:[.,]\d+)?$/.test(w) ? parseFloat(w.replace(',', '.')) : /^\d+\/[1-9]\d*$/.test(w) ? w.split('/').reduce((a, b) => a / b) : /^\d+[½¼¾⅓⅔]$/.test(w) ? parseInt(w) + WORDS[w.at(-1)] : null);
   function kind(w) {

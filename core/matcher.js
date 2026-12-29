@@ -5,24 +5,7 @@
   // גרסאות מיוחדות: יורדות בדירוג אם לא ביקשו אותן במפורש.
   const SPECIAL = ['חריף', 'אורגני', 'אורגנית', 'בייבי', 'נטול', 'ללא', 'דל', 'מועשר', 'סויה', 'שקדים', 'טבעוני', 'לח', 'תחליב', 'סבון', 'חומץ', 'מיובש', 'קפוא', 'קפואים', 'בטעם', 'ממרח', 'רוטב', 'אבקת', 'מיני', 'צילי', 'שוקו', 'לתינוק', 'לכלב', 'לחתול', 'עיזים', 'כבשים'].map(stem);
   const FILLER = new Set(['פרוסות', 'פרוסה', 'פרוס', 'מארז', 'חבילת', 'ארוז', 'ארוזה', 'ארוזות', 'ארוזים', 'טרי', 'טריה', 'טרייה', 'טריות', 'רמי', 'לוי', 'רמילוי', 'מהדרין', 'בד"צ', 'קרטון', 'שומן'].map(stem));
-  // שם של ירק או פרי לבדו: הכוונה לטרי, לא לתבלין או לשימורים.
-  const PRODUCE = new Set(['מלפפון', 'עגבנייה', 'פלפל', 'בצל', 'גזר', 'לימון', 'תפוח אדמה', 'תפוח', 'תפוח עץ', 'בננה', 'תות', 'אגס', 'אפרסק', 'מנגו', 'ענבים', 'אבטיח', 'חסה', 'כרוב', 'חציל', 'קישוא', 'בטטה', 'שום', 'תפוז', 'אבוקדו', 'פטרוזיליה', 'כוסברה', 'שמיר', 'נענע', 'פטריות', 'סלרי', 'ברוקולי', 'כרובית', 'דלעת', 'סלק', 'פלפל אדום', 'פלפל ירוק', 'פלפל צהוב'].map(key));
-
-  // Guard the candidate list itself. Low-confidence candidates are still selectable in review.
-  const freshRequest = query => PRODUCE.has(key(query));
-  const processed = /(?:^|\s)(?:בטעם|מעדן|יוגורט|משקה|מיץ|שייק|מחית|רסק|רוטב|ממרח|אבקת?|תבלין|שימורי[ם]?|כבוש\S*|חמוצ\S*|מיובש\S*|קפוא\S*|קפואה|ציפס|חטיף|עוג\S*|גליד\S*|סוכריות|שוקולד|סבון|שמפו)(?=\s|$)/;
-  const freshWords = new Set('טרי טריה טרייה טריות טריים אורגני אורגנית אורגניות אורגניים מארז חבילה אשכול ארוז ארוזה ארוזות מובחרת מובחרות צהובה צהובות ירוקה ירוקות בשלה בשלות קטנה קטנות גדולה גדולות פרימיום ישראל ישראלי ישראלית ישראליות מקומית מקומיות מיני רמי לוי שופרסל מהדרין במשקל לפי משקל לקג קג קילו גרם יח יחידה יחידות כ'.split(' '));
-  function freshMatch(query,p) {
-    if (!freshRequest(query)) return true;
-    const q = key(query), raw = words(p.name).map(w=>w.replace(/["']/g,''));
-    if (processed.test(raw.join(' '))) return false;
-    const names = raw.filter(w=>!freshWords.has(w) && !/^\d+(?:[.]\d+)?(?:גרם|קג)?$/.test(w)).map(stem);
-    const name = names.join(' ');
-    if (name === q) return true;
-    if (q === key('בננה') || !name.startsWith(q+' ')) return false;
-    if (q === key('תפוח') && names[1] === stem('אדמה')) return false;
-    return p.produce === true || p.method === 'BY_WEIGHT' || ['עגבניות שרי','תפוח עץ','בצל יבש','פלפל מתוק'].map(key).includes(name);
-  }
+  const { fresh, suits, saw } = Sal.request;   // כלל ההתאמה, core/request.js
 
   // ---- מצרכי יסוד ----
   // כשכותבים רק "מלח" מתכוונים למלח שולחן, לא למלח לימון. plain: המילים שמותר לראות ליד השם והמוצר עדיין הפשוט. כל מילה אחרת אומרת שזה מוצר אחר.
@@ -52,7 +35,7 @@
     return !more.length ? true : more.some((w) => OTHER.has(w)) ? false : 'maybe';
   }
 
-  const isProduce = (item, p) => p.produce || PRODUCE.has(key(item.query));
+  const isProduce = (item, p) => p.produce || !!fresh(item.query);
   const MEAT = /עוף|בשר|בקר|הודו|סלמון|דג|פילה|שניצל|כבש|טחון|סטייק|פרגית/;
   // כמה קונים בדרך כלל מדבר שנמכר במשקל, כשלא כתבו כמות (בק"ג)
   const usual = (item, p) => isProduce(item, p) ? 1 : !/מעושן|פסטרמה|נקניק/.test(p.name) && MEAT.test(p.name) ? (/עוף|פרגית/.test(p.name) ? 1 : .5) : .2;
@@ -167,7 +150,7 @@
     const special = extra.filter((w) => SPECIAL.includes(w)).length;
     s -= special * 9;
     if (p.method === 'BY_WEIGHT') s += item.size?.unit === 'g' ? 14 : isProduce(item, p) || MEAT.test(p.name) ? 8 : -8;
-    if (p.produce && (/ירק|פיר/.test(item.group ?? '') || PRODUCE.has(key(item.query)))) s += 20;
+    if (p.produce && (/ירק|פיר/.test(item.group ?? '') || fresh(item.query))) s += 20;
     if (item.size && p.method === 'BY_UNIT') {
       const ps = packIn(p, item.size.unit);
       if (ps && ps.unit === item.size.unit) s += ps.value === item.size.value ? 14 : item.size.value % ps.value === 0 ? 7 : 0;
@@ -181,9 +164,13 @@
     return { score: s, fit: hit === 1, plain, sure: hit === 1 && head && (plain !== false || remembered === p.code) && p.inStock && (!shun || remembered === p.code) && !denied, special, liked: wanted.length, shun };
   }
 
-  function rank(item, products, { cheap = false, remembered = null, prefs = null, intent = item.query } = {}) {
-    const eligible = freshRequest(intent) ? products.filter(p=>freshMatch(intent,p)) : products;
-    const wish = wishes(prefs), list = eligible.map((p, i) => ({ ...p, ...score(item, p, i, remembered, wish) })).sort((a, b) => b.score - a.score);
+  // own: הקוד של מוצר שהמשתמש בחר בעצמו. מה שבחרו במפורש לא נבדק שוב מול הכלל. any: בלי הכלל, כשמחפשים ברשת אחרת מוצר שבחרו במפורש.
+  function rank(item, products, { cheap = false, remembered = null, prefs = null, intent = item.query, own = null, any = false } = {}) {
+    saw(intent, products); const kind = any ? null : fresh(intent), wish = wishes(prefs), fits = new Map(products.map((p) => [p, !kind || p.code === own ? true : suits(intent, p)]));
+    // שם מוכר של ירק או פרי: מוצר אחר לא נשאר גם כאפשרות. פרי שזוהה רק לפי המדף: האחרים יורדים לסוף, ולא נבחרים לבד.
+    const list = products.filter((p) => kind !== 'name' || fits.get(p) !== false).map((p, i) => {
+      const fit = fits.get(p), s = score(item, p, i, fit === false ? null : remembered, wish); return { ...p, ...s, ...(fit !== true && { sure: false, score: s.score - (fit === false ? 60 : 12) }) };
+    }).sort((a, b) => b.score - a.score);
     // תחליף לזכור שאזל: מעדיפים אריזה באותו גודל, לא כפולה במחיר כפול.
     const usual = list.find((p) => p.code === remembered), usualSize = usual && !usual.inStock ? packSize(usual.unit) : null;
     if (usualSize) for (const p of list) { const s = p.inStock && packSize(p.unit); if (s && s.unit === usualSize.unit && s.value !== usualSize.value) p.score -= 25; }
@@ -281,5 +268,5 @@
     const s = fixedStep(p, r.method);
     return s ? { ...r, qty: +(Math.max(1, Math.ceil(r.qty / s - 1e-6)) * s).toFixed(3) } : r;
   }
-  Sal.matcher = { basic, plainOf, simpler, widen, ordinary, freshMatch, freshRequest, packPlan, detail, packLabel, rank, quantity, step, portions, packPrice, packSize, packUnits, specials, FILLER, key };
+  Sal.matcher = { basic, plainOf, simpler, widen, ordinary, packPlan, detail, packLabel, rank, quantity, step, portions, packPrice, packSize, packUnits, specials, FILLER, key };
 })();

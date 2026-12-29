@@ -20,13 +20,14 @@
 
   // זיכרון: מפתח הפריט -> { code, query }. גרסה 0.1.0 שמרה רק מחרוזת של קוד.
   // מ-0.8.0 נשמרים גם name, brand, unit, method ו-price, כדי למצוא תחליף ולזהות התייקרות גם כשהמוצר נעלם מהתוצאות. מ-0.11.0 גם barcode.
-  const DETAILS = ['name', 'brand', 'unit', 'method', 'price', 'barcode'];
+  // מ-0.11.3 גם המדף (produce, shelved), ו-own: המשתמש בחר את המוצר בעצמו, ולכן הכלל של core/request.js לא נבדק שוב.
+  const DETAILS = ['name', 'brand', 'unit', 'method', 'price', 'barcode', 'produce', 'shelved', 'own'];
   function recall(mem, query) {
     const v = mem?.[key(query)];
     if (!v) return null;
     return typeof v === 'string' ? { code: v, query } : { ...details(v), code: v.code ?? null, query: v.query || query };
   }
-  const details = (p) => Object.fromEntries(DETAILS.filter((k) => p?.[k] != null).map((k) => [k, p[k]]));
-  const remember = (mem, query, code, search = query, product = null) => { mem[key(query)] = { ...details(product), code: code ?? null, query: search }; return mem; };
+  const details = (p) => Object.fromEntries(DETAILS.filter((k) => p?.[k] != null && p[k] !== false).map((k) => [k, p[k]]));
+  const remember = (mem, query, code, search = query, product = null, own = false) => { const was = mem[key(query)], mine = own || (was?.own && was.code === code); mem[key(query)] = { ...details(product), ...(mine && { own: true }), code: code ?? null, query: search }; return mem; };
   Sal.clarify = { ask, alias, recall, remember };
 })();
