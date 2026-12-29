@@ -1,10 +1,6 @@
-// לחיצה על הסמל: באתר של רשת נתמכת פותחת/סוגרת את הפאנל, אחרת פותחת את האתר.
-const HOME = 'https://www.shufersal.co.il/online/he/#sal';
-chrome.action.onClicked.addListener(async (tab) => {
-  if (tab.url?.startsWith('https://www.shufersal.co.il/online/')) {
-    try { await chrome.tabs.sendMessage(tab.id, 'sal:toggle'); return; } catch { /* הדף נטען לפני התוסף */ }
-    await chrome.tabs.reload(tab.id);
-    return;
-  }
-  chrome.tabs.create({ url: HOME });
+// לחיצה על הסמל פותחת את דף האפליקציה, או עוברת אליו אם הוא כבר פתוח.
+chrome.action.onClicked.addListener(async () => {
+  const url = chrome.runtime.getURL('app.html'), [open] = await chrome.tabs.query({ url });
+  if (open) { await chrome.tabs.update(open.id, { active: true }); await chrome.windows.update(open.windowId, { focused: true }); }
+  else await chrome.tabs.create({ url });
 });

@@ -1,17 +1,21 @@
-// מתאם לשופרסל. רשת נוספת = קובץ נוסף עם אותו ממשק: id, name, search(), add().
+// מתאם לשופרסל. רשת נוספת = קובץ נוסף עם אותו ממשק: id, name, checkoutUrl, search(), add().
 (() => {
-  const Sal = globalThis.Sal;
+  const Sal = globalThis.Sal, { fail, ask, refused, json, look } = Sal.site;
   const BASE = 'https://www.shufersal.co.il/online/he';
-  const csrf = () => document.querySelector('meta[name="_csrf"]')?.content ?? '';
+  let fresh = null;   // אסימון מהבדיקה האחרונה: הוא מתחלף בהתחברות, והדף הפתוח עלול להיות ישן
+  const csrf = () => fresh ?? document.querySelector('meta[name="_csrf"]')?.content ?? '';
 
   const map = (p) => ({
     code: p.code,
+    barcode: (p.sellingMethod?.code ?? 'BY_UNIT') === 'BY_UNIT' && !(p.allCategoryCodes ?? []).includes('A04') ? Sal.barcode.shufersal(p.code) : null, stockKnown: !!p.stock?.stockLevelStatus?.code,
     name: p.name ?? '',
     description: p.description ?? '',
     brand: p.brandName ?? '',
     unit: p.unitDescription ?? '',
     price: p.price?.value ?? null,
     method: p.sellingMethod?.code ?? 'BY_UNIT',
+    sellBy: p.sellingMethod?.code === 'BY_WEIGHT' ? ['BY_WEIGHT', 'BY_UNIT'] : [p.sellingMethod?.code ?? 'BY_UNIT'],
+    qtyStep: p.sellingMethod?.code === 'BY_WEIGHT' && p.weightIncrement > 0 ? p.weightIncrement / 1000 : null,   // האתר מוסר בגרמים
     ppu: p.pricePerUnit?.value ?? 0,
     ppuBase: `${p.valueForComparison ?? ''} ${p.unitForComparison ?? ''}`.trim(),
     image: p.baseProductImageSmall ?? '',
@@ -21,26 +25,46 @@
   });
 
   async function search(query, limit = 20) {
-    const r = await fetch(`${BASE}/search/results?${new URLSearchParams({ q: query, limit })}`, {
+    const r = await ask(`${BASE}/search/results?${new URLSearchParams({ q: query, limit })}`, {
       credentials: 'include', headers: { accept: 'application/json', 'x-requested-with': 'XMLHttpRequest' }
     });
-    if (!r.ok) throw new Error(`החיפוש נכשל (${r.status})`);
-    return ((await r.json()).results ?? []).map(map);
+    if (!r.ok) throw await refused(r, `החיפוש נכשל (${r.status})`);
+    const data = await json(r); if (!Array.isArray(data?.results)) Sal.note?.({ kind: 'shape', status: r.status });   // לא ידוע אם זה מה שהאתר מחזיר כשאין תוצאות, ולכן רק נרשם
+    return (data?.results ?? []).map(map);
   }
+
+  // חיפוש לפי מספר הברקוד. האתר לא תמיד מחזיר תוצאה, ולכן מה שלא תואם בדיוק נזרק.
+  const byBarcode = async (barcode) => (await search(barcode, 5)).filter((p) => p.barcode === barcode);
 
   // האתר קובע את הכמות (לא מוסיף עליה) ומחזיר את הסל המעודכן; מאמתים מולו.
   async function add(code, method, qty) {
-    const r = await fetch(`${BASE}/cart/add?${new URLSearchParams({ 'cartContext[openFrom]': 'SEARCH', 'cartContext[recommendationType]': 'REGULAR' })}`, {
+    const token = csrf(), r = await ask(`${BASE}/cart/add?${new URLSearchParams({ 'cartContext[openFrom]': 'SEARCH', 'cartContext[recommendationType]': 'REGULAR' })}`, {
       method: 'POST', credentials: 'include',
-      headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest', CSRFToken: csrf() },
+      headers: { 'content-type': 'application/json', 'x-requested-with': 'XMLHttpRequest', CSRFToken: token },
       body: JSON.stringify({ productCodePost: code, productCode: code, sellingMethod: method, qty, frontQuantity: qty, comment: '', affiliateCode: '' })
     });
-    if (!r.ok) throw new Error(r.status === 403 ? 'פג תוקף החיבור. רעננו את הדף ונסו שוב' : `האתר החזיר שגיאה ${r.status}`);
-    const cart = new DOMParser().parseFromString(await r.text(), 'text/html');
-    const row = [...cart.querySelectorAll('[data-entry-qty]')].find((e) => e.dataset.productCode === code);
-    if (!row) throw new Error('האתר לא הוסיף את המוצר');
+    if (!r.ok) { const e = await refused(r, r.status === 403 ? 'פג תוקף החיבור. רעננו את הדף ונסו שוב' : `האתר החזיר שגיאה ${r.status}`); e.info.signed = !!token; throw e; }   // signed: האם היה אסימון, לא האסימון עצמו
+    const html = await r.text(), cart = new DOMParser().parseFromString(html, 'text/html'), rows = [...cart.querySelectorAll('[data-entry-qty]')];
+    const row = rows.find((e) => e.dataset.productCode === code);
+    if (!row) throw fail('האתר לא הוסיף את המוצר', { kind: 'not-added', status: r.status, page: rows.length ? null : look(html, r.url), rows: rows.length });
     const got = parseFloat(row.dataset.entryQty);
-    if (Math.abs(got - qty) > .001) throw new Error(`האתר עדכן לכמות ${got} במקום ${qty}`);
+    if (!Number.isFinite(got) || Math.abs(got - qty) > .001) throw fail(`האתר עדכן לכמות ${got} במקום ${qty}`, { kind: 'qty', asked: qty, got });
   }
-  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', search, add };
+  // הסכום מדף הסל. המבנה של הדף לא נבדק מול האתר, ולכן מתקבל רק אם כתובים בו שלושה סכומים שמסתדרים: מוצרים + משלוח = סך הכול.
+  async function bill() {
+    const r = await ask(`${BASE}/cart/cartsummary`, { credentials: 'include', cache: 'no-store' }); if (!r.ok || new URL(r.url).pathname.includes('/login')) throw fail('דף הסל לא נפתח', { kind: 'http', status: r.status });
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/html'); for (const e of doc.querySelectorAll('script,style')) e.remove();
+    const text = doc.body.textContent.replace(/\s+/g, ' '), cents = (t) => Math.round(parseFloat(t.replace(/,/g, '')) * 100), amounts = new Set([...text.matchAll(/\d[\d,]*\.\d{2}(?!\d)/g)].map((m) => cents(m[0])));
+    const after = (words) => [...text.matchAll(new RegExp(`(?:${words})[^\\d]{0,30}(\\d[\\d,]*\\.\\d{2})(?!\\d)`, 'g'))].map((m) => cents(m[1]));
+    for (const total of after('סה["״]כ לתשלום|סך הכ?ו?ל לתשלום|לתשלום|סה["״]כ')) for (const fee of after('משלוח')) if (fee < total && amounts.has(total - fee)) return { products: (total - fee) / 100, delivery: fee / 100, total: total / 100, items: null };
+    throw fail('לא הצלחתי לקרוא את הסכום מהסל באתר', { kind: 'shape' });
+  }
+  // דף החשבון מפנה לדף ההתחברות כשאין חיבור.
+  async function loggedIn() {
+    const r = await ask(`${BASE}/my-account`, { credentials: 'include', cache: 'no-store' });
+    if (!r.ok) throw await refused(r, `בדיקת החיבור נכשלה (${r.status})`);
+    fresh = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('meta[name="_csrf"]')?.content || null;
+    return !new URL(r.url).pathname.includes('/login');
+  }
+  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', checkoutUrl: `${BASE}/cart/cartsummary`, search, byBarcode, add, bill, loggedIn };
 })();

@@ -1,0 +1,18 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'io.github.dolevmishali.saver'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.github.dolevmishali.saver'
+        minSdk 26
+        targetSdk 35
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName '0.11.2'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+    packagingOptions { jniLibs { useLegacyPackaging true } }   // ספריית ההרצה של המודלים דחוסה ב-APK
+    applicationVariants.configureEach { v -> v.outputs.configureEach { outputFileName = 'Saver.apk' } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+// מריץ את המודלים של זיהוי המוצרים בטלפון (רישיון MIT)
+dependencies { implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0' }

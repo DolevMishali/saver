@@ -1,0 +1,41 @@
+name: E2E
+# כל מסלולי הקנייה על ה-HTML של ה-APK, ואז על ה-APK עצמו בטלפון וירטואלי, מול חנויות מדומות שרצות בתוך הבדיקה.
+# לא מפרסם גרסה ולא נוגע ב-mobile-app. ה-APK כאן חתום במפתח זמני ומיועד רק לבדיקה.
+on:
+  push: { branches: ['claude/saver-0.11.2-like-for-like'] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: 'e2e-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    strategy: { fail-fast: false, matrix: { part: [1, 2, 3, 4] } }
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - run: npm test
+      - run: npm run e2e
+      - name: build this version, 0.9.2 for the upgrade, and the stand-ins
+        run: |
+          node android/build-assets.mjs && node android/get-models.mjs
+          GITHUB_RUN_NUMBER=1100 gradle -p android assembleDebug --no-daemon -q && cp android/app/build/outputs/apk/debug/Saver.apk new.apk
+          git worktree add -q /tmp/old 89f8cc5 && node /tmp/old/android/build-assets.mjs && GITHUB_RUN_NUMBER=902 gradle -p /tmp/old/android assembleDebug --no-daemon -q && cp /tmp/old/android/app/build/outputs/apk/debug/Saver.apk old.apk
+          bash test/e2e/fakes/build.sh fakes.apk
+      - run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env: { OLD_APK: old.apk, FAKES: fakes.apk, SHOTS: shots, PART: "${{ matrix.part }}" }
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, cores: 4, ram-size: 4096M, disable-animations: true, script: 'node test/e2e/run.mjs --apk new.apk --part "$PART/4"' }
+      - name: small copies of the pictures, in the log
+        if: always()
+        run: |
+          pip -q install pillow --break-system-packages && python3 test/e2e/sheet.py shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'e2e-shots-${{ matrix.part }}', path: shots/, if-no-files-found: ignore }

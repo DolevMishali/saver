@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- לבדיקות בלבד: שירות דיבור שאומר משפט אחד קבוע, ואריזה מצוירת בגלריה. לא נכנס ל-APK של Saver. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.dolevmishali.saver.fakes" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <application android:label="Saver fakes">
+        <service android:name=".Keep" android:exported="false" android:foregroundServiceType="microphone" />
+        <activity android:name=".Draw" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+        <service android:name=".Speech" android:label="Fake speech" android:exported="true"><intent-filter><action android:name="android.speech.RecognitionService" /></intent-filter></service>
+    </application>
+</manifest>
