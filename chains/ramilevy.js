@@ -13,7 +13,9 @@
     const kilo = Number(p.prop?.by_kilo) === 1, each = p.prop?.by_kilo_content > 0;
     // נמכר ביחידות אבל נשקל: המחיר לק"ג, ולכן מחוץ לסכום המשוער
     const method = !kilo ? 'BY_UNIT' : each ? 'BY_PACKAGE' : 'BY_WEIGHT';
-    const unit = p.gs?.Net_Content?.text ?? '', rawPrice = p.price?.price, price = Number(rawPrice) > 0 && Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : null, n = parseFloat(unit);
+    // "תכולה: כ-1.5 קילו": כמה שוקלת בערך חבילה שנשקלת. נכתב ליד היחידה, כדי שכולם יקראו אותו משם. 1 יכול להיות גם "כן", ולכן לא סומכים עליו
+    const own = p.gs?.Net_Content?.text ?? '', held = Number(p.prop?.by_kilo_content), grams = !each || held === 1 ? 0 : held >= 50 ? held : held <= 20 ? held * 1000 : 0, about = method === 'BY_PACKAGE' && grams >= 50 && !Sal.matcher.packSize(own) ? `כ-${grams >= 1000 ? `${+(grams / 1000).toFixed(2)} ק"ג` : `${Math.round(grams)} גרם`}` : '';
+    const unit = [own, about].filter(Boolean).join(', '), rawPrice = p.price?.price, price = Number(rawPrice) > 0 && Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : null, n = parseFloat(unit);
     const [mul, base] = /ליטר/.test(unit) ? [1, 'ליטר'] : /מ"?ל/.test(unit) ? [1000, 'ליטר'] : /ק"?ג/.test(unit) ? [.1, '100 גרם'] : /גרם/.test(unit) ? [100, '100 גרם'] : [0, ''];
     const shelf = String(p.group?.name ?? '').trim(), produce = /^(?:ירקות|פירות|עשבי תיבול|עלים ירוקים|פטריות)/.test(shelf) && !/יבש|קפוא|מוקפא|שימור|משומר|פיצוח/.test(shelf);
     return {
@@ -22,7 +24,7 @@
       ppu: method === 'BY_UNIT' && n > 0 && mul && price ? +(price / n * mul).toFixed(2) : 0, ppuBase: base,
       image: p.images?.small ? 'https://img.rami-levy.co.il' + p.images.small : '',
       inStock: !Array.isArray(p.available_in) || p.available_in.some((id) => String(id) === String(storeId)),
-      produce, shelved: !!shelf, branch: String(storeId), stockKnown: Array.isArray(p.available_in),
+      produce, shelved: !!shelf, aisle: shelf ? [shelf] : [], branch: String(storeId), stockKnown: Array.isArray(p.available_in),
       inCart: inCart(s, String(p.id))?.amount ?? null
     };
   }

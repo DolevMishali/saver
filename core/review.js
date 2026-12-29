@@ -111,7 +111,7 @@
         const q = o.row?.on ? o.row.pick : null, x = q && ratio(p, q);
         if (x >= 1.5 && p.price * (1 - 1 / x) >= 5) { add('price', `יקר ב-${Math.round((x - 1) * 100)}% מאשר ב${o.name}.`); break; }
       }
-      if (p.method === 'BY_PACKAGE' && !settled(r)) add('weigh', `נשקל בחנות, ${shekel(p.price)} לק"ג. המחיר הסופי ייקבע שם.`);
+      if (p.method === 'BY_PACKAGE' && !settled(r)) add('weigh', `חבילה שנשקלת בחנות, ${shekel(p.price)} לק"ג. המחיר הסופי לפי המשקל.`);
     }
     return out;
   }

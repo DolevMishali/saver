@@ -106,13 +106,26 @@
 
   // ---- שורות של פריט אחד, לפי רשת, כמו שהן עכשיו ----
   const total = (r, k) => (r.method === 'BY_WEIGHT' ? (k === 'g' ? r.qty * 1000 : null) : sizeOf(r.pick)[k] * r.qty);
+  // ---- נמכר לפי משקל ----
+  // כל רשת מוכרת אחרת: בתפזורת לפי משקל, חבילה שנשקלת בחנות, או יחידות ששוקלים. packGrams: המשקל שכתוב על החבילה, אם כתוב.
+  const packGrams = (p) => (p?.method === 'BY_WEIGHT' ? null : sizeOf(p.method === 'BY_UNIT' ? p : { ...p, method: 'BY_UNIT' }).g ?? null);
+  // לפי איזה משקל משווים שורה שנשקלת. known: המשקל בכל רשת, או null כשהוא ייקבע רק בחנות. base: משקל אחד שמוסכם על כל מי שיודע, ולפיו מעריכים גם את מי שלא. null כשאין שורה שנשקלת.
+  function weights(rows, query = rows.find(Boolean)?.item?.query ?? '') {
+    const on = rows.filter((r) => r?.on && r.pick); if (!on.some((r) => r.method === 'BY_WEIGHT' || r.pick.method !== 'BY_UNIT')) return null;
+    const known = on.map((r) => (r.method === 'BY_WEIGHT' ? r.qty * 1000 : (packGrams(r.pick) ?? 0) * r.qty) || null), sure = known.filter(Boolean), blind = sure.length < on.length;
+    // "2 קיווי": שתי חבילות ברשת אחת ושני פירות באחרת. המשקל של האחת לא אומר כלום על השנייה
+    const counted = blind && on.some((r, i) => !known[i] && r.pick.method === 'BY_PACKAGE' && r.item?.count && !r.item.size);
+    const agree = sure.length > 0 && sure.every((v) => near(v, sure[0])), mixed = pairsOf(on, query, brandsIn(on)).clash;
+    // מחיר סופי ליחידה בלי משקל כתוב: אי אפשר לדעת כמה קונים, ולכן אין מול מה להשוות
+    const dark = on.some((r, i) => !known[i] && r.pick.method === 'BY_UNIT');
+    return { known, blind, counted, agree, dark, base: agree && !counted && !mixed ? sure[0] : null };
+  }
   function level(rows, query = rows.find(Boolean)?.item?.query ?? '') {
     const on = rows.filter((r) => r?.on && r.pick); if (on.length < 2 || on.length < rows.length) return { level: null };
     const [first, ...rest] = on, known = brandsIn(on);
     if (rest.every((r) => Sal.barcode.same(first.pick, r.pick))) return on.every((r) => r.qty === first.qty && r.method === first.method) ? { level: 'same' } : { level: 'packs', why: 'qty' };
-    if (on.every((r) => r.method === 'BY_WEIGHT')) { const pairs = pairsOf(on, query, known); return pairs.clash ? { level: 'other' } : on.every((r) => near(r.qty, first.qty, .001)) ? { level: pairs.tier, weighed: true } : { level: 'packs' }; }
     const pairs = pairsOf(on, query, known); if (pairs.clash) return { level: 'other' };
-    if (on.some((r) => r.method === 'BY_WEIGHT') || on.some((r) => r.pick.method === 'BY_PACKAGE')) { const g = on.map((r) => (r.method === 'BY_WEIGHT' ? r.qty * 1000 : (sizeOf({ ...r.pick, method: 'BY_UNIT' }).g ?? 0) * r.qty)); return !g.every(Boolean) ? { level: null } : g.every((v) => near(v, g[0])) ? { level: pairs.tier } : { level: 'packs' }; }
+    const w = weights(on, query); if (w) return { level: w.dark ? null : w.base ? pairs.tier : w.counted || !w.known.some(Boolean) ? null : 'packs', weighed: true, ...(w.counted && { why: 'count' }), ...(w.base && { grams: w.base, blind: w.blind }) };
     const ds = on.map((r) => sizeOf(r.pick)), k = shared(ds); if (!k) return { level: ds.some((d) => Object.keys(d).length) ? 'packs' : null, unknown: true };
     const sums = on.map((r) => total(r, k)), rolls = k === 'pcs' && ds.every((d) => d.m) ? ds.map((d) => d.m / d.pcs) : null;
     if (!sums.every((v) => near(v, sums[0])) || (rolls && !rolls.every((v) => near(v, rolls[0], .15)))) return { level: 'packs' };
@@ -176,5 +189,5 @@
     const both = b.filter((w) => name.some((v) => like(stem(v), stem(w)))); if (both.length) return both.slice(0, 2).join(' ');
     const own = name.find((w) => w.length > 2 && /^[א-ת']+$/.test(w) && !KIND.has(stem(w)) && !GENERIC.has(stem(w)) && !FILLER?.has?.(stem(w)) && !q.some((t) => like(t, stem(w))) && !pieceOf(w) && !PACKS[w] && !/שכב|ליטר|גרם/.test(w)); return own ?? b.slice(0, 2).join(' ');
   }
-  Sal.like = { PLURAL, brandText, sizeOf, relate, level, fair, unitPrices, label, plan, without, sizes, brandOf, brandsIn, tokens, key };
+  Sal.like = { PLURAL, brandText, sizeOf, packGrams, weights, relate, level, fair, unitPrices, label, plan, without, sizes, brandOf, brandsIn, tokens, key };
 })();

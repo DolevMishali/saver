@@ -81,13 +81,11 @@ assert.deepEqual([packPrice(P('k', 'נעם פרוס', 86, 'BY_PACKAGE', 'כ- 200
 assert.equal(globalThis.Sal.clarify.alias('גמבות'), 'פלפל אדום'); assert.equal(globalThis.Sal.clarify.alias('במבה'), null);
 
 // סכומים והשוואה
-const { total, compare } = globalThis.Sal.basket;
+const { total } = globalThis.Sal.basket;
 const row = (pick, qty, method = pick?.method, on = true) => ({ pick, qty, method, on });
 const pack = P('p', 'עוף', 40, 'BY_PACKAGE', '');
 assert.deepEqual(total([row(milk, 2), row(kg({}), 1.5), row(pack, 1), row(kg({}), 3, 'BY_UNIT'), row(eggs, 1, 'BY_UNIT', false), row(null, 1, null, false)]),
   { sum: 21.5, count: 4, unpriced: 2, missing: 1 });
-assert.equal(compare([{ id: 'a', name: 'a', rows: [row(milk, 1)] }])[0].diff, null);
-assert.deepEqual(compare([{ id: 'a', name: 'a', rows: [row(milk, 1)] }, { id: 'b', name: 'b', rows: [row(milk, 2)] }, { id: 'c', name: 'c', rows: [row(null, 1, null, false)] }]).map((b) => b.diff), [0, 7, null]);
 // פיצול בין רשתות: כל פריט איפה שזול, חיסכון מול הסל השלם הזול
 const { split } = globalThis.Sal.basket, pricedRow = (price) => row(P('x', 'מוצר', price, 'BY_UNIT', ''), 1);
 assert.deepEqual(split([[pricedRow(10), pricedRow(20)], [pricedRow(14), pricedRow(12)]]),
@@ -96,18 +94,56 @@ assert.equal(split([[pricedRow(10), pricedRow(20)], [pricedRow(14), pricedRow(22
 assert.equal(split([[pricedRow(10)]]), null);
 assert.equal(split([[pricedRow(10), row(null, 1, null, false)], [pricedRow(14), row(null, 1, null, false)]]), null); // פריט בלי מחיר
 assert.equal(split([[pricedRow(10), pricedRow(20)], [pricedRow(14), row(pack, 1)]]), null); // סל שני לא שלם
-// השוואה חלקית: רק מה שנמצא ומתומחר בכל הרשתות, כדי שסל חסר לא ייראה זול
-const { common } = globalThis.Sal.basket;
-assert.deepEqual(common([[pricedRow(10), pricedRow(20), pricedRow(5)], [pricedRow(14), row(null, 1, null, false), pricedRow(5)]]),
-  { count: 2, total: 3, sums: [15, 19], win: 0, gap: 4 });
-assert.equal(common([[pricedRow(10)], [pricedRow(14)]]), null); // הכול משותף: ההשוואה המלאה מכריעה
-assert.equal(common([[pricedRow(10), pricedRow(20)]]), null);
-assert.equal(common([[row(null, 1, null, false)], [pricedRow(14)]]), null); // אין חלק משותף
-assert.deepEqual(common([[pricedRow(10), pricedRow(20)], [pricedRow(10), row(pack, 1)]]),
-  { count: 1, total: 2, sums: [10, 10], win: -1, gap: 0 }); // בלי מחיר ידוע לא נכלל, ותיקו אינו הכרעה
-const named = (q, price) => ({ ...pricedRow(price), item: { query: q } });
-assert.deepEqual(common([[named('חלב', 7), named('לחם', 8)], [named('חלב', 14), named('לחם', 9)]], ['חלב']),
-  { count: 1, total: 2, sums: [8, 9], win: 0, gap: 1 }); // אריזות שונות לא נכללות
+// הכלל האחד: מוצר נכנס לסכום שמשווים רק כשיש לו מחיר והוא בר השוואה בכל הרשתות. אחרת הוא יוצא בכולן, מכל סיבה
+{
+  const { rankQuotes } = globalThis.Sal.basket, yes = () => true, shops = (...l) => l.map((rows, i) => ({ id: 'abc'[i], name: 'אבג'[i], rows })), part = (l, fair = yes) => { const { part: p, gap, whole } = rankQuotes(shops(...l), fair); return { at: p.at.map(Number).join(''), sums: p.sums, win: p.win, gap: p.gap, whole, all: gap }; };
+  const none = row(null, 1, null, false), gone = row(P('x', 'מוצר', 9, 'BY_UNIT', '', { inStock: false }), 1), unsure = { ...pricedRow(9), on: false }, free = pricedRow(null);
+  for (const bad of [none, gone, unsure, free, undefined, row(pack, 1)]) {   // לא נמצא, אזל, לא נבחר, בלי מחיר, עוד מחפשים, משקל לא ידוע
+    assert.deepEqual(part([[pricedRow(10), pricedRow(20), pricedRow(5)], [pricedRow(14), bad, pricedRow(5)]]), { at: '101', sums: [15, 19], win: 0, gap: 4, whole: false, all: null });
+    assert.deepEqual(part([[pricedRow(10), bad, pricedRow(5)], [pricedRow(14), pricedRow(20), pricedRow(5)]]), { at: '101', sums: [15, 19], win: 0, gap: 4, whole: false, all: null });
+    assert.deepEqual(part([[pricedRow(10), pricedRow(20)], [pricedRow(9), pricedRow(20)], [pricedRow(14), bad]]), { at: '10', sums: [10, 9, 14], win: 1, gap: 1, whole: false, all: null });   // שלוש רשתות
+  }
+  assert.deepEqual(part([[pricedRow(7), pricedRow(8)], [pricedRow(14), pricedRow(9)]], ([a]) => a.pick.price !== 7), { at: '01', sums: [8, 9], win: 0, gap: 1, whole: false, all: null });   // לא אותו מוצר
+  assert.deepEqual(part([[pricedRow(10)], [pricedRow(10)]]), { at: '1', sums: [10, 10], win: -1, gap: 0, whole: true, all: 0 }); assert.deepEqual(part([[none], [pricedRow(1)]]).at, '0'); assert.equal(part([[pricedRow(10)]]).win, -1);
+}
+// נשקל בחנות: לפי איך כל רשת מוכרת, בלי שום שם של מוצר בכלל עצמו. כל שורה: מוצר, רשת א, רשת ב, ומה שיוצא
+{
+  const { rankQuotes } = globalThis.Sal.basket, L = globalThis.Sal.like, near = (x) => x && (x.about ? 'כ-' + x.sum : x.sum);
+  const sale = { loose: (n, price, kg) => ({ ...row(P(n, n, price, 'BY_WEIGHT', ''), kg) }), pack: (n, price, unit = '', qty = 1) => row(P(n, n, price, 'BY_PACKAGE', unit), qty), unit: (n, price, unit = '') => row(P(n, n, price, 'BY_UNIT', unit), 1), each: (n, price, qty) => row(P(n, n, price, 'BY_WEIGHT', ''), qty, 'BY_UNIT'), none: () => row(null, 1, null, false) };
+  const make = (n, [kind, ...a], item) => ({ ...sale[kind](n, ...a), item: { query: n, ...item } });
+  const check = (n, a, b, want, item) => { for (const flip of [false, true]) { const rows = (flip ? [b, a] : [a, b]).map((x) => make(n, x, item)), q = rankQuotes([{ name: 'א', rows: [rows[0]] }, { name: 'ב', rows: [rows[1]] }], (r) => L.fair(L.level(r))), got = q.quotes.map((x) => near(x.costs[0])); assert.deepEqual([...(flip ? got.reverse() : got), q.part.at[0]], want, `${n} ${flip ? 'הפוך' : ''}`); } };
+  const OUT = false, IN = true;
+  check('קיווי', ['pack', 19.9, 'כ 10 יחידות'], ['loose', 9.9, 1], ['כ-19.9', 9.9, IN]);          // משקל לא כתוב: לפי הרשת השנייה
+  check('חזה עוף', ['loose', 40, .5], ['pack', 45], [20, 'כ-22.5', IN]);
+  check('פילה סלמון', ['pack', 99, 'כ- 500 גרם'], ['loose', 89, .5], ['כ-49.5', 44.5, IN]);        // המשקל שכתוב קודם
+  check('פילה סלמון', ['pack', 99, 'כ- 500 גרם'], ['pack', 89], ['כ-49.5', 'כ-44.5', IN]);
+  check('פסטרמה', ['pack', 70, 'כ- 200 גרם'], ['unit', 15.9, '200 גרם'], ['כ-14', 15.9, IN]);      // מול מחיר ליחידה
+  check('פסטרמה', ['pack', 70], ['unit', 15.9, '200 גרם'], ['כ-14', 15.9, IN]);
+  check('עגבנייה', ['each', 7, 3], ['loose', 6, .6], ['כ-4.2', 3.6, IN], { count: 3 });             // שלוש יחידות, ששוקלים
+  // מה שאי אפשר להשוות: יוצא בשתי הרשתות, וסכום של רשת אחת לא נשאר לבד
+  check('חזה עוף', ['pack', 45, 'כ- 800 גרם'], ['loose', 40, 1], ['כ-36', 40, OUT]);               // משקל שונה
+  check('גבינה צהובה', ['pack', 55], ['pack', 60], [null, null, OUT]);                               // לא ידוע באף רשת
+  check('גבינה צהובה', ['pack', 55], ['unit', 12.9], [null, 12.9, OUT]);
+  check('פסטרמה', ['loose', 70, .2], ['unit', 15.9], [14, 15.9, OUT]);
+  check('קיווי', ['pack', 19.9, '', 2], ['loose', 9.9, .4], [null, 3.96, OUT], { count: 2 });
+  for (const kind of [['loose', 40, 1], ['pack', 40], ['pack', 40, 'כ- 500 גרם'], ['unit', 20, '500 גרם']]) { const [a, , out] = (() => { const rows = [make('דג', kind), make('דג', ['none'])], q = rankQuotes([{ rows: [rows[0]] }, { rows: [rows[1]] }], () => true); return [q.quotes[0].costs[0], 0, q.part.at[0]]; })(); assert.equal(out, false); assert.ok(kind.length === 2 ? a === null : a.sum > 0); }
+  // מוצרים שלא נראו כשהכלל נכתב. שמות, מחירים ומשקלים של רמי לוי מהאתר ב-29.12.2026, ושופרסל מומצאת
+  check('מנות סלמון פרמיום', ['pack', 109.9, 'כ-500 גרם'], ['pack', 119, 'כ- 500 גרם'], ['כ-54.95', 'כ-59.5', IN]);
+  check('פילה סלמון קפוא', ['pack', 81.4, 'כ-1.5 ק"ג'], ['loose', 85, 1], ['כ-122.1', 85, OUT]);
+  check('פילה סלמון קפוא', ['pack', 81.4, 'כ-1.5 ק"ג'], ['pack', 85], ['כ-122.1', 'כ-127.5', IN]);
+  check('רביעייה מנות פילה סלמון קפוא', ['loose', 91.6, 1], ['pack', 99], [91.6, 'כ-99', IN]);
+  check('חזה עוף טרי ארוז מהדרין', ['loose', 39.9, 1], ['pack', 42.9], [39.9, 'כ-42.9', IN]);
+  check('טחון עוף 500 גרם', ['unit', 16.2], ['pack', 35], [16.2, 'כ-17.5', IN]);
+  check('גבינה צהובה חצי קשה', ['unit', 17.9, '400 גרם'], ['pack', 50, 'כ- 400 גרם'], [17.9, 'כ-20', IN]);
+  check('גבינה צהובה חצי קשה', ['unit', 17.9, '400 גרם'], ['loose', 50, .2], [17.9, 10, OUT]);
+  check('פסטרמה בדבש', ['unit', 12.9, '120 גרם'], ['pack', 89], [12.9, 'כ-10.68', IN]);
+  check('פסטרמה בדבש', ['unit', 12.9, '120 גרם'], ['loose', 89, .2], [12.9, 17.8, OUT]);
+  assert.equal(L.level([make('פילה סלמון', ['pack', 99]), { ...make('סלמון מעושן', ['unit', 19.9, '100 גרם']), item: { query: 'סלמון' } }], 'סלמון').level, 'other');
+  check('כבד עוף טרי', ['loose', 26.9, 1], ['none'], [26.9, null, OUT]);
+  // ההכרעה נשענת על המשקל המשוער, או לא
+  const list = (a, b) => rankQuotes([{ rows: [make('קיווי', a), make('לחם', ['unit', 5, '750 גרם'])] }, { rows: [make('קיווי', b), make('לחם', ['unit', 6, '750 גרם'])] }], () => true).part;
+  assert.deepEqual([list(['pack', 20], ['loose', 10, 1]).steady, list(['pack', 10], ['loose', 20, 1]).steady], [false, true]);
+}
 // שקיפות בהשוואה: מה נבחר בכל רשת, ומחיר מנורמל כשאריזות שונות
 const { perUnit, variants } = globalThis.Sal.basket;
 assert.deepEqual(perUnit(P('a', 'חלב', 7, 'BY_UNIT', '1 ליטר')), { value: 7, base: 'ליטר' });
@@ -517,10 +553,21 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   // המדף של הרשת קובע, ואחריו השם
   for (const [want, q, x] of [[true, 'קיווי', kg('קיווי')], [false, 'קיווי', p('קיווי להגנת נעלי ספורט', { brand: 'קיווי' })], [false, 'קיווי', p('משקה קיווי')], [true, 'פטריות', p('פטריות מלך היער', { produce: true, brand: 'חוות תקוע' })], [false, 'פטריות', p('פטריות שמפיניון שלמות', { brand: 'ויליגר' })],
     [null, 'אננס', p('אננס', { brand: 'דל מונטה', unit: '565 גרם' })], [true, 'אננס', p('אננס', { shelved: false })], [false, 'סלק', p('סלק מבושל בוואקום', { produce: true })], [false, 'שום', kg('שומר')], [false, 'תפוחים', kg('תפוח אדמה')], [true, 'תפוחי עץ', kg('תפוח פינק ליידי')], [true, 'חלב', p('כל דבר')]]) assert.equal(R.suits(q, x), want, `${q}: ${x.name}`);
-  // בחירה שנשמרה עוברת את אותו כלל. מה שהמשתמש בחר בעצמו נשאר
-  const drink = { ...p('משקה קיווי'), query: 'קיווי' }; assert.equal(R.trust('קיווי', drink), 'no'); assert.equal(R.trust('קיווי', { ...drink, own: true }), 'yes'); assert.equal(R.trust('חלב', drink), 'yes'); assert.equal(R.trust('קיווי', { code: drink.code, query: 'קיווי' }, [drink]), 'no'); assert.equal(R.trust('קיווי', { code: 'x', query: 'קיווי' }, [drink]), 'yes');
+  // בחירה שנשמרה עוברת את אותו כלל. מוצר מסוג אחר לא נבחר לבד גם כשהמשתמש בחר בו פעם, אלא אם אישר שזה מה שהוא מתכוון (kept)
+  const drink = { ...p('משקה קיווי'), query: 'קיווי' }; assert.equal(R.trust('קיווי', drink), 'no'); assert.equal(R.trust('קיווי', { ...drink, own: true }), 'ask'); assert.equal(R.trust('קיווי', { ...drink, own: true, kept: true }), 'yes'); assert.equal(R.trust('חלב', drink), 'yes'); assert.equal(R.trust('קיווי', { code: drink.code, query: 'קיווי' }, [drink]), 'no'); assert.equal(R.trust('קיווי', { code: 'x', query: 'קיווי' }, [drink]), 'yes');
   assert.deepEqual(M.rank({ query: 'קיווי' }, [drink], { remembered: drink.code }), []); assert.equal(M.rank({ query: 'קיווי' }, [drink, kg('קיווי')], { remembered: drink.code, own: drink.code })[0].code, drink.code);
   const mem = C.remember({}, 'קיווי', drink.code, 'קיווי', drink, true); assert.equal(C.recall(mem, 'קיווי').own, true); assert.equal(C.recall(C.remember(mem, 'קיווי', drink.code, 'קיווי', drink), 'קיווי').own, true); assert.equal(C.recall(C.remember(mem, 'קיווי', 'other', 'קיווי', drink), 'קיווי').own, undefined);
+  // האם מה שנבחר הוא עדיין אותו סוג. aisle: המדף שהרשת מוסרת, ואפשר שלא תמסור
+  const at = (name, aisle, brand = '', unit = '') => p(name, { aisle: aisle ? [aisle] : [], brand, unit });
+  const kinds = (q, peer, list) => { for (const [want, x] of list) assert.equal(R.kind(q, x, { peers: peer ? [peer] : [] }), want, `${q} ← ${x.name}`); };
+  kinds('חלב', at('חלב 3% קרטון', 'חלב'), [['other', at('מטרנה גולד בד"צ שלב 2 700 גר', 'מזון תינוקות', 'מטרנה')], ['other', at('מטרנה גולד שלב 2', '', 'מטרנה')], ['same', at('חלב טרי 1% בקבוק 2 ליטר', 'חלב', 'טרה')], ['same', at('טרה חלב מועשר', 'חלב', 'טרה')], ['ask', at('מעדן חלב וניל', 'חלב')], ['ask', at('משקה סויה', 'חלב')], ['other', at('שוקולד חלב', 'חטיפים', 'עלית')], ['ask', at('חלב גוף', 'פארם')]]);
+  kinds("קוטג' 5%", at("קוטג' 5%", 'גבינות'), [['same', at("גבינת קוטג' 5%", 'גבינות', 'טרה')], ['ask', at("קוטג' 9%", 'גבינות')], ['ask', at('גבינה לבנה 5%', 'גבינות')], ['other', at('לחם אחיד', 'לחמים')]]);
+  kinds('עגבניות', null, [['same', { ...kg('עגבניה שרי') }], ['other', at('רסק עגבניות')], ['other', at('לחם אחיד')]]);
+  kinds('אקונומיקה', at('אקונומיקה סמיכה', 'ניקיון'), [['ask', at("סנו ג'אבל", 'ניקיון', 'סנו')], ['same', at('אקונומיקה סנו', 'ניקיון', 'סנו')], ['other', at('סבון כלים', 'כלים')]]);
+  assert.equal(R.kind('javel', at("אקונומיקה סנו ג'אבל", 'ניקיון', 'סנו')), 'same'); assert.equal(R.kind('קפה', at('קפסולות לוואצה', 'קפה'), { also: ['קפסולות קפה'], peers: [at('קפה שחור', 'קפה')] }), 'ask');
+  assert.deepEqual(['מטרנה גולד בד"צ שלב 2 700 גר', 'חלב טרי 3% 1 ליטר', 'מארז טונה 4*160 גרם', '500 גרם', 'שניצל עוף'].map((name) => R.title({ name })), ['מטרנה גולד בד"צ שלב 2', 'חלב טרי 3%', 'מארז טונה', '500 גרם', 'שניצל עוף']);
+  const baby = { ...at('מטרנה גולד שלב 2', '', 'מטרנה'), query: 'חלב', own: true }; assert.equal(R.trust('חלב', baby), 'no'); assert.equal(R.trust('חלב', { ...baby, kept: true }), 'yes'); assert.equal(R.trust('חלב', { ...at('משקה סויה', 'חלב'), code: 's', query: 'חלב', own: true }, [at('חלב 3%', 'חלב'), { ...at('משקה סויה', 'חלב'), code: 's' }]), 'ask'); assert.equal(R.trust('חלב', { code: 'z', query: 'חלב' }), 'yes');
+  assert.equal(C.recall(C.remember({}, 'חלב', 'c', 'חלב', { ...baby, kept: true }, true), 'חלב').kept, true);
   // פרי שלא כתוב בקוד מזוהה לפי המדף, ואז מוצר אחר באותו שם לא נבחר לבד אלא יורד לסוף
   assert.equal(R.fresh('פיטאיה'), null); const candied = p('פיטאיה מסוכרת'), dragon = kg('פיטאיה'), list = M.rank({ query: 'פיטאיות' }, [candied, dragon]); assert.equal(R.fresh('פיטאיה'), 'shelf'); assert.deepEqual(list.map((o) => [o.name, o.sure]), [['פיטאיה', true], ['פיטאיה מסוכרת', false]]);
   assert.equal(R.trust('פיטאיה', candied), 'ask'); const row = { item: { query: 'פיטאיה' }, options: list, pick: list[0], doubt: candied.name }; assert.equal(V.certain(row), false); assert.equal(V.asks(row), 'match'); assert.equal(V.certain({ ...row, chosen: true }), true);
