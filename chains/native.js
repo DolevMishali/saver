@@ -12,6 +12,7 @@
     setTimeout(() => { if (pending.delete(id)) no(fail('אין תשובה מהאתר', { kind: 'timeout', ms })); }, ms);
   });
   const show = (id, title) => { shown = id; Sal.log.step('page', { kind: 'open', store: id }); N.show(id, title); };
+  /** @param {{ id: string, name: string, origin: string, home: string, loginUrl?: string, checkoutUrl?: string, needsLogin?: boolean, ownCart?: boolean }} shop */
   function native({ id, name, origin, home, loginUrl, checkoutUrl, needsLogin, ownCart }) {
     const run = (js) => ask((n) => N.eval(id, n, js));
     const where = async () => { const [o, p, s] = String(await run("location.origin+'\\n'+location.pathname+'\\n'+document.readyState")).split('\n'); return { on: o === origin && p.startsWith(home), login: p.includes('/login'), ready: s !== 'loading' }; };
@@ -19,9 +20,9 @@
     // איזה דף נטען במקום האתר, במילה אחת. הטקסט של הדף לא יוצא ממנו.
     const look = () => run(`(()=>{const globalThis={Sal:{}};${PAGE_JS}\nreturn globalThis.Sal.site.look(document.documentElement.outerHTML,location.pathname)})()`).catch(() => null);
     async function open() {
-      const t0 = Date.now(); let w = await where().catch(() => ({}));
+      const t0 = Date.now(); let w = await where().catch(() => ({ on: false, login: false, ready: false }));
       if (!w.on) N.load(id, origin + home);
-      for (let i = 0; i < 150; i++) { if (w.on && w.ready) return; await wait(200); w = await where().catch(() => ({})); }
+      for (let i = 0; i < 150; i++) { if (w.on && w.ready) return; await wait(200); w = await where().catch(() => ({ on: false, login: false, ready: false })); }
       throw fail(`אתר ${name} לא נטען. בדקו את החיבור לאינטרנט ונסו שוב.`, { kind: 'load', ms: Date.now() - t0, onSite: !!w.on, ready: !!w.ready, page: await look() });
     }
     const ready = () => (opening ??= open().finally(() => { opening = null; }));

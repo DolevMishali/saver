@@ -44,9 +44,7 @@
     const shut = () => { if (alive && said.length) { Sal.log.hear({ said, rows: rows.map((r) => (r.item ? asText(r.item) : r.said) + (r.out ? ` [${r.out}]` : '')) }); Sal.log.step('speech', { kind: 'end', turns: said.length, products: kept(rows).filter((r) => r.item).length, aside: rows.filter((r) => r.out).length }); } alive = false; rec?.close(); };
     function leave() { shut(); if (!done && rows.some((r) => !r.out || r.item)) { const old = rows; desk.say('ההקלטה לא נוספה לרשימה', () => voice(desk, old), 'להמשיך'); } }
 
-    const shown = () => ghost ?? rows, ready = (l) => kept(l).filter((r) => r.item), offers = (l) => l.filter((r, i) => r.item && ['maybe', 'not', 'gone'].includes(r.out) && l.findIndex((x) => x.item && x.item.query === r.item.query && (!x.out || x.out === r.out)) === i);
-    // ברור: כל השורות מוצרים, ואין בצד משהו שאולי הוא מוצר. דיבור רגיל לא עוצר.
-    const clear = (l) => kept(l).every((r) => r.item && !r.why.length && !r.whose) && !offers(l).some((r) => r.out === 'maybe');
+    const shown = () => ghost ?? rows, read = desk.list.fromSpeech;
     const say = (text, back0 = null) => { message = text; undo = back0; };
     const hears = () => mode === 'starting' || mode === 'listening';
 
@@ -66,9 +64,9 @@
     async function finish() {
       if (hears()) {
         const seen = shown(); await rec.stop(); if (!alive) return;
-        if (!clear(rows) || !same(seen, rows)) { mode = 'paused'; if (!message) say(clear(kept(rows)) && offers(rows).length ? 'רגע לפני החיפוש: יש כאן מילה שאולי היא מוצר.' : 'רגע לפני החיפוש: לחיצה על שורה פותחת תיקון.'); draw(); title.focus({ preventScroll: true }); (list.querySelector('.odd, .ask') ?? side).scrollIntoView({ block: 'center' }); return; }
+        if (!read(rows).clear || !same(seen, rows)) { mode = 'paused'; if (!message) say(read(kept(rows)).clear && read(rows).offers.length ? 'רגע לפני החיפוש: יש כאן מילה שאולי היא מוצר.' : 'רגע לפני החיפוש: לחיצה על שורה פותחת תיקון.'); draw(); title.focus({ preventScroll: true }); (list.querySelector('.odd, .ask') ?? side).scrollIntoView({ block: 'center' }); return; }
       }
-      const items = ready(rows).map((r) => r.item); if (!items.length) return;
+      const { items } = read(rows); if (!items.length) return;
       done = true; shut(); close(); desk.addItems(items);
     }
     async function pause() { await rec?.stop(); if (alive) { mode = 'paused'; draw(); } }
@@ -109,7 +107,7 @@
 
     function draw() {
       if (!alive) return;
-      const full = shown(), now = kept(full), n = ready(now).length, on = hears(), busy = mode === 'finishing', at = end.contains(desk.root.activeElement) ? desk.root.activeElement.dataset.k : null;
+      const full = shown(), now = kept(full), n = read(now).items.length, on = hears(), busy = mode === 'finishing', at = end.contains(desk.root.activeElement) ? desk.root.activeElement.dataset.k : null;
       const TITLE = { check: 'מקליטים רשימה', intro: 'מקליטים רשימה', none: 'אין כאן זיהוי דיבור', denied: 'אין גישה למיקרופון', starting: 'רגע…', listening: 'מקשיב', finishing: 'רושם…', paused: now.length ? 'זה מה ששמעתי' : 'ההקלטה נעצרה' };
       if (title.textContent !== TITLE[mode]) title.textContent = TITLE[mode];
       const text = message || (mode === 'listening' ? 'רק מוצרים וכמויות נרשמים. אפשר לעצור לחשוב.' : ''); if (status.textContent !== text) status.textContent = text;
@@ -118,7 +116,7 @@
       list.replaceChildren(...now.map((r) => row(r, !!ghost && !rows.includes(r))));
       if (typing) { const f = list.querySelector('[data-k=edit]'); f?.focus(); f?.setSelectionRange(...typing); }
       // בצד: מה שנשמע ולא נכנס
-      const asked = offers(full), chat = full.filter((r) => r.out === 'talk' || r.out === 'again').map((r) => r.said), was = side.querySelector('details')?.open ?? false, K = { not: ' (נאמר שלא צריך)', gone: ' (הורד)' }, chip = side.contains(desk.root.activeElement);
+      const asked = read(full).offers, chat = full.filter((r) => r.out === 'talk' || r.out === 'again').map((r) => r.said), was = side.querySelector('details')?.open ?? false, K = { not: ' (נאמר שלא צריך)', gone: ' (הורד)' }, chip = side.contains(desk.root.activeElement);
       side.hidden = !asked.length && !chat.length;
       side.replaceChildren(...[asked.length > 0 && h('h3', {}, 'לא נכנס לרשימה'), asked.length > 0 && h('p', { className: 'small soft' }, 'לחיצה מוסיפה.'),
         asked.length > 0 && h('div', { className: 'more' }, asked.map((r) => h('button', { className: 'chip', disabled: !rows.includes(r), onclick: () => take(r) }, `+ ${asText(r.item)}${K[r.out] ?? ''}`))),

@@ -12,7 +12,7 @@
 
   // ---- גודל האריזה ----
   // כל רשת כותבת אחרת: "32 גלילים", "32 יחידה", "18.37 מטר (32 יחידות)", "3*40", "שישייה 1.5 ליטר". dims: סך הכול באריזה, לפי מידה.
-  const PIECE = [[/^(?:גלילים|גליל|גלי|גל)$/, 'גליל'], [/^(?:קפסולות|קפסולה|קפס)$/, 'קפסולה'], [/^(?:טבליות|טבליה|טבלית)$/, 'טבליה'], [/^(?:מגבונים|מגבון)$/, 'מגבון'], [/^(?:שקיקים|שקיק|תיונים)$/, 'שקיק'], [/^(?:חיתולים|חיתול)$/, 'חיתול'], [/^(?:שקיות|שקית|שק)$/, 'שקית'], [/^(?:יחידות|יחידה|יחי|יח|יחד|ביצים)$/, 'יחידה']];
+  /** @type {any[][]} */ const PIECE = [[/^(?:גלילים|גליל|גלי|גל)$/, 'גליל'], [/^(?:קפסולות|קפסולה|קפס)$/, 'קפסולה'], [/^(?:טבליות|טבליה|טבלית)$/, 'טבליה'], [/^(?:מגבונים|מגבון)$/, 'מגבון'], [/^(?:שקיקים|שקיק|תיונים)$/, 'שקיק'], [/^(?:חיתולים|חיתול)$/, 'חיתול'], [/^(?:שקיות|שקית|שק)$/, 'שקית'], [/^(?:יחידות|יחידה|יחי|יח|יחד|ביצים)$/, 'יחידה']];
   const pieceOf = (w) => PIECE.find(([re]) => re.test(w))?.[1] ?? null;
   const PACKS = { 'זוג': 2, 'שלישיה': 3, 'שלישיית': 3, 'רביעיה': 4, 'רביעיית': 4, 'חמישיה': 5, 'חמישיית': 5, 'שישיה': 6, 'שישיית': 6, 'שמיניה': 8, 'שמיניית': 8, 'עשיריה': 10, 'עשיריית': 10, 'תריסר': 12 };
   const tidy = (t) => String(t ?? '').replace(/[\u200e\u200f‎]/g, '').replace(/[״“”]/g, '"').replace(/[׳’‘]/g, "'").replace(/יי/g, 'י').replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
@@ -183,11 +183,17 @@
     const all = new Map(); rows.forEach((r, i) => { for (const o of candidates(r) ?? []) { const d = sizeOf(o), k = shared([d]); if (!k || k === 'm') continue; const id = `${+d[k].toFixed(1)}${k}`, x = all.get(id) ?? { id, label: label(o), size: { value: d[k], unit: k, piece: d.piece }, shops: new Set() }; x.shops.add(i); all.set(id, x); } });
     return [...all.values()].sort((a, b) => b.shops.size - a.shops.size || a.size.value - b.size.value);
   }
+  // כמה השורה ברת השוואה עכשיו. מי שבחר חברה מסוימת ברשת אחת לא מושווה לחברה אחרת שנבחרה לבד ברשת השנייה.
+  function judge(rows, query) {
+    const l = /** @type {any} */ (level(rows, query)), own = rows.filter((r) => r && mine(r)).length;
+    const anyBrand = l.weighed && Sal.request.fresh(query);   // לפרי ולירק במשקל אין חברה
+    return l.level === 'size' && own && own < rows.length && !anyBrand ? { ...l, level: 'brandless' } : l;
+  }
   // איך קוראים לחברה כשמחפשים אותה: המילה מהשדה שכתובה גם בשם. כשהשדה הוא היצרן ("קימברלי קלארק") והשם הוא המותג ("לילי"), המילה מהשם.
   function brandText(p, query = '') {
     if (!p) return ''; const b = words(tidy(p.brand)).filter((w) => !GENERIC.has(stem(w)) && !/^\d/.test(w)), name = words(tidy(p.name)), q = words(tidy(query)).map(stem);
     const both = b.filter((w) => name.some((v) => like(stem(v), stem(w)))); if (both.length) return both.slice(0, 2).join(' ');
     const own = name.find((w) => w.length > 2 && /^[א-ת']+$/.test(w) && !KIND.has(stem(w)) && !GENERIC.has(stem(w)) && !FILLER?.has?.(stem(w)) && !q.some((t) => like(t, stem(w))) && !pieceOf(w) && !PACKS[w] && !/שכב|ליטר|גרם/.test(w)); return own ?? b.slice(0, 2).join(' ');
   }
-  Sal.like = { PLURAL, brandText, sizeOf, packGrams, weights, relate, level, fair, unitPrices, label, plan, without, sizes, brandOf, brandsIn, tokens, key };
+  Sal.like = { PLURAL, brandText, sizeOf, packGrams, weights, relate, level, judge, fair, unitPrices, label, plan, without, sizes, brandOf, brandsIn, tokens, key };
 })();
