@@ -445,7 +445,7 @@
     const pack = e.packPlan?.choices.find(c => ids.some(id => e.rows[id] === r && c.products[id] === p));
     if (pack) { resolvePack(e,pack.token); e.open=null; settle(); even(e); return; }
     // מוצר מסוג אחר מזיז את כל השורה. כשהבקשה עוד לא הובנה, הבחירה היא התשובה למה התכוונו, והבקשה נשארת
-    const id = ids.find((x) => e.rows[x] === r), sure = certain(r) || !!r.doubt || !!e.swap, what = sure && !r.usual ? kindOf(e, r, p) : 'same';
+    const id = ids.find((x) => e.rows[x] === r), sure = certain(r) || !!r.doubt || !!e.swap, what = sure && !r.usual && p.code !== r.pick?.code ? kindOf(e, r, p) : 'same';
     if (what === 'other') return become(e, id, p);
     const old = { qty: r.qty, method: r.method };
     delete p.cheaper;
@@ -455,7 +455,7 @@
     if (e.swap === id) { e.open = true; settle(); return; }   // לא ברור אם זה עדיין מה שביקשו: שואלים, ולא שומרים עד שעונים
     learn(id, e.item.query, r); around(e, r);
   }
-  const kindOf = (e, r, p) => R.kind(e.item.query, p, { also: [e.refinement, r.search], peers: ids.flatMap((id) => e.rows[id]?.options ?? []).filter((o) => R.kind(e.item.query, o) === 'same') });
+  const kindOf = (e, r, p) => R.kind(e.item.query, p, { also: [e.refinement, r.search, r.pick && !e.swap ? R.title(r.pick) : null], peers: ids.flatMap((id) => e.rows[id]?.options ?? []).filter((o) => R.kind(e.item.query, o) === 'same') });
   // אותו סוג, חברה או גודל אחר: הבקשה נשארת, ושאר הרשתות מחפשות את מה שנבחר. מה שנבחר בהן יחד עם האריזה הקודמת כבר לא מחייב
   async function around(e, r) {
     const olds = new Map(); if (e.packPlan) {
@@ -775,7 +775,7 @@
   function check(id, list, all) { Sal.log.step('review', { kind: 'start', store: id, count: list.length }); reviewDraw = Sal.screens.review(desk, { id, list, all }); }
   function accept(e, id = cur) {
     const r = e.rows[id], list = reasons(r, info(e, id));
-    if (r.packIssue) return;
+    if (r.packIssue || e.swap === id) return;
     if (!r.twin && r.pick?.inStock) { r.chosen = true; r.answered = true; }
     approve(r, list); if (r.chosen) learn(id, e.item.query, r); settle();
   }

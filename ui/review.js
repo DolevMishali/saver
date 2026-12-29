@@ -41,7 +41,7 @@
       const q = !r.busy && !gone ? desk.question(e, r) : null, o = r.options, use = (x) => [x.name, x === p, () => desk.choose(e, r, x)];
       const spare = main === 'out' || (r.only && !p) ? o.filter((x) => x.inStock).slice(0, 3) : main === 'substitute' ? o.filter((x) => x.inStock && x !== p).slice(0, 2) : main === 'close' ? [Sal.review.rival(r)].filter(Boolean) : main === 'cheaper' ? o.filter((x) => x.name === p.cheaper.than).slice(0, 1) : [];
       const chips = q?.must ? q : spare.length ? { title: main === 'cheaper' ? 'או להישאר עם:' : main === 'close' ? 'או האריזה השנייה:' : 'או במקומו:', chips: spare.map(main === 'close' ? (x) => [`${x.name}, ${x.unit}`, false, () => desk.choose(e, r, x)] : use) } : null;
-      const press = (go) => () => { go(); if (!r.busy && !r.packIssue) ok(e); };   // בחירה במוצר מסוים היא גם האישור. שאלת סוג מחפשת קודם, והכרטיס מראה מה נמצא
+      const press = (go) => () => { go(); if (!r.busy && !r.packIssue && !e.swap) ok(e); };   // בחירה במוצר מסוים היא גם האישור. שאלת סוג מחפשת קודם, והכרטיס מראה מה נמצא
       const editing = e.editing || (!p && !r.busy && !r.error), field = editing && h('input', { className: 'field', type: 'text', 'data-k': 'edit', value: typed ?? desk.asText(e.item), 'aria-label': `תיקון: ${e.item.query}`, enterkeyhint: 'search', onkeydown: (x) => { if (x.key === 'Enter') { x.preventDefault(); find(); } } }), find = () => { desk.edit(e, field.value); };
       const per = p && p.method === 'BY_UNIT' ? desk.perUnit(p) : null, facts = p ? [p.brand, p.unit, per && `${money(per.value)} ${per.base === 'ליטר' ? 'לליטר' : `ל-${per.base}`}`, desk.kg(r) && p.price != null && `${money(p.price)} לק"ג`].filter(Boolean).join(' · ') : '';
       const ruled = !r.error && !r.busy && (e.rule || r.only || ['substitute', 'out'].includes(main));   // המדיניות מוצגת מעצמה רק כשמשהו אזל
@@ -56,7 +56,7 @@
         field && h('div', { className: 'more' }, !p && h('p', {}, 'אפשר לכתוב את זה אחרת:'), h('div', { className: 'edit' }, field, h('button', { onclick: find }, 'חיפוש'))),
         r.error && p && h('p', { className: 'bad mid', role: 'alert' }, r.error),
         h('div', { className: 'more tools' }, o.length > 1 && h('button', { className: 'chip quiet', 'data-k': 'alt', 'aria-expanded': String(!!e.others), onclick: () => { e.others = !e.others; draw(); } }, 'מוצר אחר'), p && h('button', { className: 'chip quiet', 'data-k': 'pen', 'aria-expanded': String(!!e.editing), onclick: () => { e.editing = !e.editing; draw(); body.querySelector('[data-k=edit]')?.focus(); } }, 'עריכה'), !ruled && h('button', { className: 'chip quiet', 'data-k': 'rule', onclick: () => { e.rule = true; draw(); } }, 'אם אזל'), r.error && h('button', { className: 'chip quiet', 'data-k': 'rep', onclick: () => desk.report(r.fault) }, 'דיווח על תקלה')),
-        e.others && h('div', { className: 'more' }, desk.otherList(e, r, (x) => { e.others = false; desk.choose(e, r, x); if (!r.packIssue) ok(e); })),
+        e.others && h('div', { className: 'more' }, desk.otherList(e, r, (x) => { e.others = false; desk.choose(e, r, x); if (!r.packIssue && !e.swap) ok(e); })),
         ruled && desk.policyChips(e, why.length && gone || main === 'substitute' ? 'ובפעם הבאה שהוא אוזל:' : undefined)
       ].filter(Boolean));
 
