@@ -40,7 +40,7 @@ async function swap(p, h, q, shop, name, brand = '') {
   await h.ready(); await line(p, q, shop); await h.until(() => p.ui(ROOT + `const b=${item};if(b)return true;const o=[...(${li}?.querySelectorAll('button')??[])].find((b)=>b.textContent==='מוצר אחר');if(o)o.click();return false`)); await p.ui(ROOT + `${item}.click()`);
 }
 const pack = async (p, h, brand) => { await h.until('בחרו אריזה אחת'); await p.ui(ROOT + `[...root.querySelectorAll('.list .chip')].find((b)=>b.textContent.includes('1 ליטר')&&b.textContent.includes(${JSON.stringify(brand)})).click()`); await h.ready(); };
-const KIWI = 'קיוו', PITAYA = 'פיטא';   // המפתחות שבהם נשמרת בחירה (core/text.js)
+const KIWI = 'קיוו', PITAYA = 'פיטא', TUNA = 'טונ';   // המפתחות שבהם נשמרת בחירה (core/text.js)
 
 export const SCENES = {
   async 'פתיחה ראשונה: שאלה אחת, בלי כניסה, שתי רשתות, ובלי שום פנייה לקרפור'(p, h) {
@@ -220,6 +220,17 @@ export const SCENES = {
     p.net.shelf = true; const drink = { [KIWI]: { name: 'משקה קיווי', brand: 'פריגת', unit: '1.5 ליטר', method: 'BY_UNIT', price: 7.9, barcode: barcode('משקה קיווי'), code: idOf('ramilevy', 'משקה קיווי'), query: 'קיווי', own: true } };
     await p.seed({ 'sal:picks:ramilevy': JSON.stringify(drink) }); await p.kill(); await p.start(); await h.list('קיווי'); assert.match(await h.row('קיווי'), /רמי לוידרושה בחירה/); await h.click('רמי לוי', { first: true }).catch(() => {}); await line(p, 'קיווי', 'רמי לוי'); await h.until('למה התכוונתם?');
     await p.ui(ROOT + "[...root.querySelectorAll('.list .chip')].find((b)=>b.textContent==='משקה קיווי').click()"); await h.until(async () => /שופרסל1 · 8\.90 ₪רמי לוי1 · 7\.90/.test(await h.row('קיווי')));
+  },
+  // ---- מוצרים ארוזים (p.net.packed) ----
+  async 'טונה רגילה אזלה ונשארה רק טונה לחתול: שואלים, ושום דבר לא נכנס לבד'(p, h) {
+    p.net.packed = true; p.net.soldOut.add('טונה בשמן זית');
+    await h.list('טונה'); const row = await h.row('טונה');
+    assert.match(row, /שופרסלדרושה בחירה/); assert.match(row, /רמי לוידרושה בחירה/); assert.doesNotMatch(row, /4\.50|4\.40/);
+  },
+  async 'בחירה ישנה שגויה במוצר ארוז: "טונה" שנשמרה כטונה לחתול מתחלפת בטונה, אותו מוצר בשתי הרשתות'(p, h) {
+    p.net.packed = true; const cat = { name: 'טונה לחתול', brand: 'לה קט', unit: '85 גרם', method: 'BY_UNIT', price: 4.4, barcode: barcode('טונה לחתול'), code: idOf('ramilevy', 'טונה לחתול'), query: 'טונה' };
+    await p.seed({ 'sal:picks:ramilevy': JSON.stringify({ [TUNA]: cat }) }); await p.kill(); await p.start();
+    await h.list('טונה'); assert.match(await h.row('טונה'), /טונה בשמן זית.*שופרסל1 · 7\.90 ₪רמי לוי1 · 7\.50/);
   },
   // ---- החלפה למוצר אחר (p.net.swap) ----
   async 'חלב הוחלף במטרנה ברשת אחת: כל השורה עוברת למטרנה, גם האפשרויות וגם הרשת השנייה, ו"חלב" הבא הוא שוב חלב'(p, h) {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { cases as packaged, measure } from './packaged.mjs';
 import '../core/text.js'; import '../core/log.js'; import '../core/trace.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/ranges.js'; import '../core/request.js'; import '../core/matcher.js'; import '../core/barcode.js';
 import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/ledger.js'; import '../core/align.js'; import '../core/like.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/live.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
@@ -555,7 +556,7 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   for (const [want, q, x] of [[true, 'קיווי', kg('קיווי')], [false, 'קיווי', p('קיווי להגנת נעלי ספורט', { brand: 'קיווי' })], [false, 'קיווי', p('משקה קיווי')], [true, 'פטריות', p('פטריות מלך היער', { produce: true, brand: 'חוות תקוע' })], [false, 'פטריות', p('פטריות שמפיניון שלמות', { brand: 'ויליגר' })],
     [null, 'אננס', p('אננס', { brand: 'דל מונטה', unit: '565 גרם' })], [true, 'אננס', p('אננס', { shelved: false })], [false, 'סלק', p('סלק מבושל בוואקום', { produce: true })], [false, 'שום', kg('שומר')], [false, 'תפוחים', kg('תפוח אדמה')], [true, 'תפוחי עץ', kg('תפוח פינק ליידי')], [true, 'חלב', p('כל דבר')]]) assert.equal(R.suits(q, x), want, `${q}: ${x.name}`);
   // בחירה שנשמרה עוברת את אותו כלל. מוצר מסוג אחר לא נבחר לבד גם כשהמשתמש בחר בו פעם, אלא אם אישר שזה מה שהוא מתכוון (kept)
-  const drink = { ...p('משקה קיווי'), query: 'קיווי' }; assert.equal(R.trust('קיווי', drink), 'no'); assert.equal(R.trust('קיווי', { ...drink, own: true }), 'ask'); assert.equal(R.trust('קיווי', { ...drink, own: true, kept: true }), 'yes'); assert.equal(R.trust('חלב', drink), 'yes'); assert.equal(R.trust('קיווי', { code: drink.code, query: 'קיווי' }, [drink]), 'no'); assert.equal(R.trust('קיווי', { code: 'x', query: 'קיווי' }, [drink]), 'yes');
+  const drink = { ...p('משקה קיווי'), query: 'קיווי' }; assert.equal(R.trust('קיווי', drink), 'no'); assert.equal(R.trust('קיווי', { ...drink, own: true }), 'ask'); assert.equal(R.trust('קיווי', { ...drink, own: true, kept: true }), 'yes'); assert.equal(R.trust('חלב', drink), 'ask'); assert.equal(R.trust('קיווי', { code: drink.code, query: 'קיווי' }, [drink]), 'no'); assert.equal(R.trust('קיווי', { code: 'x', query: 'קיווי' }, [drink]), 'yes');
   assert.deepEqual(M.rank({ query: 'קיווי' }, [drink], { remembered: drink.code }), []); assert.equal(M.rank({ query: 'קיווי' }, [drink, kg('קיווי')], { remembered: drink.code, own: drink.code })[0].code, drink.code);
   const mem = C.remember({}, 'קיווי', drink.code, 'קיווי', drink, true); assert.equal(C.recall(mem, 'קיווי').own, true); assert.equal(C.recall(C.remember(mem, 'קיווי', drink.code, 'קיווי', drink), 'קיווי').own, true); assert.equal(C.recall(C.remember(mem, 'קיווי', 'other', 'קיווי', drink), 'קיווי').own, undefined);
   // האם מה שנבחר הוא עדיין אותו סוג. aisle: המדף שהרשת מוסרת, ואפשר שלא תמסור
@@ -573,6 +574,14 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   assert.equal(R.fresh('פיטאיה'), null); const candied = p('פיטאיה מסוכרת'), dragon = kg('פיטאיה'), list = M.rank({ query: 'פיטאיות' }, [candied, dragon]); assert.equal(R.fresh('פיטאיה'), 'shelf'); assert.deepEqual(list.map((o) => [o.name, o.sure]), [['פיטאיה', true], ['פיטאיה מסוכרת', false]]);
   assert.equal(R.trust('פיטאיה', candied), 'ask'); const row = { item: { query: 'פיטאיה' }, options: list, pick: list[0], doubt: candied.name }; assert.equal(V.certain(row), false); assert.equal(V.asks(row), 'match'); assert.equal(V.certain({ ...row, chosen: true }), true);
   assert.equal(R.saw('תירס', [kg('תירס')]), false); assert.equal(R.saw('חלב', [kg('חלב')]), false); R.reset(); assert.equal(R.fresh('פיטאיה'), null);
+  // מוצר ארוז: ייעוד שלא ביקשו, או מה שביקשו כתוב רק כייעוד
+  for (const [want, q, name] of [[null, 'טונה', 'טונה לחתול'], [true, 'טונה', 'טונה בשמן זית'], [null, 'שמן', 'שמן גוף'], [null, 'מרק עוף', 'עוף למרק'], [null, 'שוקולד חלב', 'חלב שוקולד'], [true, 'שוקולד חלב', 'שוקולד פרה חלב'], [true, 'סבון', 'סבון ידיים'], [null, 'סבון', 'סבון כלים'], [true, 'סבון כלים', 'סבון כלים לימון'],
+    [true, 'חטיף לכלב', 'חטיף לכלב'], [true, 'מגבונים', 'מגבונים לתינוק'], [true, 'גלידה', 'גלידת וניל']]) assert.equal(R.suits(q, p(name)), want, `${q}: ${name}`);
+  const old = (q, name, more = {}) => R.trust(q, { code: name, name, brand: '', query: q, ...more });
+  assert.equal(old('יין אדום', 'חומץ יין אדום'), 'ask'); assert.equal(old('מרכך כביסה', 'מרכך שיער'), 'ask'); assert.equal(old('טונה', 'טונה בשמן זית'), 'yes');
+  for (const more of [{ own: true }, { own: true, kept: true }]) assert.equal(old('טונה', 'טונה לחתול', more), 'yes');   // מה שהמשתמש בחר במפורש לא נשאל שוב
+  // המדידה כולה: מוצר שגוי בלי שאלה, ושאלות מיותרות. "חומץ" ו"חלבה" נשאלו גם לפני הכלל
+  for (const list of Object.values(packaged())) { const m = measure(list); assert.deepEqual(m.wrong, []); assert.deepEqual(m.extra.filter((x) => !/^(?:חומץ|חלבה) /.test(x)), []); }
   // יחיד ורבים
   for (const [q, want] of [['אגסים', 'אגס'], ['קישואים', 'קישוא'], ['לימונים', 'לימון'], ['שזיפים', 'שזיף'], ['בטטות', 'בטטה'], ['עגבניות', 'עגבניה'], ['אגס', 'אגסים'], ['בננות אורגניות', 'בננה אורגנית'], ['תפוחי אדמה', 'תפוח אדמה'], ['תפוחי עץ', 'תפוח'], ['פיתות', 'פיתה'], ['קרקרים', 'קרקר']]) assert.equal(R.forms(q)[0], want, q);
   assert.deepEqual(R.forms('חלב 3%'), []); assert.deepEqual(R.forms('מים'), []); assert.equal(R.plainly('בננות אורגניות'), 'בננה'); assert.equal(R.plainly('בננות'), null); assert.equal(R.plainly('פסטה אורגנית'), null);

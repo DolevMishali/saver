@@ -32,7 +32,9 @@ const LIST = [
   // scale: נראים רק כש-s.scale דלוק, ולבדם. אותו מוצר שכל רשת מוכרת אחרת: ks אומר איך בכל רשת. kg: בתפזורת לפי משקל, pack: חבילה שנשקלת בחנות (המחיר לק"ג), אחרת מחיר ליחידה. us: מה שכתוב על האריזה בכל רשת.
   ['קיווי ארוז', 'קטיף', '', [19.9, null, null], { ks: ['pack'], us: ['כ 10 יחידות'] }], ['קיווי', '', '', [null, 9.9, 12.9], { ks: [null, 'kg', 'kg'] }], ['אגס נאשי', '', '', [14.9, 12.9, 13.9], { ks: ['kg', 'kg', 'kg'] }],
   ['פתיבר', 'אסם', '500 גרם', [9.9, 8.9, 9.5], { ks: [] }], ['טחינה גולמית', 'אחוה', '500 גרם', [12.29, 9.9, 12], { ks: [] }], ['לחם אחיד', 'מאפייה', '750 גרם', [6.8, 5.8, 6.5], { ks: [], own: true }],
-  ['חזה עוף', '', '', [39.9, 44.9, null], { ks: ['kg', 'pack'] }], ['פילה סלמון', '', '', [99, 89, null], { ks: ['pack', 'pack'], us: ['כ- 500 גרם', ''] }], ['גבינה צהובה', '', '', [55, 60, null], { ks: ['pack', 'pack'] }], ['פסטרמה', '', '', [70, 62, null], { ks: ['pack', 'kg'], us: ['כ- 200 גרם', ''] }]
+  ['חזה עוף', '', '', [39.9, 44.9, null], { ks: ['kg', 'pack'] }], ['פילה סלמון', '', '', [99, 89, null], { ks: ['pack', 'pack'], us: ['כ- 500 גרם', ''] }], ['גבינה צהובה', '', '', [55, 60, null], { ks: ['pack', 'pack'] }], ['פסטרמה', '', '', [70, 62, null], { ks: ['pack', 'kg'], us: ['כ- 200 גרם', ''] }],
+  // packed: נראים רק כש-s.packed דלוק. מוצר ארוז, ולידו מוצר אחר ששמו מתחיל באותה מילה
+  ['טונה לחתול', 'לה קט', '85 גרם', [4.5, 4.4, null], { packed: true }], ['טונה בשמן זית', 'סטארקיסט', '160 גרם', [7.9, 7.5, null], { packed: true }]
 ].map(([name, brand, unit, price, more = {}], i) => ({ n: i + 1, name, brand, unit, price, barcode: more.kg || more.ks?.some(Boolean) ? null : code13(i + 1), ...more, ...(more.ks && { scale: true }) }));
 export const barcode = (name) => LIST.find((p) => p.name === name)?.barcode;
 const codeOf = (shop, p) => (shop === 'shufersal' ? (p.scale && !p.barcode ? `P_${p.n}` : p.kg ? 'P_46' : `P_${barOf(p, 0)}`) : String((shop === 'ramilevy' ? 1000 : 5000) + p.n));
@@ -40,10 +42,10 @@ export const idOf = (shop, name, unit, brand) => codeOf(shop, LIST.find((x) => x
 const barOf = (p, s) => (p.barcode && p.own ? code13(p.n + 1000 * (s + 1)) : p.barcode);
 
 export function stores() {
-  const s = { log: [], refuse: {}, broken: {}, slow: {}, carts: { shufersal: new Map(), ramilevy: new Map(), carrefour: new Map() }, signedIn: false, drop: new Set(), carrefourCarts: 0, soldOut: new Set(), fee: 35.9, raised: {}, oddTotal: 0, sizes: false, shelf: false, scale: false, swap: false, unread: false, lost: new Set() };
-  s.reset = () => { s.log = []; s.refuse = {}; s.broken = {}; s.slow = {}; s.signedIn = false; s.drop = new Set(); s.soldOut = new Set(); s.carrefourCarts = 0; s.fee = 35.9; s.raised = {}; s.oddTotal = 0; s.sizes = false; s.shelf = false; s.scale = false; s.swap = false; s.unread = false; s.lost = new Set(); for (const c of Object.values(s.carts)) c.clear(); };
+  const s = { log: [], refuse: {}, broken: {}, slow: {}, carts: { shufersal: new Map(), ramilevy: new Map(), carrefour: new Map() }, signedIn: false, drop: new Set(), carrefourCarts: 0, soldOut: new Set(), fee: 35.9, raised: {}, oddTotal: 0, sizes: false, shelf: false, scale: false, swap: false, packed: false, unread: false, lost: new Set() };
+  s.reset = () => { s.log = []; s.refuse = {}; s.broken = {}; s.slow = {}; s.signedIn = false; s.drop = new Set(); s.soldOut = new Set(); s.carrefourCarts = 0; s.fee = 35.9; s.raised = {}; s.oddTotal = 0; s.sizes = false; s.shelf = false; s.scale = false; s.swap = false; s.packed = false; s.unread = false; s.lost = new Set(); for (const c of Object.values(s.carts)) c.clear(); };
   const norm = (t) => String(t).replace(/ות$|ייה$|יה$|ה$|ים$/, ''), words = (q) => String(q).split(/\s+/).filter(Boolean).map(norm);
-  const shown = (p) => (p.swap ? s.swap : p.scale || s.scale ? !!p.scale && s.scale : p.shelf ? s.shelf : p.sizes ? s.sizes : !s.sizes || !/^(?:סוכר|נייר טואלט)/.test(p.name));
+  const shown = (p) => (p.packed ? s.packed : p.swap ? s.swap : p.scale || s.scale ? !!p.scale && s.scale : p.shelf ? s.shelf : p.sizes ? s.sizes : !s.sizes || !/^(?:סוכר|נייר טואלט)/.test(p.name));
   // על המדף (s.shelf) רמי לוי מוצאת רק את המילה כמו שנכתבה, כמו באתר: "אגסים" לא מוצא "אגס"
   const hits = (shop, q, name) => (s.shelf && shop === 'ramilevy' ? String(q).split(/\s+/).some((w) => name.split(' ').includes(w)) : words(q).some((w) => words(name).includes(w)));
   const find = (shop, q) => { const at = ['shufersal', 'ramilevy', 'carrefour'].indexOf(shop); return LIST.filter((p) => shown(p) && p.price[at] != null && !(p.hidden === at) && hits(shop, q, [p.name, p.tags].filter(Boolean).join(' '))).map((p) => ({ ...p, cost: p.price[at], bar: barOf(p, at), at, ...(p.scale && { kg: p.ks[at] === 'kg', pack: p.ks[at] === 'pack', unit: p.us?.[at] ?? p.unit }) })); };
