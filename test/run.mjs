@@ -276,7 +276,7 @@ const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), m
 assert.equal(manifest.version, globalThis.Sal.version); assert.ok(file('android/app/build.gradle').includes(`versionName '${globalThis.Sal.version}'`));
 assert.ok(+(file('android/app/build.gradle').match(/versionCode (\d+)/)?.[1] ?? 0) > 1104, 'versionCode חייב להיות מספר מפורש, גבוה מ-1104 שכבר מותקנת בטלפון');
 for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_scripts[0].js)], ['app.html', file('app.html')], ['build-assets', file('android/build-assets.mjs')], ['demo', file('demo/build.mjs')]]) {
-  const at = ['core/text.js', 'core/log.js', 'core/trace.js', 'core/ranges.js', 'core/request.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'engines/match.js', 'engines/list.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'ui/compare.js', 'ui/login.js', 'ui/recipe.js', 'ui/recheck.js', 'ui/fill.js', 'panel.js'].map((f) => text.lastIndexOf(f));
+  const at = ['core/text.js', 'core/log.js', 'core/trace.js', 'core/ranges.js', 'core/request.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/line.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'engines/match.js', 'engines/list.js', 'engines/compare.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'ui/compare.js', 'ui/login.js', 'ui/recipe.js', 'ui/recheck.js', 'ui/fill.js', 'panel.js'].map((f) => text.lastIndexOf(f));
   assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), name);
 }
 // ---- 0.9.0: הקלטה ----
@@ -390,7 +390,7 @@ for (const t of ['האתר עדכן לכמות 2.5 במקום 3', 'פג תוקף
 }
 assert.deepEqual([['', ''], ['<iframe src="/_Incapsula_Resource">', ''], ['<p>Access Denied</p>', ''], ['<p>שלום</p>', '/online/he/login'], [`<p>captcha</p>${'x'.repeat(50000)}`, '']].map((x) => site.look(...x)), ['blank', 'bot', 'denied', 'login', 'other']);
 // כל catch כותב ליומן, או מסביר בהערה למה לא
-for (const f of ['panel.js', 'chains/native.js', 'chains/remote.js', 'chains/shufersal.js', 'chains/ramilevy.js', 'core/recorder.js', 'core/live.js', 'ui/voice.js', 'ui/photo.js', 'ui/settings.js', 'ui/report.js', 'ui/compare.js', 'ui/login.js', 'ui/recipe.js', 'ui/recheck.js', 'ui/fill.js', 'engines/match.js', 'engines/list.js']) assert.ok(!/catch\s*(?:\(\w+\))?\s*\{\s*\}/.test(file(f)), f);
+for (const f of ['panel.js', 'chains/native.js', 'chains/remote.js', 'chains/shufersal.js', 'chains/ramilevy.js', 'core/recorder.js', 'core/live.js', 'ui/voice.js', 'ui/photo.js', 'ui/settings.js', 'ui/report.js', 'ui/compare.js', 'ui/login.js', 'ui/recipe.js', 'ui/recheck.js', 'ui/fill.js', 'engines/match.js', 'engines/list.js', 'engines/compare.js']) assert.ok(!/catch\s*(?:\(\w+\))?\s*\{\s*\}/.test(file(f)), f);
 // ---- 0.11.0: ברקוד ----
 const B = globalThis.Sal.barcode, A = globalThis.Sal.align;
 for (const [value, want] of [[7290004127329, '7290004127329'], ['07290004127329', '7290004127329'], ['012345678905', '0012345678905'], ['96385074', '0000096385074'],

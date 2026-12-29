@@ -81,8 +81,9 @@
     savePacks: (packs) => setPrefs({ packs }, false), changed: () => paint(), onRow
   });
   const list = Sal.engines.list({ state, match, onRow, fetchPage: (url) => Sal.fetchPage(url) });
-  const { search, lookup, lane, settle, choose, refine, pickSize, pickPack, answerSwap, level, sizesOf, sigOf, memory, learn } = match;
+  const { search, lookup, lane, settle, choose, refine, pickSize, pickPack, answerSwap, level, sizesOf, memory, learn } = match;
   const { put, add, edit, snapshot, restore, again } = list;
+  const compare = Sal.engines.compare({ state, chain, shopInfo }), { quotes, costsOf, likeText, priceIssue, loading, traced } = compare;
 
   function packQuestion(e,r) {
     const plan = e.packPlan;
@@ -107,10 +108,7 @@
   const change = (e, dir) => { if (!list.change(e, dir)) drop(e); };
 
   // ---- שורה: כמות, מחיר, שאלות ----
-  const kg = (r) => r.method === 'BY_WEIGHT', weight = (q) => (q < 1 ? `${Math.round(q * 1000)} גרם` : `${q} ק"ג`), amount = (r) => (kg(r) ? weight(r.qty) : String(r.qty));
-  const cost = (r) => { const p = r.pick; return p?.price == null ? null : kg(r) || p.method === 'BY_UNIT' ? Sal.basket.line(r) : packPrice(p) != null && r.method === p.method ? packPrice(p) * r.qty : null; };
-  const about = (r) => !kg(r) && r.pick.method !== 'BY_UNIT';   // נשקל בחנות, ולכן המחיר משוער
-  const costText = (r) => { const c = cost(r); return c == null ? (r.pick.price == null ? '' : `${money(r.pick.price)} לק"ג`) : (about(r) ? 'כ-' : '') + money(c); };
+  const { near, kg, weight, amount, about, costText } = Sal.line;
   const inStore = (id) => `ב${chain(id).name}`;
   function status(r) {
     if (!r) return ['מחפש…'];
@@ -155,18 +153,6 @@
   const isOpen = (e) => { const r = e.rows[cur]; return e.open ?? !!(r && !r.busy && (r.pick ? !r.skip && (r.packIssue || !r.chosen && !r.learned && question(e, r)?.must) : !r.error && ids.every((id) => e.rows[id] && !e.rows[id].pick))); };
 
 
-  function priceIssue(r) {
-    if (!r || r.busy) return 'בודקים מחיר…';
-    if (r.error) return 'החיפוש נכשל';
-    if (r.skip) return 'דילגתם על המוצר';
-    if (r.packIssue) return r.packIssue;
-    if (!r.pick) return R.fresh(r.item.query) ? 'לא נמצאה התאמה לתוצרת טרייה' : 'לא נמצאה התאמה בחיפוש';
-    if (!r.pick.inStock) return 'לא זמין בסניף שנבדק';
-    if (r.twin) return 'כבר נכלל בשורה אחרת';
-    if (!r.on) return 'דרושה בחירה';
-    if (r.pick.price == null) return 'הרשת לא החזירה מחיר';
-    return '';
-  }
   // "1 · כ-19.90 ₪": הסכום המשוער של חבילה שנשקלת. בלי משקל להשוות לפיו נשאר המחיר לק"ג
   function paid(e, id) { const r = e.rows[id], c = costsOf(e)[ids.indexOf(id)]; return amount(r) + ' · ' + (c ? near(c.sum, c.about) : costText(r) || 'מחיר לא ידוע') + (about(r) && c ? ` · ${money(r.pick.price)} לק"ג` : ''); }
   function storeLine(e,id) {
@@ -226,8 +212,6 @@
   }
 
   // ---- סיכום לכל רשת ----
-  const openIn = (id) => items.filter((e) => { const r = e.rows[id]; return r?.pick?.inStock && !r.skip && !certain(r); });
-  const loading = (id) => items.some((e) => !e.rows[id] || e.rows[id].busy || e.aligning);
   // מה שעוד צריך החלטה ברשת הזו. מה שכבר נכנס לסל ולא השתנה לא נשאל שוב.
   const info = (e, id) => ({ shop: chain(id).name, others: ids.filter((x) => x !== id).map((x) => ({ name: chain(x).name, row: e.rows[x] })), sent: untouched(id, e.rows[id]) });
   const waits = (e, id = cur) => { const r = e.rows[id]; return !r || (G.inside(books[id], r) && (r.pick.inStock || r.pick.inCart != null)) ? [] : pending(r, info(e, id)); };
@@ -492,11 +476,11 @@
     help, settings, report, size: () => SIZES[+panel.dataset.size],
     addItems(list) { const undo = put(list); if (ui) ui.list.scrollTop = 0; say(list.length === 1 ? 'מוצר אחד נוסף לרשימה' : `${list.length} מוצרים נוספו לרשימה`, undo); },
     write() { ui?.input.focus(); }, usual: () => [...Object.keys(often), ...items.map((e) => e.item.query), ...(last ?? []).map((x) => x.item.query)],
-    view, sheet, home, fill: (id) => fill(id), say, app, paint, start, check, shareList, level, sigOf, priceIssue, openIn, loading, rowsOf, weight, about,
+    view, sheet, home, fill: (id) => fill(id), say, app, paint, start, check, shareList, level, compare, loading, rowsOf, weight,
     books, book, noted, lane, lookup, put, list, policyOf, learn, settle, chain, ready, shopInfo, choose, change, edit, search, accept, otherList, policyChips, question, waits, toCheck, costText, amount, status, asText, perUnit: Sal.basket.perUnit, kg,
     rule: (e) => policyOf(e.item.query),
     setStores, setCheap, setPrefs, countMemory, forget, clearList: list.clear, wipe, root, store, info,
-    setCurrent(id) { cur = id; store.set('cur', id); }, toTop() { ui.list.scrollTop = 0; }, loginSheet: (id, how) => loginSheet(id, how), quotes: () => quotes(),
+    setCurrent(id) { cur = id; store.set('cur', id); }, toTop() { ui.list.scrollTop = 0; }, loginSheet: (id, how) => loginSheet(id, how), quotes,
     beforeFill: (id, options) => beforeFill(id, options), showNews: (id, news) => showNews(id, news), forgetChecks: (id) => forgetChecks(id),
     // הסל התמלא: הרשימה הזו היא "הקנייה הקודמת", והמוצרים שלה עולים בהוספה המהירה
     bought(queries) { for (const q of queries) often[q] = (often[q] ?? 0) + 1; last = snapshot(); store.set('often', often); store.set('last', last); },
@@ -506,7 +490,7 @@
   };
 
   // המסכים הגדולים, כל אחד בקובץ משלו ב-ui
-  const { costsOf, near, likeText, quotes, traced, showCompare, redraw } = Sal.parts.compare(desk);
+  const { showCompare, redraw } = Sal.parts.compare(desk);
   const { loginSheet } = Sal.parts.login(desk), { recipe } = Sal.parts.recipe(desk);
   const { beforeFill, showNews, forgetChecks } = Sal.parts.recheck(desk), { fill, untouched, stayLine } = Sal.parts.fill(desk);
 

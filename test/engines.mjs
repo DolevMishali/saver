@@ -13,7 +13,7 @@ const { Sal } = globalThis, { parse } = Sal.parser;
 const product = (code, name, more = {}) => ({ code, name, brand: '', description: '', unit: '', price: 10, method: 'BY_UNIT', sellBy: ['BY_UNIT'], qtyStep: null, inStock: true, barcode: null, ppu: null, ppuBase: null, image: null, produce: false, inCart: null, ...more });
 const has = (words) => (p) => words.split(' ').every((w) => p.name.includes(w));
 // shelves: { [רשת]: מוצרים, או פונקציה שמקבלת את החיפוש }
-function world(shelves, { prefs = {}, saved = {} } = {}) {
+function world(shelves, { prefs = {}, saved = {}, shops = {} } = {}) {
   const w = {
     saved: { ...saved }, said: [], rows: [], asked: [], changes: 0,
     state: { items: [], ids: Object.keys(shelves), cur: Object.keys(shelves)[0], cheapest: false, prefs }
@@ -30,6 +30,7 @@ function world(shelves, { prefs = {}, saved = {} } = {}) {
     changed: () => { w.changes++; }, say: (text, undo) => w.said.push({ text, undo }), onRow: (e, what) => w.rows.push(what)
   });
   w.list = Sal.engines.list({ state: w.state, match: w.match, fetchPage: async () => w.page, onRow: (e, what) => w.rows.push(what) });
+  w.compare = Sal.engines.compare({ state: w.state, chain: w.chain, shopInfo: (id) => shops[id] ?? {} });
   w.ready = () => Promise.all(w.state.ids.map((id) => w.match.memory(id)));
   w.add = async (text) => {
     const list = parse(text).map((item, i) => ({ n: w.state.items.length + i + 1, item, rows: {} }));
@@ -242,4 +243,54 @@ test('רשימה: תמונה, רק מה שבטוח מסומן מראש', () => {
   const found = world({ א: [] }).list.fromPhoto(seen);
   assert.equal(found[0].item.query, 'פסטה פנה');
   assert.deepEqual(found.map((f) => f.on), [true, false]);
+});
+
+const both = '7290004127329', other = '7290000066318';
+const filled = async (shelves, text, options) => {
+  const w = world(shelves, options);
+  await w.ready();
+  w.list.add(text);
+  await calm(w);
+  return w;
+};
+
+test('השוואה: סל מלא בשתי הרשתות, כולל משלוח', async () => {
+  const w = await filled({
+    א: [product('1', 'מלח שולחן', { price: 5, barcode: both, unit: '1 ק"ג' }), product('2', 'אורז פרסי', { price: 12, barcode: other, unit: '1 ק"ג' })],
+    ב: [product('3', 'מלח שולחן', { price: 4, barcode: both, unit: '1 ק"ג' }), product('4', 'אורז פרסי', { price: 10, barcode: other, unit: '1 ק"ג' })]
+  }, 'מלח, אורז', { shops: { א: { delivery: 20 }, ב: { delivery: 25 } } });
+  const a = w.compare.answer();
+  assert.equal(a.title, 'א זול ב-2.00 ₪, כולל משלוח');   // 17 ועוד 20, מול 14 ועוד 25
+  assert.deepEqual(a.overview.map((x) => x.text), ['37.00 ₪ כולל משלוח', '39.00 ₪ כולל משלוח']);
+  assert.deepEqual(a.outs, []);
+  assert.equal(a.cover, 'בכל השורות זה בדיוק אותו מוצר, לפי ברקוד.');
+  const t = w.compare.table();
+  assert.deepEqual(t.lines.find((x) => x.entry.item.query === 'מלח').cells.map((c) => [c.text, c.win]), [['5.00', false], ['4.00', true]]);
+});
+
+test('השוואה: מה שחסר ברשת אחת יוצא מהסכום בשתיהן, עם סיבה', async () => {
+  const w = await filled({
+    א: [product('1', 'מלח שולחן', { price: 5, barcode: both, unit: '1 ק"ג' }), product('2', 'אורז פרסי', { price: 12, unit: '1 ק"ג' })],
+    ב: [product('3', 'מלח שולחן', { price: 4, barcode: both, unit: '1 ק"ג' })]
+  }, 'מלח, אורז');
+  const a = w.compare.answer();
+  assert.equal(a.title, 'ב זול ב-1.00 ₪ ב-1 מתוך 2 מוצרים');
+  assert.deepEqual(a.outs, [{ name: 'אורז', why: 'לא נמצא בב' }]);
+  assert.deepEqual(a.overview.map((x) => x.text), ['5.00 ₪ לפני משלוח', '4.00 ₪ לפני משלוח']);
+});
+
+test('השוואה: לא משנה את השורות, ולא פונה לרשתות', async () => {
+  const w = await filled({ א: basics(), ב: basics() }, 'מלח, אורז, קוטג');
+  const strip = () => JSON.stringify(w.state.items.map((e) => e.rows)), before = strip(), asked = w.asked.length, { changes } = w;
+  w.compare.answer();
+  w.compare.table();
+  assert.deepEqual([strip() === before, w.asked.length, w.changes], [true, asked, changes]);
+});
+
+test('השוואה: בזמן חיפוש אין הכרעה', async () => {
+  const w = await filled({ א: basics(), ב: basics() }, 'מלח');
+  w.state.items[0].rows.ב.busy = true;
+  assert.equal(w.compare.loading('ב'), true);
+  assert.equal(w.compare.priceIssue(w.state.items[0].rows.ב), 'בודקים מחיר…');
+  assert.equal(w.compare.table().sub, 'עוד מחפש מוצרים…');
 });

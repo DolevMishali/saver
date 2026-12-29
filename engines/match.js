@@ -15,7 +15,7 @@
   const Sal = globalThis.Sal;
   const { rank, quantity, step, key, packPlan, widen, ordinary } = Sal.matcher;
   const { decide, certain, asks } = Sal.review;
-  const { targets, has, takes, mine, closed } = Sal.align;
+  const { targets, has, takes, mine, closed, signature } = Sal.align;
   const { ask, alias, recall, remember } = Sal.clarify;
   const R = Sal.request, L = Sal.like;
 
@@ -368,10 +368,9 @@
             choose(e, r, p);
           });
         }
-        e.apart = lacks.length ? { sig: sigOf(e), text: `לא מצאתי את אותו מוצר ב${names(lacks)}` } : null;
+        e.apart = lacks.length ? { sig: signature(rowsOf(e)), text: `לא מצאתי את אותו מוצר ב${names(lacks)}` } : null;
       } finally { e.aligning = false; settle(); }
     }
-    const sigOf = (e) => rowsOf(e).map((r) => r?.pick?.code).join('|');
 
     // ---- אריזה אחת לכל הרשתות (חלב וקפה) ----
     const packKey = (e, query) => key(query) + '|' + (e.item.size ? e.item.size.value + e.item.size.unit : '');
@@ -581,7 +580,7 @@
     return {
       search, even, lookup, lane, settle, grow,
       choose, refine, pickSize, pickPack, answerSwap, level,
-      sizesOf, sigOf, mustPickPack,
+      sizesOf, mustPickPack,
       memory, learn, memories, setMemories, dropMemories
     };
   }
