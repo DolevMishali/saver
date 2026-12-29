@@ -233,6 +233,13 @@ export const SCENES = {
   async 'גודל אחר בלבד: הבקשה והכמות נשארות, ושתי הרשתות באותו גודל'(p, h) {
     p.net.swap = true; await h.type('חלב 3%, פסטה פנה'); await pack(p, h, 'תנובה'); await h.click('עוד חלב 3% קרטון'); await h.until(async () => /שופרסל2 · 14\.20/.test(await h.row('חלב') ?? '')); await swap(p, h, 'חלב', 'רמי לוי', 'חלב 3% בקבוק'); await h.until(async () => /שופרסל2 · 27\.80 ₪רמי לוי2 · 27\.00/.test(await h.row('חלב') ?? ''));
   },
+  async 'כמות אחרת או מוצר כמעט זהה לא נחשבים החלפה: בלי שאלה, והבקשה נשארת'(p, h) {
+    p.net.scale = true; await h.type('סלמון, 200 גרם פסטרמה'); await h.until('למה התכוונתם?'); for (const shop of ['שופרסל', 'רמי לוי']) { await line(p, 'סלמון', shop); await h.until(() => p.ui(ROOT + "const b=[...root.querySelectorAll('.list .chip')].find((b)=>b.textContent==='פילה סלמון');if(b)b.click();return !!b")); await sleep(300); }
+    await h.until(async () => /שופרסל1 · כ-49\.50 ₪.*רמי לוי1 · כ-44\.50/.test(await h.row('סלמון') ?? '')); assert.doesNotMatch(await h.text(), /לעדכן את כל השורה|השורה עברה/);
+  },
+  async 'החלפה בכרטיס שלפני המילוי: כשלא ברור שואלים שם, ולא מאשרים לבד'(p, h) {
+    p.net.swap = true; await p.seed({ 'sal:prefs': '{"all":true}' }); await p.kill(); await p.start(); await h.type('חלב 3%, פסטה פנה'); await pack(p, h, 'תנובה'); await fill(p, h, 'רמי לוי'); await h.until('רגע לפני שממלאים'); await h.click('מוצר אחר'); await h.until('משקה סויה'); await h.click('משקה סויה'); await h.until('לעדכן את כל השורה?'); await h.click('כן, לחפש משקה סויה'); await h.until(async () => !/לעדכן/.test(await h.text())); for (let i = 0; i < 4 && !(await h.text()).includes('הרשימה שלי'); i++) { await p.back(); await sleep(200); } await h.until(async () => /שופרסל1 · 12\.90 ₪רמי לוי1 · 11\.90/.test(await h.row('משקה סויה') ?? ''));
+  },
   async 'לא ברור אם זה עדיין חלב: שואלים, ולפי התשובה השורה נשארת או עוברת'(p, h) {
     p.net.swap = true; await h.type('חלב 3%, פסטה פנה'); await pack(p, h, 'תנובה'); await swap(p, h, 'חלב', 'רמי לוי', 'משקה סויה'); await h.until('משקה סויה במקום חלב 3%: לעדכן את כל השורה?'); await p.shot('46-swap-ask'); await h.click('לא, זה עדיין חלב 3%'); await h.until(async () => /רמי לוי1 · 11\.90/.test(await h.row('משקה סויה') ?? '') && !/לעדכן/.test(await h.text()));
     await sleep(500); await h.click('ניקוי הרשימה'); await h.type('חלב 3%'); await h.until(async () => /רמי לוי1 · 11\.90/.test(await h.row('חלב') ?? await h.row('משקה סויה') ?? ''));   // אישר, ולכן זה המוצר הרגיל שלו
