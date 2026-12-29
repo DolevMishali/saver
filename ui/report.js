@@ -39,6 +39,7 @@
       if (!body.isConnected) return;
       const list = L.faults, at = body.contains(desk.root.activeElement) ? desk.root.activeElement.dataset.k : null, top = body.scrollTop, spoke = L.heard.length;
       body.replaceChildren(...[h('p', { className: 'small soft' }, `נשמר רק ${HERE()}, עד שבועיים. בלי סיסמאות, פרטי חשבון או תוכן של דפים.`), spoke > 0 && h('p', { className: 'small soft' }, 'נשמר גם הטקסט משלוש ההקלטות האחרונות, ליומיים. הוא נכנס לדיווח רק כשמסמנים.'),
+        L.marks.length > 0 && h('p', { className: 'small soft' }, 'נשמר גם פירוט ההשוואה והמילוי האחרונים, ליומיים. גם הוא נכנס לדיווח רק כשמסמנים.'),
         list.length ? h('ul', { className: 'faults' }, list.map(row)) : h('p', { className: 'lead' }, 'לא נרשמו תקלות.')].filter(Boolean));
       foot.replaceChildren(h('div', { className: 'act' }, h('button', { className: 'go', onclick: () => desk.report() }, 'דיווח על תקלה'), (list.length > 0 || spoke > 0) && h('button', { className: 'side', onclick: () => { const { undo } = L.clear(); open.clear(); draw(); desk.say('היומן נוקה', () => { undo(); draw(); }); } }, 'ניקוי')));
       body.scrollTop = top; if (at) [...body.querySelectorAll('[data-k]')].find((b) => b.dataset.k === at)?.focus({ preventScroll: true });
