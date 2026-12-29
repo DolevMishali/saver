@@ -1,1 +1,20 @@
-{"type": "module", "private": true, "scripts": {"test": "node test/run.mjs && node --test test/checkout.mjs test/audit.mjs", "e2e": "npm --prefix test/e2e install --no-audit --no-fund --silent && node test/e2e/run.mjs"}}
+{
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node test/run.mjs && node --test test/checkout.mjs test/audit.mjs test/engines.mjs",
+    "e2e": "npm --prefix test/e2e install --no-audit --no-fund --silent && node test/e2e/run.mjs",
+    "lint": "eslint .",
+    "types": "tsc -p tsconfig.json",
+    "check": "npm run lint && npm run types"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "typescript": "^7.1.2"
+  }
+}
