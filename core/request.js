@@ -29,9 +29,40 @@
   const MADE = /(?:^|\s)(?:בטעם|טעם|בניחוח|ניחוח|בריח|מעדן|יוגורט|משקה|מיץ|נקטר|שייק|מחית|רסק|ריבת|רוטב|ממרח|סלט|מרק|תה|אבקת?|תבלין|שימורי[ם]?|משומר\S*|בסירופ|בקופסה|בשמן|בחומץ|במלח|במיונז|כבוש\S*|חמוצ\S*|מיובש\S*|קפוא\S*|מוקפא\S*|מטוגנ\S*|מבושל\S*|טחון|טחונה|כתוש\S*|מרוסק\S*|מסוכר\S*|קלוי\S*|סירופ|ציפס|פירה|חטיף|עוג\S*|גליד\S*|סוכריות|מסטיק|שוקולד|סבון|שמפו|גרעיני|זרעי|שמן|חומץ)(?=\s|$)/;
   const bare = (name) => words(name).map((w) => w.replace(/["']/g, '')).filter((w) => !/^\d+(?:[.]\d+)?(?:גרם|גר|ג|קג|יח)?$/.test(w));
   const starts = (list, base) => base.split(' ').every((t, i) => list[i] === t);   // בדיוק: "שום" הוא לא "שומר"
+  // ---- מוצר ארוז ----
+  // למי או למה המוצר מיועד. כשהייעוד כתוב בשם ולא ביקשו אותו, זה כנראה מוצר אחר ששמו מתחיל באותה מילה: "טונה לחתול", "שמן גוף".
+  // usual: מוצרים שהייעוד הזה רגיל אצלם, ולכן הוא לא אומר כלום. "סבון ידיים" הוא סבון.
+  const PURPOSE = [
+    { mark: /^ל?(?:כלב|כלבים|כלבלבים|חתול|חתולים|גורים|תוכי|תוכים|ציפורים|אוגרים|ארנבים|מכרסמים)$/, usual: '' },
+    { mark: /^ל?(?:גוף|פנים|שיער|ידיים|רגליים|עיניים|מגע|גילוח|רחצה|אמבט|אמבטיה)$/, usual: "סבון שמפו מרכך קרם תחליב דאודורנט בושם שעווה משחה משחת מסכה מסכת מגבת מגבות מגבונים ממחטות טישו ג'ל ספוג פילינג סרום קצף מברשת סכין סכיני מלח" },
+    { mark: /^ל?(?:תינוק|תינוקות|פעוטות)$/, usual: "סבון שמפו קרם תחליב משחה משחת מגבונים חיתולים דייסה דייסת מחית מטרנה מוצץ בקבוק מרכך ג'ל" },
+    { mark: /^(?:ל?כלים|ל?מדיח)$/, usual: "ספוג נוזל טבליות ג'ל כפפות מגבת מגבות מטלית קפסולות סקוטש כרית" },
+    { mark: /^ל?(?:כביסה|בגדים)$/, usual: "מרכך אקונומיקה אבקה אבקת ג'ל נוזל קפסולות סל מסיר מלבין" },
+    { mark: /^ל(?:רצפה|רצפות|אסלה|אסלות|שטיחים|שטיח|חלונות|ניקוי|ניקיון|רכב|נעליים|פרקט|אמבטיות)$/, usual: "אקונומיקה נוזל ספריי תרסיס מטלית מטליות מברשת סמרטוט מגב טבליות" }
+  ].map((x) => ({ mark: x.mark, usual: set(x.usual) }));
+  const spoken = (text) => words(text).map((w) => w.replace(/["']/g, ''));
+  // true, או null כשיש סימן שזה מוצר אחר. סימן כזה לא מספיק כדי לפסול, ולכן שואלים. מילה לא מוכרת בשם היא לא סימן.
+  function packaged(query, p) {
+    const asked = spoken(query), name = spoken(p.name), head = cut(asked[0] ?? ''); if (!asked.length || !name.length) return true;
+    const strange = PURPOSE.some(({ mark, usual }) => name.some((w) => mark.test(w)) && !asked.some((w) => mark.test(w)) && !usual.has(head));
+    if (strange) return null;
+    // "עוף למרק" הוא לא מרק: מה שביקשו כתוב בשם רק כייעוד של מוצר אחר
+    if (head && !name.some((w) => cut(w) === head) && name.some((w) => w[0] === 'ל' && cut(w.slice(1)) === head)) return null;
+    // "חלב שוקולד" מול "שוקולד חלב": אותן מילים בסדר הפוך הן מוצר אחר
+    const [a, b] = asked.map(cut), stems = name.map(cut), i = stems.indexOf(b);
+    if (asked.length === 2 && i >= 0 && stems[i + 1] === a && stems.indexOf(a) === i + 1) return null;
+    return true;
+  }
+
+  // כל מה שביקשו כתוב על המוצר. "מרכך שיער" לא מכסה "מרכך כביסה"
+  function covers(query, p) {
+    const all = [p.name, p.brand, p.about].flatMap(core);
+    return [query, Sal.clarify?.alias(query)].filter(Boolean).some((q) => core(q).every((w) => all.some((x) => Sal.text.same(x, w))));
+  }
+
   // true: זה זה. false: מוצר אחר. null: אי אפשר לדעת מהשם ומהמדף, ולכן שואלים ולא בוחרים לבד.
   function suits(query, p) {
-    const { base, fresh } = read(query); if (!fresh || !p) return true;
+    const { base, fresh } = read(query); if (!p) return true; if (!fresh) return packaged(query, p);
     const raw = bare(p.name), asked = new Set(words(query).map(stem));
     if (MADE.test(raw.join(' ')) && !MADE.test(words(query).join(' '))) return false;
     const all = raw.map(stem), name = raw.filter((w) => !quality(w)).map(stem), rest = name.slice(base.split(' ').length), exact = rest.every((w) => asked.has(w));
@@ -72,7 +103,14 @@
   function trust(query, known, products = []) {
     if (!known || known.kept) return 'yes'; const from = fresh(query);
     const p = products.find((o) => o.code === known.code) ?? (known.name ? known : null); if (!p) return 'yes';
-    if (!from) { const k = kind(query, p, { also: [known.query], peers: products.filter((o) => kind(query, o) === 'same') }); return k === 'other' ? 'no' : k === 'ask' && known.own ? 'ask' : 'yes'; }
+    if (!from) {
+      const k = kind(query, p, { also: [known.query], peers: products.filter((o) => kind(query, o) === 'same') });
+      if (k === 'other') return 'no';
+      if (known.own) return k === 'ask' ? 'ask' : 'yes';
+      // האפליקציה בחרה, או גרסה ישנה שלא רשמה מי בחר: מוצר שלא היה נבחר היום לא נבחר גם מהזיכרון
+      const [first] = spoken(p.name), made = MADE.test(first ?? '') && !MADE.test(words(query).join(' '));   // "חומץ יין אדום" הוא לא יין
+      return made || packaged(query, p) !== true || !covers(query, p) || Sal.matcher?.plainOf(query, p) === false ? 'ask' : 'yes';
+    }
     const fit = suits(query, p); if (known.own) return fit === false ? 'ask' : 'yes';
     return fit === true ? 'yes' : fit === false && from === 'name' ? 'no' : 'ask';
   }
