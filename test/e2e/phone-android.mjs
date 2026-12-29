@@ -12,7 +12,8 @@ export const kind = 'android';
 class Page {
   constructor(url) { this.url = url; this.n = 0; this.wait = new Map(); }
   open() { return new Promise((ok, no) => { setTimeout(() => { if (this.ws.readyState !== 1) { this.dead = true; no(new Error('DevTools לא נפתח')); } }, 8000); this.ws = new WebSocket(this.url); this.ws.onopen = () => ok(this); this.ws.onerror = () => no(new Error('DevTools לא ענה')); this.ws.onclose = () => { this.dead = true; for (const f of this.wait.values()) f({ error: { message: 'הדף נסגר' } }); }; this.ws.onmessage = (m) => { const d = JSON.parse(m.data); this.wait.get(d.id)?.(d); this.wait.delete(d.id); }; }); }
-  send(method, params = {}) { return new Promise((done, no) => { const id = ++this.n, t = setTimeout(() => { this.wait.delete(id); no(new Error('אין תשובה מהדף: ' + method)); }, 20000); this.wait.set(id, (d) => { clearTimeout(t); d.error ? no(new Error(d.error.message)) : done(d.result); }); this.ws.send(JSON.stringify({ id, method, params })); }); }
+  // דף שנסגר לא יענה: אומרים את זה מיד, ולא מחכים 20 שניות על כל שאלה
+  send(method, params = {}) { return new Promise((done, no) => { if (this.dead) { no(new Error('הדף נסגר')); return; } const id = ++this.n, t = setTimeout(() => { this.wait.delete(id); no(new Error('אין תשובה מהדף: ' + method)); }, 20000); this.wait.set(id, (d) => { clearTimeout(t); d.error ? no(new Error(d.error.message)) : done(d.result); }); this.ws.send(JSON.stringify({ id, method, params })); }); }
   async run(js) { const r = await this.send('Runtime.evaluate', { expression: `JSON.stringify((()=>{${js}})()??null)`, returnByValue: true }); if (r.exceptionDetails) throw new Error('בדף: ' + (r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)); return JSON.parse(r.result.value ?? 'null'); }
 }
 
@@ -41,7 +42,7 @@ export async function boot(apk) {
     adb('forward', '--remove-all'); DEV++;   // יציאה חדשה לכל תהליך, כדי לא להיתקע על חיבור לתהליך שנסגר
     for (let i = 0; i < 60; i++) {
       if (i && i % 20 === 0) { console.log('     המסך לא עלה, מפעיל שוב.', sh(`dumpsys activity activities | grep -m3 topResumed`)); sh(`am force-stop ${PKG}`); sh(`am start -W -n ${PKG}/.MainActivity`); }
-      const pid = sh(`pidof ${PKG}`).split(/\s+/)[0]; if (pid) { adb('forward', `tcp:${DEV}`, `localabstract:webview_devtools_remote_${pid}`); const t = (await targets()).find((x) => x.url.startsWith('https://app.saver.invalid')); if (t) { ui = await new Page(t.webSocketDebuggerUrl).open(); for (let j = 0; j < 60; j++) { if (await ui.run("return !!document.getElementById('sal-auto')&&!document.getElementById('splash')").catch(() => false)) return; await sleep(250); } } }
+      const pid = sh(`pidof ${PKG}`).split(/\s+/)[0]; if (pid) { adb('forward', `tcp:${DEV}`, `localabstract:webview_devtools_remote_${pid}`); const t = (await targets()).find((x) => x.url.startsWith('https://app.saver.invalid')); if (t) { ui = await new Page(t.webSocketDebuggerUrl).open(); for (let j = 0; j < 60; j++) { if (await ui.run("return !!document.getElementById('sal-auto')&&!document.getElementById('splash')").catch(() => false)) return; if (ui.dead) break; await sleep(250); } } }
       await sleep(500);
     }
     throw new Error('המסך של האפליקציה לא עלה. ' + adb('logcat', '-d', '-t', '40', 'AndroidRuntime:E', 'chromium:E', '*:S'));

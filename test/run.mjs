@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import '../core/text.js'; import '../core/log.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/ranges.js'; import '../core/request.js'; import '../core/matcher.js'; import '../core/barcode.js';
+import '../core/text.js'; import '../core/log.js'; import '../core/trace.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/ranges.js'; import '../core/request.js'; import '../core/matcher.js'; import '../core/barcode.js';
 import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/ledger.js'; import '../core/align.js'; import '../core/like.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/live.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
@@ -274,7 +274,7 @@ asked.qty = 2; assert.equal(R.pending(asked, S0).length, 1);
 const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), manifest = JSON.parse(file('manifest.json'));
 assert.equal(manifest.version, globalThis.Sal.version); assert.ok(file('android/app/build.gradle').includes(`versionName '${globalThis.Sal.version}'`));
 for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_scripts[0].js)], ['app.html', file('app.html')], ['build-assets', file('android/build-assets.mjs')], ['demo', file('demo/build.mjs')]]) {
-  const at = ['core/text.js', 'core/log.js', 'core/ranges.js', 'core/request.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map((f) => text.lastIndexOf(f));
+  const at = ['core/text.js', 'core/log.js', 'core/trace.js', 'core/ranges.js', 'core/request.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map((f) => text.lastIndexOf(f));
   assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), name);
 }
 // ---- 0.9.0: הקלטה ----
@@ -581,6 +581,20 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
     const top = M.rank({ query: ask }, real[ask].map((x) => p(x.name, { ...x, method: x.k ? 'BY_WEIGHT' : 'BY_UNIT', produce: x.k, shelved: x.k || shelved })))[0]; assert.equal(top?.sure ? top.name : null, want, `${ask}, ${shelved}`);
   }
   R.reset();
+}
+// הדיווח מסביר תוצאה לא נכונה: מה כל רשת החזירה, מה נבחר ולמה, ומה היה בסכום (core/trace.js)
+{
+  const { trace: T, log: L } = globalThis.Sal, kiwi = P('P_46', 'קיווי ארוז', 19.9, 'BY_PACKAGE', 'כ 10 יחידות', { brand: 'קטיף', sure: true, score: 88, clues: { weightIncrement: 100 } }), loose = P('77', 'קיווי', 9.9, 'BY_WEIGHT', '', { sure: true, score: 90 }), polish = P('78', 'קיווי להגנת נעלי ספורט', 16.1, 'BY_UNIT', '200 מ"ל', { barcode: '7290000000008' });
+  const x = { ask: 'קיווי', why: 'המשקל לא ידוע בשופרסל', rows: [{ name: 'שופרסל', row: { ...row(kiwi, 1), search: 'קיווי', got: [{ q: 'קיווי', n: 23, first: [kiwi, polish] }], options: [kiwi, loose] }, cost: null }, { name: 'רמי לוי', row: { ...row(loose, 1), learned: true, got: [], options: [loose] }, cost: { sum: 9.9, about: false } }] };
+  const t = T.item(x).join('\n'); for (const re of [/לא בסכום המושווה, המשקל לא ידוע בשופרסל/, /שופרסל: "קיווי ארוז", קטיף, כ 10 יחידות, 19\.9 לק"ג, חבילה שנשקלת בחנות, קוד P_46\. כמות 1, סכום לא ידוע/, /נבחר כי: ראשון בדירוג, מתאים לבקשה/, /weightIncrement=100/, /"קיווי" 23 תוצאות/, /אפשרויות: "קיווי", 9\.9 לק"ג, לפי משקל/, /נפסלו: "קיווי להגנת נעלי ספורט"/, /רמי לוי: .*כמות 1 ק"ג, סכום 9\.9/, /הרגיל מהפעם הקודמת/]) assert.match(t, re);
+  // ארוך מדי: מה שבסכום מתקצר קודם, מה שיצא ממנו נשאר מפורט, ומה שנחתך נאמר
+  const many = T.compare({ title: 'רמי לוי זול', count: 40, total: 41, shops: [{ name: 'שופרסל', sum: 100, part: 90, count: 40, delivery: 35.9 }], lines: [...Array.from({ length: 40 }, (_, i) => ({ ...x, ask: `מוצר ${i}`, why: '' })), x] }); assert.ok(many.join('\n').length <= 5200); assert.match(many.slice(0, 8).join('\n'), /קיווי: לא בסכום המושווה/); assert.match(many.join('\n'), /\(קוצר: \d+ שורות/);
+  const sold = T.fill({ shop: 'שופרסל', good: [row(kiwi, 1), row(milk, 2)], failed: ['לחם: האתר לא הוסיף'], sum: 14, unpriced: 1, delivery: 35.9, site: { products: 40, delivery: 35.9, total: 75.9, items: [{ code: 'P_46', name: 'קיווי ארוז', qty: 1, price: 19.9, weighed: true }, { code: milk.code, name: milk.name, qty: 1, price: milk.price }, { code: 'z', name: 'ישן', qty: 1, price: 10 }] } }).join('\n');
+  for (const re of [/חישבנו: מוצרים 14 \(בלי 1 שנשקלים\), משלוח 35\.9/, /בסל באתר: מוצרים 40, משלוח 35\.9, סך הכול 75\.9, 3 שורות/, /רק באתר: "ישן"/, /באתר: כמות 1, מחיר 19\.9, נשקל/, /לא נכנסו: לחם: האתר לא הוסיף/]) assert.match(sold, re); assert.match(T.fill({ shop: 'שופרסל', good: [], sum: 0, error: 'האתר לא ענה' }).join(), /לא נקרא, האתר לא ענה/);
+  // מוצר עם תוכן של דף, מייל או מספר ארוך: מנוקה כמו כל טקסט ביומן
+  assert.doesNotMatch(T.product(P('a', '<script>x</script> a@b.co 0501234567', 1, 'BY_UNIT', '')), /script|a@b|0501234567/);
+  const full = L.report({ text: 'הקיווי לא בסכום', focus: T.item(x) }); assert.ok(full.indexOf('קיווי ארוז') < full.indexOf('תקלות ביומן')); assert.doesNotMatch(L.report({ text: 'x' }), /קיווי ארוז/); assert.ok(L.report({ text: 'ארוך '.repeat(500), focus: many, list: Array.from({ length: 900 }, () => 'חלב') }).length <= 9000); assert.match(L.report({ text: 'ארוך '.repeat(500), focus: many, list: Array.from({ length: 900 }, () => 'חלב') }), /נחתך כאן/);
+  L.mark('compare', ['א']); L.mark('compare', ['ב']); L.mark('fill', ['ג']); assert.deepEqual(L.marks.map((m) => m.lines[0]), ['ג', 'ב']); const { undo } = L.clear(); assert.equal(L.marks.length, 0); undo(); assert.equal(L.marks.length, 2); L.clear();
 }
 // הרישום של מה שהכנסנו לסל (core/ledger.js)
 {
