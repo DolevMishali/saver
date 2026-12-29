@@ -20,7 +20,7 @@
   const ONLY = /^(?:כהה|כהים|בהיר|בהירה|יבש|יבשה|טחון|טחונה|חלק|חלקה|קפוא|קפואה|ומעלה|יחידות|חמאתי)$/;   // שורה שיש בה רק תיאור של השורה שמעליה
   const HEADING = /^(?:ה?מצרכים|ה?מרכיבים|ה?רכיבים|ה?חומרים|מרכיבי|מה|מומלצים|אופן|הוראות|שלבי|תיבול|תבלינים|ציפוי|מילוי|הגשה|קישוט)$/;
   const FOR = /^ל(?:ה)?(?:בצק|ציפוי|קרם|רוטב|מילוי|קישוט|הגשה|עוגה|עוגיות|עוגת|מרינדה|תחתית|סלט|טיגון|שכבה|שכבת|זיגוג|קצפת|סירופ|בלילה|בלילת|תערובת|קציצות|פאי|מנה|תיבול|פירורים|קראמבל|גנאש|ליווי|תוספת|מרק|בשר|עוף|דג|ירקות|פסטה|חלות|לחם|המנה|\d)/;
-  const ALIAS = [[/^(?:חלמון|חלמונים|חלמוני|חלבון|חלבונים|חלבוני)(?=\s|$)/, 'ביצים', true], [/^מיץ(?:\s.*)?\sלימו[ןנ]/, 'לימון', true], [/^מיץ(?:\s.*)?\sליים/, 'ליים', true], [/^(?:גרידת|גרידה|קליפת|קליפה)(?:\s.*)?\sלימו[ןנ]/, 'לימון', true], [/^ביצה(?=\s|$)/, 'ביצים'],
+  /** @type {any[][]} */ const ALIAS = [[/^(?:חלמון|חלמונים|חלמוני|חלבון|חלבונים|חלבוני)(?=\s|$)/, 'ביצים', true], [/^מיץ(?:\s.*)?\sלימו[ןנ]/, 'לימון', true], [/^מיץ(?:\s.*)?\sליים/, 'ליים', true], [/^(?:גרידת|גרידה|קליפת|קליפה)(?:\s.*)?\sלימו[ןנ]/, 'לימון', true], [/^ביצה(?=\s|$)/, 'ביצים'],
     [/^(?:עלי|עלים)\s+(?=פטרוזיליה|כוסברה|נענע|בזיליקום|סלרי|שמיר|תרד|חסה|רוקט|טימין)/, ''], [/^תפוחי אדמה/, 'תפוח אדמה'], [/^תפוחי עץ/, 'תפוח עץ'], [/^חצילים(?=\s|$)/, 'חציל'], [/^א\.\s?(?=מרק|אפי|סוכר)/, 'אבקת ']];
   // רבים שהחנויות כותבות ביחיד, עם התואר שאחריהם: "2 פלפלים אדומים" הם "פלפל אדום"
   const ONE = Object.fromEntries(['בצל', 'מלפפון', 'פלפל', 'לימון', 'קישוא', 'גזר', 'אגס', 'תפוז'].map((w) => [w.replace('ן', 'נ') + 'ים', w])), final = (w) => w.replace(/[מנצפכ]$/, (c) => ({ מ: 'ם', נ: 'ן', צ: 'ץ', פ: 'ף', כ: 'ך' }[c]));
@@ -56,7 +56,6 @@
     }
     shut(); return { used: i, count: best, unit, tool: size };
   }
-  const NAME_FIRST = /^(?:שמן|מלח|ביצים|ביצה)$/;
 
   // שורה אחת, או חלק ממנה -> { query, count, size } או null
   function one(text) {
@@ -146,7 +145,7 @@
       if ([v['@type']].flat().includes('Recipe') && v.recipeIngredient) return v;
       return recipe(v['@graph']) ?? recipe(v.mainEntity) ?? recipe(v.itemListElement);
     };
-    const title = clean(doc.querySelector('meta[property="og:title"]')?.content || doc.querySelector('h1')?.textContent || doc.title);
+    const title = clean(/** @type {HTMLMetaElement} */ (doc.querySelector('meta[property="og:title"]'))?.content || doc.querySelector('h1')?.textContent || doc.title);
     for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
       let v; try { v = JSON.parse(s.textContent.replace(/[\u0000-\u001f]+/g, ' ')); } catch { continue; }
       const r = recipe(v); if (r) return { name: plain(r.name || title), lines: [r.recipeIngredient].flat().flatMap((x) => String(x).split(/<br\s*\/?>/i)).map(plain) };

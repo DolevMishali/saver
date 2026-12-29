@@ -41,8 +41,8 @@
       const [img, seen] = await Promise.all([load(preview), Promise.race([cam.look(), new Promise((r) => { late = setTimeout(r, cam.limit ?? 45000, { error: 'slow' }); })]).catch((e) => ({ error: 'look', why: e }))]); clearTimeout(late); if (!alive || mine !== turn) return;
       shot = null; mode = rows.length ? 'done' : 'ask';
       if (seen.error) { if (seen.error === 'slow') cam.drop(); fault = Sal.log.fault('photo', { kind: seen.error === 'slow' ? 'slow' : 'look', name: seen.name, error: seen.why, ms: Date.now() - t0 }); say(ERROR[seen.error] ?? ERROR.look); draw(); return; }
-      const found = Sal.scan.scan(seen), up = img && upright(img, seen.turn);
-      const fresh = found.map((f) => ({ item: f.query ? { query: f.query, count: f.count > 1 ? f.count : null, size: f.size, group: null } : null, status: f.status, bare: f.query && !f.type, on: f.status === 'sure', pic: up ? crop(up, f.box) : null, edit: !f.query }));
+      const up = img && upright(img, seen.turn);
+      const fresh = desk.list.fromPhoto(seen).map(({ box, ...f }) => ({ ...f, pic: up ? crop(up, box) : null, edit: !f.item }));
       Sal.log.step('photo', { kind: 'seen', ms: Date.now() - t0, find: seen.ms?.[0], lines: seen.ms?.[1], read: seen.ms?.[2], texts: seen.texts.length, count: fresh.length, sure: fresh.filter((r) => r.on).length, unread: fresh.filter((r) => !r.item).length });
       rows = [...rows, ...fresh]; mode = rows.length ? 'done' : 'ask';
       if (!fresh.length) say('לא מצאתי מוצרים בתמונה. כדאי להתקרב, לצלם את חזית האריזה, ובאור טוב.');

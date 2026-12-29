@@ -18,6 +18,7 @@
 - `brand/` לוגו, צבעים וגופנים (רישיון OFL)
 - `chains/registry.js` רשימת הרשתות בממשק
 - `chains/selfpoint.js` מתאם אחד לאתרי Self Point, כרגע קרפור בניסיון
+- `engines/` המנועים: מחליטים בלי להכיר את המסך. החלוקה מוסברת ב-`HANDOFF.md`
 - `core/barcode.js` ו-`core/align.js` אותו מוצר בכל הרשתות לפי ברקוד
 - `chains/shufersal.js` חיפוש והוספה לסל. רשת נוספת = קובץ עם אותו ממשק
 - `panel.js` הממשק: דף מלא ב-`app.html`, ופאנל בתוך אתר הרשת

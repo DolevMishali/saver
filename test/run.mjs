@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { cases as packaged, measure } from './packaged.mjs';
 import '../core/text.js'; import '../core/log.js'; import '../core/trace.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/ranges.js'; import '../core/request.js'; import '../core/matcher.js'; import '../core/barcode.js';
 import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/ledger.js'; import '../core/align.js'; import '../core/like.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/live.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
@@ -273,8 +274,9 @@ asked.qty = 2; assert.equal(R.pending(asked, S0).length, 1);
 // מספר הגרסה וסדר הקבצים זהים בכל מקום שמרכיב את הממשק
 const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), manifest = JSON.parse(file('manifest.json'));
 assert.equal(manifest.version, globalThis.Sal.version); assert.ok(file('android/app/build.gradle').includes(`versionName '${globalThis.Sal.version}'`));
+assert.ok(+(file('android/app/build.gradle').match(/versionCode (\d+)/)?.[1] ?? 0) > 1104, 'versionCode חייב להיות מספר מפורש, גבוה מ-1104 שכבר מותקנת בטלפון');
 for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_scripts[0].js)], ['app.html', file('app.html')], ['build-assets', file('android/build-assets.mjs')], ['demo', file('demo/build.mjs')]]) {
-  const at = ['core/text.js', 'core/log.js', 'core/trace.js', 'core/ranges.js', 'core/request.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map((f) => text.lastIndexOf(f));
+  const at = ['core/text.js', 'core/log.js', 'core/trace.js', 'core/ranges.js', 'core/request.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/line.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'engines/match.js', 'engines/list.js', 'engines/compare.js', 'engines/fill.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'ui/compare.js', 'ui/login.js', 'ui/recipe.js', 'ui/news.js', 'ui/fill.js', 'panel.js'].map((f) => text.lastIndexOf(f));
   assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), name);
 }
 // ---- 0.9.0: הקלטה ----
@@ -388,7 +390,7 @@ for (const t of ['האתר עדכן לכמות 2.5 במקום 3', 'פג תוקף
 }
 assert.deepEqual([['', ''], ['<iframe src="/_Incapsula_Resource">', ''], ['<p>Access Denied</p>', ''], ['<p>שלום</p>', '/online/he/login'], [`<p>captcha</p>${'x'.repeat(50000)}`, '']].map((x) => site.look(...x)), ['blank', 'bot', 'denied', 'login', 'other']);
 // כל catch כותב ליומן, או מסביר בהערה למה לא
-for (const f of ['panel.js', 'chains/native.js', 'chains/remote.js', 'chains/shufersal.js', 'chains/ramilevy.js', 'core/recorder.js', 'core/live.js', 'ui/voice.js', 'ui/photo.js', 'ui/settings.js', 'ui/report.js']) assert.ok(!/catch\s*(?:\(\w+\))?\s*\{\s*\}/.test(file(f)), f);
+for (const f of ['panel.js', 'chains/native.js', 'chains/remote.js', 'chains/shufersal.js', 'chains/ramilevy.js', 'core/recorder.js', 'core/live.js', 'ui/voice.js', 'ui/photo.js', 'ui/settings.js', 'ui/report.js', 'ui/compare.js', 'ui/login.js', 'ui/recipe.js', 'ui/news.js', 'ui/fill.js', 'engines/match.js', 'engines/list.js', 'engines/compare.js', 'engines/fill.js']) assert.ok(!/catch\s*(?:\(\w+\))?\s*\{\s*\}/.test(file(f)), f);
 // ---- 0.11.0: ברקוד ----
 const B = globalThis.Sal.barcode, A = globalThis.Sal.align;
 for (const [value, want] of [[7290004127329, '7290004127329'], ['07290004127329', '7290004127329'], ['012345678905', '0012345678905'], ['96385074', '0000096385074'],
@@ -401,7 +403,7 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   assert.equal(B.same(p('חלב', null), p('חלב', null)), false);
   // שורה כמו שהממשק בונה
   const row = (text, list, more = {}) => { const item = parse(text)[0], options = rank(item, list); return { item, options, pick: options[0] ?? null, on: true, ...(options[0] ? quantity(item, options[0]) : {}), ...more }; };
-  const t = p('חלב תנובה 3%', milk), t2 = p('חלב 3% תנובה בקרטון', milk), x = p('חלב 3%', '7290000042015'), y = p('חלב טרה 3%', '7290000066318');
+  const t = p('חלב תנובה 3%', milk), t2 = p('חלב 3% תנובה בקרטון', milk), y = p('חלב טרה 3%', '7290000066318');
   assert.equal(B.verdict([row('חלב 3%', [t]), row('חלב 3%', [t2])]), 'same'); assert.equal(B.verdict([row('חלב 3%', [t]), row('חלב 3%', [y])]), 'other');
   assert.equal(B.verdict([row('חלב 3%', [t]), row('חלב 3%', [{ ...y, barcode: null }])]), null); assert.equal(B.verdict([row('חלב 3%', [t])]), null);
   // מוצר שיש בכל הרשתות קודם, ורק כשהוא קרוב לטוב ביותר
@@ -492,7 +494,7 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
 }
 // ---- שמות סדרה ושמות לועזיים (core/ranges.js) ----
 {
-  const R = globalThis.Sal.ranges, C = globalThis.Sal.clarify, M = globalThis.Sal.matcher, FULL = "אקונומיקה סנו ג'אבל", said = (t) => globalThis.Sal.speech.split(t).map((x) => x.item.query);
+  const C = globalThis.Sal.clarify, M = globalThis.Sal.matcher, FULL = "אקונומיקה סנו ג'אבל", said = (t) => globalThis.Sal.speech.split(t).map((x) => x.item.query);
   for (const q of ['javel', 'JAVEL', 'Sano Javel', "ג'אבל", 'ג׳אבל', "סנו ז'אוול", "ז'אבל", "אקונומיקה ז'אוול"]) assert.equal(C.alias(q), FULL, q);
   assert.equal(C.alias(FULL), null); assert.equal(C.alias('אקונומיקה סנו'), null); assert.equal(C.alias('סופט'), null); assert.equal(C.alias('קרפור javel'), "אקונומיקה קרפור ג'אבל");   // גם לקרפור יש כזאת
   for (const q of ['חלב 3%', 'שוקולד מילקה אוראו', 'קמח', 'נייר טואלט לילי', 'במבה', 'סושי']) assert.equal(C.alias(q), null, q);
@@ -554,7 +556,7 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   for (const [want, q, x] of [[true, 'קיווי', kg('קיווי')], [false, 'קיווי', p('קיווי להגנת נעלי ספורט', { brand: 'קיווי' })], [false, 'קיווי', p('משקה קיווי')], [true, 'פטריות', p('פטריות מלך היער', { produce: true, brand: 'חוות תקוע' })], [false, 'פטריות', p('פטריות שמפיניון שלמות', { brand: 'ויליגר' })],
     [null, 'אננס', p('אננס', { brand: 'דל מונטה', unit: '565 גרם' })], [true, 'אננס', p('אננס', { shelved: false })], [false, 'סלק', p('סלק מבושל בוואקום', { produce: true })], [false, 'שום', kg('שומר')], [false, 'תפוחים', kg('תפוח אדמה')], [true, 'תפוחי עץ', kg('תפוח פינק ליידי')], [true, 'חלב', p('כל דבר')]]) assert.equal(R.suits(q, x), want, `${q}: ${x.name}`);
   // בחירה שנשמרה עוברת את אותו כלל. מוצר מסוג אחר לא נבחר לבד גם כשהמשתמש בחר בו פעם, אלא אם אישר שזה מה שהוא מתכוון (kept)
-  const drink = { ...p('משקה קיווי'), query: 'קיווי' }; assert.equal(R.trust('קיווי', drink), 'no'); assert.equal(R.trust('קיווי', { ...drink, own: true }), 'ask'); assert.equal(R.trust('קיווי', { ...drink, own: true, kept: true }), 'yes'); assert.equal(R.trust('חלב', drink), 'yes'); assert.equal(R.trust('קיווי', { code: drink.code, query: 'קיווי' }, [drink]), 'no'); assert.equal(R.trust('קיווי', { code: 'x', query: 'קיווי' }, [drink]), 'yes');
+  const drink = { ...p('משקה קיווי'), query: 'קיווי' }; assert.equal(R.trust('קיווי', drink), 'no'); assert.equal(R.trust('קיווי', { ...drink, own: true }), 'ask'); assert.equal(R.trust('קיווי', { ...drink, own: true, kept: true }), 'yes'); assert.equal(R.trust('חלב', drink), 'ask'); assert.equal(R.trust('קיווי', { code: drink.code, query: 'קיווי' }, [drink]), 'no'); assert.equal(R.trust('קיווי', { code: 'x', query: 'קיווי' }, [drink]), 'yes');
   assert.deepEqual(M.rank({ query: 'קיווי' }, [drink], { remembered: drink.code }), []); assert.equal(M.rank({ query: 'קיווי' }, [drink, kg('קיווי')], { remembered: drink.code, own: drink.code })[0].code, drink.code);
   const mem = C.remember({}, 'קיווי', drink.code, 'קיווי', drink, true); assert.equal(C.recall(mem, 'קיווי').own, true); assert.equal(C.recall(C.remember(mem, 'קיווי', drink.code, 'קיווי', drink), 'קיווי').own, true); assert.equal(C.recall(C.remember(mem, 'קיווי', 'other', 'קיווי', drink), 'קיווי').own, undefined);
   // האם מה שנבחר הוא עדיין אותו סוג. aisle: המדף שהרשת מוסרת, ואפשר שלא תמסור
@@ -572,6 +574,23 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   assert.equal(R.fresh('פיטאיה'), null); const candied = p('פיטאיה מסוכרת'), dragon = kg('פיטאיה'), list = M.rank({ query: 'פיטאיות' }, [candied, dragon]); assert.equal(R.fresh('פיטאיה'), 'shelf'); assert.deepEqual(list.map((o) => [o.name, o.sure]), [['פיטאיה', true], ['פיטאיה מסוכרת', false]]);
   assert.equal(R.trust('פיטאיה', candied), 'ask'); const row = { item: { query: 'פיטאיה' }, options: list, pick: list[0], doubt: candied.name }; assert.equal(V.certain(row), false); assert.equal(V.asks(row), 'match'); assert.equal(V.certain({ ...row, chosen: true }), true);
   assert.equal(R.saw('תירס', [kg('תירס')]), false); assert.equal(R.saw('חלב', [kg('חלב')]), false); R.reset(); assert.equal(R.fresh('פיטאיה'), null);
+  // כתיב אחר של אותה מילה. השמות והמדפים מהאתר של רמי לוי, 29.12.2026
+  const green = (name, x = {}) => p(name, { produce: true, shelved: true, ...x }), spice = p('תבלין פטרוזיליה בשקית 20גר', { brand: 'תבליני מימון', shelved: true });
+  for (const [q, list, want] of [['פטרוזיליה', [green('פטרוזליה מהדרין רמי לוי'), spice, green('פטרוזליה שדות בעמק', { brand: 'שדות בעמק' })], 'פטרוזליה מהדרין רמי לוי'], ['פטרוזליה', [spice, green('פטרוזיליה')], 'פטרוזיליה'], ['אבוקדו', [green('אבקדו')], 'אבקדו'], ["ג'ינג'ר", [p('גינגר ורוד 190גרם', { shelved: true }), green('גינגר תפזורת')], 'גינגר תפזורת'], ['שמפיניון', [green('שמפניון')], 'שמפניון']]) {
+    const top = M.rank({ query: q }, list)[0]; assert.equal(top?.sure ? top.name : null, want, q);
+  }
+  assert.equal(R.fresh('פטרוזליה'), 'name'); assert.equal(M.rank({ query: 'פטרוזיליה' }, [spice]).some((o) => o.sure), false); assert.equal(R.forms("ג'ינג'ר")[0], 'גינגר');
+  // מילים שונות שנראות דומות לא מתאחדות
+  const { stem, same } = globalThis.Sal.text; for (const [a, b] of [['מטבוחה', 'מטבח'], ['קרוטונים', 'קרטונים'], ['שמן', 'שומן'], ['ספרייט', 'ספורט'], ['פרגית', 'פריגת'], ["ג'לטין", 'גלוטן'], ['ממתיק', 'ממתקים'], ['שמיר', 'שומר'], ['מלח', 'מלוח']]) assert.equal(same(stem(a), stem(b)), false, `${a}, ${b}`);
+  assert.equal(M.rank({ query: 'שומר' }, [green('שמיר')]).some((o) => o.sure), false);
+  // מוצר ארוז: ייעוד שלא ביקשו, או מה שביקשו כתוב רק כייעוד
+  for (const [want, q, name] of [[null, 'טונה', 'טונה לחתול'], [true, 'טונה', 'טונה בשמן זית'], [null, 'שמן', 'שמן גוף'], [null, 'מרק עוף', 'עוף למרק'], [null, 'שוקולד חלב', 'חלב שוקולד'], [true, 'שוקולד חלב', 'שוקולד פרה חלב'], [true, 'סבון', 'סבון ידיים'], [null, 'סבון', 'סבון כלים'], [true, 'סבון כלים', 'סבון כלים לימון'],
+    [true, 'חטיף לכלב', 'חטיף לכלב'], [true, 'מגבונים', 'מגבונים לתינוק'], [true, 'גלידה', 'גלידת וניל']]) assert.equal(R.suits(q, p(name)), want, `${q}: ${name}`);
+  const old = (q, name, more = {}) => R.trust(q, { code: name, name, brand: '', query: q, ...more });
+  assert.equal(old('יין אדום', 'חומץ יין אדום'), 'ask'); assert.equal(old('מרכך כביסה', 'מרכך שיער'), 'ask'); assert.equal(old('טונה', 'טונה בשמן זית'), 'yes');
+  for (const more of [{ own: true }, { own: true, kept: true }]) assert.equal(old('טונה', 'טונה לחתול', more), 'yes');   // מה שהמשתמש בחר במפורש לא נשאל שוב
+  // המדידה כולה: מוצר שגוי בלי שאלה, ושאלות מיותרות. "חומץ" ו"חלבה" נשאלו גם לפני הכלל
+  for (const list of Object.values(packaged())) { const m = measure(list); assert.deepEqual(m.wrong, []); assert.deepEqual(m.extra.filter((x) => !/^(?:חומץ|חלבה) /.test(x)), []); }
   // יחיד ורבים
   for (const [q, want] of [['אגסים', 'אגס'], ['קישואים', 'קישוא'], ['לימונים', 'לימון'], ['שזיפים', 'שזיף'], ['בטטות', 'בטטה'], ['עגבניות', 'עגבניה'], ['אגס', 'אגסים'], ['בננות אורגניות', 'בננה אורגנית'], ['תפוחי אדמה', 'תפוח אדמה'], ['תפוחי עץ', 'תפוח'], ['פיתות', 'פיתה'], ['קרקרים', 'קרקר']]) assert.equal(R.forms(q)[0], want, q);
   assert.deepEqual(R.forms('חלב 3%'), []); assert.deepEqual(R.forms('מים'), []); assert.equal(R.plainly('בננות אורגניות'), 'בננה'); assert.equal(R.plainly('בננות'), null); assert.equal(R.plainly('פסטה אורגנית'), null);
@@ -595,6 +614,19 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   assert.doesNotMatch(T.product(P('a', '<script>x</script> a@b.co 0501234567', 1, 'BY_UNIT', '')), /script|a@b|0501234567/);
   const full = L.report({ text: 'הקיווי לא בסכום', focus: T.item(x) }); assert.ok(full.indexOf('קיווי ארוז') < full.indexOf('תקלות ביומן')); assert.doesNotMatch(L.report({ text: 'x' }), /קיווי ארוז/); assert.ok(L.report({ text: 'ארוך '.repeat(500), focus: many, list: Array.from({ length: 900 }, () => 'חלב') }).length <= 9000); assert.match(L.report({ text: 'ארוך '.repeat(500), focus: many, list: Array.from({ length: 900 }, () => 'חלב') }), /נחתך כאן/);
   L.mark('compare', ['א']); L.mark('compare', ['ב']); L.mark('fill', ['ג']); assert.deepEqual(L.marks.map((m) => m.lines[0]), ['ג', 'ב']); const { undo } = L.clear(); assert.equal(L.marks.length, 0); undo(); assert.equal(L.marks.length, 2); L.clear();
+}
+// מה השתנה בין החיפוש למילוי (changes ב-core/review.js)
+{
+  const { noted, changes } = globalThis.Sal.review, base = (price, x = {}) => ({ code: 'a', name: 'קפה', price, method: 'BY_UNIT', inStock: true, branch: '331', ...x }), on = (pick, x = {}) => ({ on: true, pick, qty: 2, method: pick.method, ...x });
+  const was = noted(on(base(60))), after = (row, missed = false) => changes([{ was, row, missed }]);
+  assert.equal(after(on(base(60))).any, false);
+  const small = after(on(base(60.01))); assert.equal(small.any, true); assert.deepEqual([small.before, small.after], [120, 120.02]);   // גם אגורה
+  assert.deepEqual(after(on(base(65.9))).lines, [{ kind: 'price', name: 'קפה', text: '60.00 ₪, ועכשיו 65.90 ₪' }]);
+  const gone = after({ on: false, pick: base(60, { inStock: false }), qty: 2, method: 'BY_UNIT' }); assert.equal(gone.open, 1); assert.equal(gone.after, 0);
+  assert.equal(after({ on: false, pick: null, skip: 'policy' }).open, 0);
+  const swap = after(on(base(50, { code: 'b', name: 'קפה אחר' }))); assert.equal(swap.lines[0].kind, 'swap'); assert.equal(swap.open, 0); assert.match(swap.lines[0].text, /קפה אחר/);
+  assert.deepEqual(after(on(base(60, { branch: '412' }))).branch, { from: '331', to: '412' }); assert.equal(after(on(base(60, { branch: undefined }))).branch, null);
+  const silent = after(on(base(60)), true); assert.deepEqual(silent.missed, ['קפה']); assert.equal(silent.lines.length, 0); assert.equal(silent.after, 120);   // תקלה היא לא "אזל"
 }
 // הרישום של מה שהכנסנו לסל (core/ledger.js)
 {
