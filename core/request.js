@@ -49,11 +49,32 @@
     if (hit) seen.add(base); return hit;
   }
 
-  // בחירה שנשמרה מפעם קודמת. 'yes': סומכים עליה. 'no': מוצר אחר, מתעלמים ממנה. 'ask': לא ברור, ולכן שואלים פעם אחת. מה שהמשתמש בחר בעצמו (own) תמיד 'yes'.
+  // ---- האם מוצר שנבחר הוא עדיין אותו סוג של מוצר ----
+  // 'same': אותו סוג, אולי חברה או גודל אחר. 'other': מוצר אחר, ולכן השורה כולה עוברת אליו. 'ask': לא ברור, ושואלים.
+  // הולכים לפי המילים של הבקשה (also: עוד שמות שלה) ולפי המדף שהרשת מוסרת. peers: מוצרים שבטוח מתאימים, ומהם לומדים מה המדף הנכון.
+  const SIZE = /^(?:גרם|גר|ג|קג|קילו|ליטר|ליטרים|ל|מל|יח|יחידות|יחידה|גלילים|גליל|מארז|אריזה|חבילה|של)$/;
+  const core = (t) => words(t).filter((w) => !/^\d+(?:[.]\d+)?$/.test(w) && !SIZE.test(w.replace(/["']/g, '')) && !quality(w)).map((w) => (/%/.test(w) ? w : cut(w)));
+  function kind(query, p, { also = [], peers = [] } = {}) {
+    if (!p?.name) return 'same';
+    if (fresh(query)) { const fit = suits(query, p); return fit === true ? 'same' : fit === false ? 'other' : 'ask'; }
+    const { same } = Sal.text, name = core(p.name), brand = core(p.brand), all = [...name, ...brand, ...core(p.about)], first = name.find((w) => !brand.some((b) => same(b, w))) ?? name[0];
+    const near = peers.filter((o) => o !== p && o.code !== p.code && o.aisle?.length), shelf = p.aisle?.length && near.length ? near.some((o) => o.aisle.some((a) => p.aisle.includes(a))) : null;
+    const score = [query, Sal.clarify?.alias(query), ...also].filter(Boolean).map(core).filter((l) => l.length).map((l) => { const n = l.filter((w) => all.some((x) => same(x, w))).length; return n < l.length ? (n ? 1 : 0) : first && l.some((w) => same(w, first)) ? 3 : 2; });
+    const best = score.length ? Math.max(...score) : 3;
+    if (best === 3) return shelf === false ? 'ask' : 'same';                 // "חלב" ו"חלב גוף"
+    if (shelf === false || (best === 0 && shelf == null)) return 'other';    // מטרנה במקום חלב
+    return best === 2 && shelf && !MADE.test(bare(p.name).join(' ')) ? 'same' : 'ask';   // "גבינת קוטג'" כן, "מעדן חלב" שואלים
+  }
+  // שם של מוצר כבקשה חדשה: בלי הגודל, שכל רשת כותבת אחרת
+  const title = (p) => { const t = String(p.name ?? '').replace(/\d+(?:[.]\d+)?\s*(?:[x×*]\s*\d+(?:[.]\d+)?\s*)?(?:ק"ג|קג|קילו|גרם|גר'?|ג'?|ליטר(?:ים)?|ל'?|מ"ל|מל|יח'?|יחידות)(?![א-ת"])/g, ' ').replace(/[,;()]+/g, ' ').replace(/\s+/g, ' ').trim(); return t || String(p.name ?? '').trim(); };
+
+  // בחירה שנשמרה מפעם קודמת. 'yes': סומכים עליה. 'no': מוצר אחר, מתעלמים ממנה. 'ask': לא ברור, ולכן שואלים פעם אחת. מה שהמשתמש אישר במפורש (kept) תמיד 'yes'.
   function trust(query, known, products = []) {
-    const kind = fresh(query); if (!known || known.own || !kind) return 'yes';
+    if (!known || known.kept) return 'yes'; const from = fresh(query);
     const p = products.find((o) => o.code === known.code) ?? (known.name ? known : null); if (!p) return 'yes';
-    const fit = suits(query, p); return fit === true ? 'yes' : fit === false && kind === 'name' ? 'no' : 'ask';
+    if (!from) { const k = kind(query, p, { also: [known.query], peers: products.filter((o) => kind(query, o) === 'same') }); return k === 'other' ? 'no' : k === 'ask' && known.own ? 'ask' : 'yes'; }
+    const fit = suits(query, p); if (known.own) return fit === false ? 'ask' : 'yes';
+    return fit === true ? 'yes' : fit === false && from === 'name' ? 'no' : 'ask';
   }
 
   // ---- יחיד ורבים ----
@@ -84,5 +105,5 @@
   }
   // בלי התיאור: "בננות אורגניות" הן "בננה". לחיפוש אחרון, כדי להציע מה שיש. מה שנמצא כך נשאר שאלה
   const plainly = (query) => { const l = fresh(query) ? strip(query) : []; return l.length && l.length < words(query).length ? [one(l[0])[0] ?? l[0], ...l.slice(1)].join(' ') : null; };
-  Sal.request = { fresh, read, suits, saw, trust, forms, plainly, reset: () => seen.clear() };
+  Sal.request = { fresh, read, suits, kind, title, saw, trust, forms, plainly, reset: () => seen.clear() };
 })();

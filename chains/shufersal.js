@@ -20,7 +20,7 @@
     ppuBase: `${p.valueForComparison ?? ''} ${p.unitForComparison ?? ''}`.trim(),
     image: p.baseProductImageSmall ?? '',
     inStock: p.stock?.stockLevelStatus?.code !== 'outOfStock',
-    produce: (p.allCategoryCodes ?? []).includes('A04'), shelved: !!p.allCategoryCodes?.length,   // shelved: הרשת אמרה באיזה מדף המוצר
+    produce: (p.allCategoryCodes ?? []).includes('A04'), shelved: !!p.allCategoryCodes?.length, aisle: (p.allCategoryCodes ?? []).filter((c) => String(c).length >= 3),   // shelved: הרשת אמרה באיזה מדף המוצר
     inCart: p.cartStatus?.inCart ? p.cartStatus.qty : null
   });
 

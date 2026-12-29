@@ -50,7 +50,7 @@
         method: weighed ? 'BY_WEIGHT' : 'BY_UNIT', sellBy: [weighed ? 'BY_WEIGHT' : 'BY_UNIT'], qtyStep: weighed && p.unitResolution > 0 ? p.unitResolution : null,
         ppu: !weighed && n > 0 && mul && price ? +(price / n * mul).toFixed(2) : 0, ppuBase: base,
         image: String(p.image?.url ?? '').replace('{{size}}', 'medium').replace(/\{\{[^}]*\}\}/, 'jpg'),
-        inStock: !!p.branch && p.branch.isActive !== false && p.branch.isVisible !== false && !p.branch.isOutOfStock, produce, shelved: !!shelf,
+        inStock: !!p.branch && p.branch.isActive !== false && p.branch.isVisible !== false && !p.branch.isOutOfStock, produce, shelved: !!shelf, aisle: (p.family?.categories ?? []).map((c) => String(he(c.names) ?? '')).filter(Boolean),
         inCart: lines?.get(String(p.id)) ?? null
       };
     }

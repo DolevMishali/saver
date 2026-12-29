@@ -33,6 +33,13 @@ async function record(p, h) { await h.until(async () => /להתחיל להקלי
 const cartOf = (p, shop) => Object.fromEntries(shop === 'carrefour' ? [...[...p.net.carts.carrefour.values()].at(-1) ?? []] : p.net.carts[shop]);
 const BASIC = "חלב 3% 1 ליטר, קוטג' 5%, שני ביצים L";
 
+// פותח את השורה של רשת אחת, ומחליף בה למוצר אחר מהרשימה "מוצר אחר"
+const line = (p, q, shop) => p.ui(ROOT + `[...root.querySelectorAll('.list ul>li')].find((l)=>l.textContent.includes(${JSON.stringify(q)})).querySelectorAll('.storeLine').forEach((b)=>{if(b.textContent.startsWith(${JSON.stringify(shop)}))b.click()})`);
+async function swap(p, h, q, shop, name, brand = '') {
+  const li = `[...root.querySelectorAll('.list ul>li')].find((l)=>l.textContent.includes(${JSON.stringify(q)}))`, item = `[...(${li}?.querySelectorAll('.others button')??[])].find((b)=>b.textContent.includes(${JSON.stringify(name)})&&b.textContent.includes(${JSON.stringify(brand)}))`;
+  await h.ready(); await line(p, q, shop); await h.until(() => p.ui(ROOT + `const b=${item};if(b)return true;const o=[...(${li}?.querySelectorAll('button')??[])].find((b)=>b.textContent==='מוצר אחר');if(o)o.click();return false`)); await p.ui(ROOT + `${item}.click()`);
+}
+const pack = async (p, h, brand) => { await h.until('בחרו אריזה אחת'); await p.ui(ROOT + `[...root.querySelectorAll('.list .chip')].find((b)=>b.textContent.includes('1 ליטר')&&b.textContent.includes(${JSON.stringify(brand)})).click()`); await h.ready(); };
 const KIWI = 'קיוו', PITAYA = 'פיטא';   // המפתחות שבהם נשמרת בחירה (core/text.js)
 
 export const SCENES = {
@@ -200,10 +207,39 @@ export const SCENES = {
     p.net.shelf = true; await p.seed({ 'sal:picks:ramilevy': JSON.stringify({ [KIWI]: { name: 'משקה קיווי', brand: 'פריגת', unit: '1.5 ליטר', method: 'BY_UNIT', price: 7.9, barcode: barcode('משקה קיווי'), code: idOf('ramilevy', 'משקה קיווי'), query: 'קיווי' } }) }); await p.kill(); await p.start();
     await h.list('קיווי'); const t = await h.row('קיווי'); assert.match(t, /שופרסל1 ק"ג · 12\.90/); assert.match(t, /רמי לוי1 ק"ג · 9\.90/); assert.doesNotMatch(t, /משקה|נעלי|דרושה בחירה/);
   },
-  async 'בחירה שלי במפורש נשארת: מי שבחר משקה קיווי מקבל אותו גם בפעם הבאה ובשתי הרשתות'(p, h) {
+  async 'בחירה ישנה במוצר מסוג אחר לא נבחרת לבד: שואלים, ומי שעונה "משקה קיווי" מקבל שורה של משקה קיווי בשתי הרשתות'(p, h) {
     p.net.shelf = true; const drink = { [KIWI]: { name: 'משקה קיווי', brand: 'פריגת', unit: '1.5 ליטר', method: 'BY_UNIT', price: 7.9, barcode: barcode('משקה קיווי'), code: idOf('ramilevy', 'משקה קיווי'), query: 'קיווי', own: true } };
-    await p.seed({ 'sal:picks:ramilevy': JSON.stringify(drink) }); await p.kill(); await p.start(); await h.list('קיווי');
-    await h.until(async () => /שופרסל1 · 8\.90/.test(await h.row('קיווי'))); assert.match(await h.row('קיווי'), /רמי לוי1 · 7\.90/);
+    await p.seed({ 'sal:picks:ramilevy': JSON.stringify(drink) }); await p.kill(); await p.start(); await h.list('קיווי'); assert.match(await h.row('קיווי'), /רמי לוידרושה בחירה/); await h.click('רמי לוי', { first: true }).catch(() => {}); await line(p, 'קיווי', 'רמי לוי'); await h.until('למה התכוונתם?');
+    await p.ui(ROOT + "[...root.querySelectorAll('.list .chip')].find((b)=>b.textContent==='משקה קיווי').click()"); await h.until(async () => /שופרסל1 · 8\.90 ₪רמי לוי1 · 7\.90/.test(await h.row('קיווי')));
+  },
+  // ---- החלפה למוצר אחר (p.net.swap) ----
+  async 'חלב הוחלף במטרנה ברשת אחת: כל השורה עוברת למטרנה, גם האפשרויות וגם הרשת השנייה, ו"חלב" הבא הוא שוב חלב'(p, h) {
+    p.net.swap = true; await h.type('חלב 3%, פסטה פנה'); await pack(p, h, 'תנובה'); await swap(p, h, 'חלב', 'רמי לוי', 'מטרנה גולד שלב 2'); await h.until(async () => /שופרסל1 · 79\.90 ₪רמי לוי1 · 76\.30/.test(await h.row('מטרנה') ?? '')); await p.shot('45-swap');
+    const r = await h.row('מטרנה'); assert.doesNotMatch(r, /חלב|אריזה|הגודל לא ידוע/); await h.click('השוואת מחירים'); await h.until('בכל השורות זה בדיוק אותו מוצר'); await p.back(); await sleep(500); await p.kill(); await p.start(); await h.ready(); assert.match(await h.row('מטרנה'), /שופרסל1 · 79\.90 ₪רמי לוי1 · 76\.30/);
+    await h.click('ניקוי הרשימה'); await h.type('חלב 3%'); await h.until(async () => /רמי לוי1 · 6\.90/.test(await h.row('חלב') ?? '')); assert.doesNotMatch(await h.text(), /76\.30/);
+  },
+  async 'החלפה למוצר אחר מהרשת השנייה, וביטול מחזיר את השורה כמו שהייתה'(p, h) {
+    p.net.swap = true; await h.type('חלב 3%, פסטה פנה'); await pack(p, h, 'תנובה'); await swap(p, h, 'חלב', 'שופרסל', 'מטרנה גולד שלב 2'); await h.until('השורה עברה מחלב 3% למטרנה גולד שלב 2'); await h.click('ביטול'); await h.until(async () => /שופרסל1 · 7\.10 ₪רמי לוי1 · 6\.90/.test(await h.row('חלב') ?? '')); assert.doesNotMatch(await h.text(), /79\.90|76\.30/);
+    await swap(p, h, 'פסטה', 'שופרסל', 'רוטב לפסטה'); await h.until(async () => /שופרסל1 · 14\.90 ₪רמי לוי1 · 13\.90/.test(await h.row('רוטב לפסטה') ?? '')); assert.equal(await h.row('פסטה פנה'), null);
+  },
+  async 'חברה אחרת בלבד: הבקשה נשארת חלב, והרשת השנייה עוברת לאותה חברה'(p, h) {
+    p.net.swap = true; await h.type('חלב 3%, פסטה פנה'); await pack(p, h, 'תנובה'); await swap(p, h, 'חלב', 'רמי לוי', 'חלב 3% קרטון', 'טרה'); await h.until(async () => /שופרסל1 · 6\.80 ₪רמי לוי1 · 6\.60/.test(await h.row('חלב') ?? '')); assert.doesNotMatch(await h.text(), /השורה עברה|לעדכן את כל השורה/);
+    await sleep(500); await p.kill(); await p.start(); await h.ready(); assert.match(await h.row('חלב'), /שופרסל1 · 6\.80 ₪רמי לוי1 · 6\.60/);
+  },
+  async 'חלב שלא באריזות המוצעות: הבקשה נשארת, האריזות הישנות נעלמות, והרשת השנייה עוברת לאותו מוצר'(p, h) {
+    p.net.swap = true; await h.type('חלב 3%, פסטה פנה'); await pack(p, h, 'תנובה'); await swap(p, h, 'חלב', 'שופרסל', 'חלב 3% בשקית'); await h.until(async () => /שופרסל1 · 6\.20 ₪רמי לוי1 · 5\.90/.test(await h.row('חלב') ?? '')); assert.doesNotMatch(await h.row('חלב'), /שינוי האריזה|קרטון/);
+    await sleep(500); await p.kill(); await p.start(); await h.ready(); assert.match(await h.row('חלב'), /שופרסל1 · 6\.20 ₪רמי לוי1 · 5\.90/);
+  },
+  async 'גודל אחר בלבד: הבקשה והכמות נשארות, ושתי הרשתות באותו גודל'(p, h) {
+    p.net.swap = true; await h.type('חלב 3%, פסטה פנה'); await pack(p, h, 'תנובה'); await h.click('עוד חלב 3% קרטון'); await h.until(async () => /שופרסל2 · 14\.20/.test(await h.row('חלב') ?? '')); await swap(p, h, 'חלב', 'רמי לוי', 'חלב 3% בקבוק'); await h.until(async () => /שופרסל2 · 27\.80 ₪רמי לוי2 · 27\.00/.test(await h.row('חלב') ?? ''));
+  },
+  async 'לא ברור אם זה עדיין חלב: שואלים, ולפי התשובה השורה נשארת או עוברת'(p, h) {
+    p.net.swap = true; await h.type('חלב 3%, פסטה פנה'); await pack(p, h, 'תנובה'); await swap(p, h, 'חלב', 'רמי לוי', 'משקה סויה'); await h.until('משקה סויה במקום חלב 3%: לעדכן את כל השורה?'); await p.shot('46-swap-ask'); await h.click('לא, זה עדיין חלב 3%'); await h.until(async () => /רמי לוי1 · 11\.90/.test(await h.row('משקה סויה') ?? '') && !/לעדכן/.test(await h.text()));
+    await sleep(500); await h.click('ניקוי הרשימה'); await h.type('חלב 3%'); await h.until(async () => /רמי לוי1 · 11\.90/.test(await h.row('חלב') ?? await h.row('משקה סויה') ?? ''));   // אישר, ולכן זה המוצר הרגיל שלו
+  },
+  async 'החלב כבר בסל באתר, והשורה עברה למטרנה: האזהרה על מה שנשאר עולה, והמטרנה נכנסת'(p, h) {
+    p.net.swap = true; await h.type('חלב 3%, פסטה פנה'); await pack(p, h, 'תנובה'); await h.ready(); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסל מוכן'); await p.back(); await swap(p, h, 'חלב', 'רמי לוי', 'מטרנה גולד שלב 2'); await h.until(async () => /רמי לוי1 · 76\.30/.test(await h.row('מטרנה') ?? '')); await h.until('עדיין בסל באתר רמי לוי, ולא ברשימה: חלב 3% קרטון');
+    await h.ready(); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(cartOf(p, 'ramilevy')[idOf('ramilevy', 'מטרנה גולד שלב 2')], 1); assert.match(await h.text(), /נשאר בסל באתר, ולא ברשימה שלכם: חלב 3% קרטון/);
   },
   async 'רבים שהאתר לא מבין: "אגסים" נמצאים כאגס, ו"בננות אורגניות" שואלות במקום לבחור מעדן'(p, h) {
     p.net.shelf = true; await h.list('אגסים, בננות אורגניות'); assert.match(await h.row('אגס'), /שופרסל1 ק"ג · 11\.90 ₪רמי לוי1 ק"ג · 9\.90/); const t = await h.row('בננות אורגניות'); assert.match(t, /דרושה בחירה/); assert.doesNotMatch(t, /מעדן/); assert.match(t, /בננה/);
