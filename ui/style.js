@@ -123,6 +123,7 @@
   .shopping .chip{min-height:44px}
   .shopping .dock footer{border-top:1px solid #e8e5f2;padding:10px 16px 14px;text-align:center;gap:8px}
   .shopping .dock :focus-visible{outline-color:var(--ink)}
+  .stay{background:var(--sun);color:var(--ink);padding:10px 16px;font-size:.93em;text-align:start;max-height:30vh;overflow-y:auto} .stay p{margin:0} .stay p+p{margin-top:6px} .told-site .stays{font-weight:700}
   .journey{padding:18px 18px max(16px,env(safe-area-inset-bottom));gap:14px}
   .flow,.offer{display:flex;flex-direction:column;gap:13px;overflow-wrap:anywhere}
   .flow{overflow:auto;padding:4px;overscroll-behavior:contain}

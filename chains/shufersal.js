@@ -36,6 +36,7 @@
   // חיפוש לפי מספר הברקוד. האתר לא תמיד מחזיר תוצאה, ולכן מה שלא תואם בדיוק נזרק.
   const byBarcode = async (barcode) => (await search(barcode, 5)).filter((p) => p.barcode === barcode);
 
+  const lines = (html) => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[data-entry-qty]')].map((e) => ({ code: e.dataset.productCode, qty: parseFloat(e.dataset.entryQty) }));
   // האתר קובע את הכמות (לא מוסיף עליה) ומחזיר את הסל המעודכן; מאמתים מולו.
   async function add(code, method, qty) {
     const token = csrf(), r = await ask(`${BASE}/cart/add?${new URLSearchParams({ 'cartContext[openFrom]': 'SEARCH', 'cartContext[recommendationType]': 'REGULAR' })}`, {
@@ -44,11 +45,17 @@
       body: JSON.stringify({ productCodePost: code, productCode: code, sellingMethod: method, qty, frontQuantity: qty, comment: '', affiliateCode: '' })
     });
     if (!r.ok) { const e = await refused(r, r.status === 403 ? 'פג תוקף החיבור. רעננו את הדף ונסו שוב' : `האתר החזיר שגיאה ${r.status}`); e.info.signed = !!token; throw e; }   // signed: האם היה אסימון, לא האסימון עצמו
-    const html = await r.text(), cart = new DOMParser().parseFromString(html, 'text/html'), rows = [...cart.querySelectorAll('[data-entry-qty]')];
-    const row = rows.find((e) => e.dataset.productCode === code);
+    const html = await r.text(), rows = lines(html), row = rows.find((x) => x.code === code);
     if (!row) throw fail('האתר לא הוסיף את המוצר', { kind: 'not-added', status: r.status, page: rows.length ? null : look(html, r.url), rows: rows.length });
-    const got = parseFloat(row.dataset.entryQty);
+    const got = row.qty;
     if (!Number.isFinite(got) || Math.abs(got - qty) > .001) throw fail(`האתר עדכן לכמות ${got} במקום ${qty}`, { kind: 'qty', asked: qty, got });
+    return { items: rows };
+  }
+  // מה יש בסל עכשיו, בלי לשנות אותו. דף בלי שורות הוא סל ריק, או דף שלא הבנו. sample הוא מוצר שהכנסנו: רק אם גם החיפוש אומר שהוא לא בסל, הסל ריק.
+  async function cart(sample) {
+    const r = await ask(`${BASE}/cart/load`, { credentials: 'include', cache: 'no-store', headers: { 'x-requested-with': 'XMLHttpRequest' } }); if (!r.ok) throw await refused(r, `הסל לא נקרא (${r.status})`);
+    const rows = lines(await r.text()).filter((x) => x.qty > 0); if (rows.length) return { items: rows };
+    const p = sample && (await search(sample.q)).find((x) => x.code === sample.code); return p && p.inCart == null ? { items: [] } : null;
   }
   // הסכום מדף הסל. המבנה של הדף לא נבדק מול האתר, ולכן מתקבל רק אם כתובים בו שלושה סכומים שמסתדרים: מוצרים + משלוח = סך הכול.
   async function bill() {
@@ -66,5 +73,5 @@
     fresh = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('meta[name="_csrf"]')?.content || null;
     return !new URL(r.url).pathname.includes('/login');
   }
-  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', checkoutUrl: `${BASE}/cart/cartsummary`, search, byBarcode, add, bill, loggedIn };
+  (Sal.chains ??= {}).shufersal = { id: 'shufersal', name: 'שופרסל', checkoutUrl: `${BASE}/cart/cartsummary`, search, byBarcode, add, cart, bill, loggedIn };
 })();

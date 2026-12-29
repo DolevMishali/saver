@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import '../core/text.js'; import '../core/log.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/ranges.js'; import '../core/request.js'; import '../core/matcher.js'; import '../core/barcode.js';
-import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/align.js'; import '../core/like.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/live.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
+import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/ledger.js'; import '../core/align.js'; import '../core/like.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/live.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
 const cases = [
@@ -534,5 +534,26 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
     const top = M.rank({ query: ask }, real[ask].map((x) => p(x.name, { ...x, method: x.k ? 'BY_WEIGHT' : 'BY_UNIT', produce: x.k, shelved: x.k || shelved })))[0]; assert.equal(top?.sure ? top.name : null, want, `${ask}, ${shelved}`);
   }
   R.reset();
+}
+// הרישום של מה שהכנסנו לסל (core/ledger.js)
+{
+  const G = globalThis.Sal.ledger, H = 36e5, T = 1e12, row = (code, qty = 1, x = {}) => ({ pick: { code, name: code }, method: 'BY_UNIT', qty, item: { query: code }, search: code, ...x }), cart = (o) => new Map(Object.entries(o)), none = new Set();
+  const put = (b, r, had = null, at = T) => { G.begin(b, r, had, at); G.done(b, r.pick.code); return b; };
+  // הוחלף: נשאר. ברשימה: לא. הוסר באתר: לא מזהירים עליו
+  const b = put(put({}, row('A')), row('B', 2)); const now = Date.now; Date.now = () => T + H;
+  try {
+    assert.deepEqual(G.left(b, new Set(['B'])).map((x) => [x.code, x.qty, x.known]), [['A', 1, false]]); G.see(b, cart({ A: 1, B: 2, C: 9 }), T + H); assert.deepEqual(G.left(b, none).map((x) => [x.code, x.known]), [['A', true], ['B', true]]);
+    assert.equal(b.C, undefined); assert.equal(G.inside(b, row('B', 2), true), true); assert.equal(G.inside(b, row('B', 3), true), false); assert.equal(G.inside(b, row('C', 9), true), false);
+    G.see(b, cart({ B: 2 }), T + H); assert.equal(G.removed(b, row('A')), true); assert.equal(G.removed(b, row('A', 2)), false); assert.deepEqual(G.left(b, none).map((x) => x.code), ['B']);
+    G.see(b, cart({ A: 1, B: 2 }), T + H); assert.equal(b.A, undefined, 'חזר לסל בלעדינו: של המשתמש');
+    assert.deepEqual([G.see(b, cart({ Z: 1 }), T + H).fresh, b], [true, {}], 'סל חדש');
+    // נסגר לפני שהאתר אישר: לפי הסל עצמו
+    const c = {}; G.begin(c, row('A', 2), null, T); G.begin(c, row('B', 2), 5, T); assert.equal(G.inside(c, row('A', 2)), false); G.see(c, cart({ A: 2, B: 5 }), T); assert.equal(c.A.sure, true); assert.equal(c.B, undefined, 'נשאר 5 של המשתמש');
+    const d = {}; G.begin(d, row('A'), null, T)(); assert.deepEqual(d, {}); put(d, row('A')); G.begin(d, row('A', 3), null, T)(); assert.equal(d.A.qty, 1);   // האתר סירב
+    put(d, row('A', 3), 3); assert.equal(d.A.had, null, 'מה שהיה לפנינו נקבע בפעם הראשונה');
+    // בלי קריאה סומכים שלוש שעות, ואחר כך שותקים
+    Date.now = () => T + 4 * H; const e = put({}, row('A')); assert.equal(G.inside(e, row('A')), false); assert.equal(G.inside(e, row('A'), true), true); assert.deepEqual(G.left(e, none), []); G.see(e, cart({ A: 1 }), T + 4 * H); assert.equal(G.left(e, none).length, 1); G.unread(e); assert.equal(G.left(e, none).length, 0);
+    G.see(e, cart({ A: 1 }), T + 24 * 15 * H); assert.deepEqual(e, {});
+  } finally { Date.now = now; }
 }
 console.log('ok');

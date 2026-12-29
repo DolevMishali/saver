@@ -32,8 +32,8 @@ export const idOf = (shop, name, unit) => codeOf(shop, LIST.find((x) => x.name =
 const barOf = (p, s) => (p.barcode && p.own ? code13(p.n + 1000 * (s + 1)) : p.barcode);
 
 export function stores() {
-  const s = { log: [], refuse: {}, broken: {}, slow: {}, carts: { shufersal: new Map(), ramilevy: new Map(), carrefour: new Map() }, signedIn: false, drop: new Set(), carrefourCarts: 0, soldOut: new Set(), fee: 35.9, raised: {}, oddTotal: 0, sizes: false, shelf: false };
-  s.reset = () => { s.log = []; s.refuse = {}; s.broken = {}; s.slow = {}; s.signedIn = false; s.drop = new Set(); s.soldOut = new Set(); s.carrefourCarts = 0; s.fee = 35.9; s.raised = {}; s.oddTotal = 0; s.sizes = false; s.shelf = false; for (const c of Object.values(s.carts)) c.clear(); };
+  const s = { log: [], refuse: {}, broken: {}, slow: {}, carts: { shufersal: new Map(), ramilevy: new Map(), carrefour: new Map() }, signedIn: false, drop: new Set(), carrefourCarts: 0, soldOut: new Set(), fee: 35.9, raised: {}, oddTotal: 0, sizes: false, shelf: false, unread: false, lost: new Set() };
+  s.reset = () => { s.log = []; s.refuse = {}; s.broken = {}; s.slow = {}; s.signedIn = false; s.drop = new Set(); s.soldOut = new Set(); s.carrefourCarts = 0; s.fee = 35.9; s.raised = {}; s.oddTotal = 0; s.sizes = false; s.shelf = false; s.unread = false; s.lost = new Set(); for (const c of Object.values(s.carts)) c.clear(); };
   const norm = (t) => String(t).replace(/ות$|ייה$|יה$|ה$|ים$/, ''), words = (q) => String(q).split(/\s+/).filter(Boolean).map(norm);
   const shown = (p) => (p.shelf ? s.shelf : p.sizes ? s.sizes : !s.sizes || !/^(?:סוכר|נייר טואלט)/.test(p.name));
   // על המדף (s.shelf) רמי לוי מוצאת רק את המילה כמו שנכתבה, כמו באתר: "אגסים" לא מוצא "אגס"
@@ -45,13 +45,15 @@ export function stores() {
 
   // שלושת הסכומים בדף הסל של שופרסל. הניסוח מומצא: המבנה האמיתי של הדף לא נבדק.
   const sums = (cart) => { const p = [...cart].reduce((a, [c, n]) => a + n * (LIST.find((x) => codeOf('shufersal', x) === c)?.price[0] ?? 0), 0); return `<dl><dt>מוצרים</dt><dd>${p.toFixed(2)} ₪</dd><dt>דמי משלוח</dt><dd>${s.fee.toFixed(2)} ₪</dd><dt>סה"כ לתשלום</dt><dd>${(p + s.fee).toFixed(2)} ₪</dd></dl>`; };
+  const entries = (cart) => [...cart].map(([c, n]) => `<div data-entry-qty="${n}" data-product-code="${c}"></div>`).join('');
   const SHOPS = {
     shufersal(m, path, q, body) {
       const cart = s.carts.shufersal;
       if (path.endsWith('/search/results')) { const list = /^\d{13}$/.test(q.get('q')) ? byBar('shufersal', q.get('q')) : find('shufersal', q.get('q')); return js({ results: list.map((p) => ({ code: codeOf('shufersal', p), name: p.name, brandName: p.brand, unitDescription: p.unit, price: { value: p.cost }, sellingMethod: { code: p.kg ? 'BY_WEIGHT' : 'BY_UNIT' }, weightIncrement: p.kg ? 100 : 0, allCategoryCodes: p.kg ? ['A04'] : p.shelf ? ['A22'] : [], stock: { stockLevelStatus: { code: s.soldOut.has(p.name) ? 'outOfStock' : 'inStock' } }, baseProductImageSmall: '', cartStatus: { inCart: cart.has(codeOf('shufersal', p)), qty: cart.get(codeOf('shufersal', p)) ?? 0 } })) }); }
       if (path.endsWith('/my-account')) return s.signedIn ? page('החשבון שלי', '') : { status: 302, location: '/online/he/login' };
       if (path.endsWith('/login')) { if (m === 'POST') { s.signedIn = true; return { status: 302, location: '/online/he/' }; } return page('כניסה', '<form method="post" action="/online/he/login"><button id="enter">כניסה לבדיקה</button></form>'); }
-      if (path.endsWith('/cart/add')) { if (!s.signedIn) return { status: 403, type: 'text/html', body: 'Forbidden' }; const b = JSON.parse(body); if (!s.drop.has(b.productCode)) cart.set(b.productCode, b.qty); return { type: 'text/html; charset=utf-8', body: [...cart].map(([c, n]) => `<div data-entry-qty="${n}" data-product-code="${c}"></div>`).join('') }; }
+      if (path.endsWith('/cart/load')) return s.unread ? page('תקלה', '') : { type: 'text/html; charset=utf-8', body: entries(cart) };   // קריאה בלבד. s.unread: הדף חוזר בלי שורות
+      if (path.endsWith('/cart/add')) { if (!s.signedIn) return { status: 403, type: 'text/html', body: 'Forbidden' }; const b = JSON.parse(body); if (!s.drop.has(b.productCode)) cart.set(b.productCode, b.qty); if (s.lost.has(b.productCode)) return { lost: true }; return { type: 'text/html; charset=utf-8', body: entries(cart) }; }
       if (path.endsWith('/cart/cartsummary')) return s.signedIn ? page('סיכום הסל', `<p id="cart">${[...cart].map(([c, n]) => `${c}:${n}`).join(' ')}</p>${sums(cart)}<button id="order">שליחת הזמנה</button>`) : { status: 302, location: '/online/he/login' };
       return page('שופרסל לבדיקה', '');
     },
@@ -91,7 +93,7 @@ export function stores() {
     if (s.slow[shop]) await new Promise((r) => setTimeout(r, s.slow[shop]));
     if (s.broken[shop]) return null;
     if (s.refuse[shop]) return { status: s.refuse[shop], type: 'text/html; charset=utf-8', body: BOT };
-    return { status: 200, ...SHOPS[shop](method, u.pathname, u.searchParams, body, headers) };
+    const r = { status: 200, ...SHOPS[shop](method, u.pathname, u.searchParams, body, headers) }; return r.lost ? null : r;   // lost: האתר ביצע, והתשובה אבדה בדרך
   };
   s.calls = (shop, re = /./) => s.log.filter((c) => c.shop === shop && re.test(c.path)).length;
   return s;
