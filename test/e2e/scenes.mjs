@@ -253,7 +253,7 @@ const CART = {
     await rewrite(p, h, 'שמן זית', CREAM); await refill(p, h, shop); const cart = bag(p, shop), t = await h.text(); assert.ok(cart.has(idOf(shop, 'שמן זית'))); assert.match(t, /נשאר בסל באתר, ולא ברשימה שלכם: שמן זית/); assert.equal(cart.get(idOf(shop, 'ביצים L')), 2); assert.equal(cart.size, 6);
   },
   async 'יום אחרי המילוי: המוצר שהוסר עדיין בסל, והאפליקציה בודקת באתר ואומרת'(p, h, shop) {
-    await h.list(BASIC); await refill(p, h, shop); await again(h); await sleep(400); await p.kill(); const k = `sal:cart:${shop}`; await p.start(); const book = JSON.parse((await p.storage())[k] ?? '{}'); for (const x of Object.values(book)) { x.at -= 24 * 36e5; x.seen = x.at; } await p.kill(); await p.seed({ [k]: JSON.stringify(book) }); await p.start(); await h.ready();
+    await h.list(BASIC); await refill(p, h, shop); await again(h); await sleep(400); await p.ui(`const k='sal:cart:${shop}',b=JSON.parse(localStorage.getItem(k));for(const x of Object.values(b)){x.at-=24*36e5;x.seen=x.at}localStorage.setItem(k,JSON.stringify(b))`); await p.kill(); await p.start(); await h.ready();
     await leave(p, h, 'חלב'); await h.until(`עדיין בסל באתר ${SHOP[shop]}, ולא ברשימה: ${MILK}`); await onSite(p, shop, MILK, 0); await refill(p, h, shop); assert.doesNotMatch(await h.text(), /נשאר בסל באתר/); assert.equal(bag(p, shop).size, 2);
   },
   async 'משנים כמות וממלאים שוב: הכמות מוחלפת ולא מצטברת'(p, h, shop) {
