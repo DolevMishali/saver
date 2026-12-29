@@ -120,6 +120,10 @@ test('Rami Levy matches numeric and text branch IDs and distinguishes unreadable
   assert.deepEqual(Array.from(results,p=>p.inStock),[true,true,false]);
   assert.equal(results[0].method,'BY_WEIGHT');
   assert.equal(results[0].price,8.9);
+  // כמה שוקלת חבילה שנשקלת, כשהאתר מוסר: בקילו או בגרמים. 1 יכול להיות גם "כן"
+  context.Sal.matcher=globalThis.Sal.matcher;
+  data={data:[1.5,500,1,.5].map((by_kilo_content,id)=>({id,name:'סלמון',prop:{by_kilo:1,by_kilo_content},gs:id===3?{Net_Content:{text:'400 גרם'}}:{},price:{price:80}}))};
+  assert.deepEqual(Array.from(await search('סלמון'),p=>[p.method,p.unit].join(' ')),['BY_PACKAGE כ-1.5 ק"ג','BY_PACKAGE כ-500 גרם','BY_PACKAGE ','BY_PACKAGE 400 גרם']);
   data={};
   await assert.rejects(search('בננה'),/לא ניתן לקרוא/);
 });

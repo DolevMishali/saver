@@ -127,6 +127,19 @@ assert.equal(split([[pricedRow(10), pricedRow(20)], [pricedRow(14), row(pack, 1)
   check('פסטרמה', ['loose', 70, .2], ['unit', 15.9], [14, 15.9, OUT]);
   check('קיווי', ['pack', 19.9, '', 2], ['loose', 9.9, .4], [null, 3.96, OUT], { count: 2 });
   for (const kind of [['loose', 40, 1], ['pack', 40], ['pack', 40, 'כ- 500 גרם'], ['unit', 20, '500 גרם']]) { const [a, , out] = (() => { const rows = [make('דג', kind), make('דג', ['none'])], q = rankQuotes([{ rows: [rows[0]] }, { rows: [rows[1]] }], () => true); return [q.quotes[0].costs[0], 0, q.part.at[0]]; })(); assert.equal(out, false); assert.ok(kind.length === 2 ? a === null : a.sum > 0); }
+  // מוצרים שלא נראו כשהכלל נכתב. שמות, מחירים ומשקלים של רמי לוי מהאתר ב-29.12.2026, ושופרסל מומצאת
+  check('מנות סלמון פרמיום', ['pack', 109.9, 'כ-500 גרם'], ['pack', 119, 'כ- 500 גרם'], ['כ-54.95', 'כ-59.5', IN]);
+  check('פילה סלמון קפוא', ['pack', 81.4, 'כ-1.5 ק"ג'], ['loose', 85, 1], ['כ-122.1', 85, OUT]);
+  check('פילה סלמון קפוא', ['pack', 81.4, 'כ-1.5 ק"ג'], ['pack', 85], ['כ-122.1', 'כ-127.5', IN]);
+  check('רביעייה מנות פילה סלמון קפוא', ['loose', 91.6, 1], ['pack', 99], [91.6, 'כ-99', IN]);
+  check('חזה עוף טרי ארוז מהדרין', ['loose', 39.9, 1], ['pack', 42.9], [39.9, 'כ-42.9', IN]);
+  check('טחון עוף 500 גרם', ['unit', 16.2], ['pack', 35], [16.2, 'כ-17.5', IN]);
+  check('גבינה צהובה חצי קשה', ['unit', 17.9, '400 גרם'], ['pack', 50, 'כ- 400 גרם'], [17.9, 'כ-20', IN]);
+  check('גבינה צהובה חצי קשה', ['unit', 17.9, '400 גרם'], ['loose', 50, .2], [17.9, 10, OUT]);
+  check('פסטרמה בדבש', ['unit', 12.9, '120 גרם'], ['pack', 89], [12.9, 'כ-10.68', IN]);
+  check('פסטרמה בדבש', ['unit', 12.9, '120 גרם'], ['loose', 89, .2], [12.9, 17.8, OUT]);
+  assert.equal(L.level([make('פילה סלמון', ['pack', 99]), { ...make('סלמון מעושן', ['unit', 19.9, '100 גרם']), item: { query: 'סלמון' } }], 'סלמון').level, 'other');
+  check('כבד עוף טרי', ['loose', 26.9, 1], ['none'], [26.9, null, OUT]);
   // ההכרעה נשענת על המשקל המשוער, או לא
   const list = (a, b) => rankQuotes([{ rows: [make('קיווי', a), make('לחם', ['unit', 5, '750 גרם'])] }, { rows: [make('קיווי', b), make('לחם', ['unit', 6, '750 גרם'])] }], () => true).part;
   assert.deepEqual([list(['pack', 20], ['loose', 10, 1]).steady, list(['pack', 10], ['loose', 20, 1]).steady], [false, true]);
