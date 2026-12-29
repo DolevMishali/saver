@@ -24,7 +24,7 @@
   }).map(([name, [plain, seek]]) => ({ name, q: key(name), plain: set(plain), seek }));
   const BASIC = new Map(BASICS.map((b) => [b.q, b])), basic = (query) => BASIC.get(key(query)) ?? null;
   // מילים שאומרות שזה מוצר אחר, אלא אם ביקשו אותן. מילה שלא מוכרת (למשל שם חברה שהרשת לא מסרה) היא רק ספק.
-  const OTHER = set('לימון למדיח מדיח מטחנה הימלאיה וניל חום חומה דמררה גולדן אבקת אבקה טבליות סוכריות סוכרלוז ממתיק תופח מלא מלאה כוסמין כוסמת שיפון תירס פיצה פוקצה פסטה לפסטה דורום עוגיות לעוגיות שקדים חלה לחם שמרים חומוס אורז תפוחי קוקוס סויה שיבולת שועל אגוז אגוזים בוטנים שומשום זית חמניות אבוקדו זרעי ענבים מלוח מלוחה רכה למריחה ממרח מרגרינה בטעם רוטב מרק חטיף עמיד עמידה דל נטול ללא מופחת מועשר מעושנת חריפה חריף בשמן מרוקאית הונגרית גס שום סלרי עשבי תיבול טריים אטריות פתיתים בסמטי יסמין לסושי סושי בלסמי בן יין תפוחים חלב שוקו בתוספת קליפות תפוז למילוי פרווה צמחית לבישול');
+  const OTHER = set('שוקולד לימון למדיח מדיח מטחנה הימלאיה וניל חום חומה דמררה גולדן אבקת אבקה טבליות סוכריות סוכרלוז ממתיק תופח מלא מלאה כוסמין כוסמת שיפון תירס פיצה פוקצה פסטה לפסטה דורום עוגיות לעוגיות שקדים חלה לחם שמרים חומוס אורז תפוחי קוקוס סויה שיבולת שועל אגוז אגוזים בוטנים שומשום זית חמניות אבוקדו זרעי ענבים מלוח מלוחה רכה למריחה ממרח מרגרינה בטעם רוטב מרק חטיף עמיד עמידה דל נטול ללא מופחת מועשר מעושנת חריפה חריף בשמן מרוקאית הונגרית גס שום סלרי עשבי תיבול טריים אטריות פתיתים בסמטי יסמין לסושי סושי בלסמי בן יין תפוחים חלב שוקו בתוספת קליפות תפוז למילוי פרווה צמחית לבישול');
   // מילים שלא משנות מה המוצר: אריזה, משקל ושם החברה. אחוזים כן משנים.
   const dull = (w, brand) => NEUTRAL.has(w) || FILLER.has(w) || /^[\d.*x+]+(?:גר?|גרמ|קג|מל|ל|יח)?$/.test(w) || brand.some((b) => same(b, w)) || /^[מ]?[\d.]+$/.test(w);
   // המוצר הפשוט של מצרך יסוד: true. מוצר אחר שרק מתחיל באותה מילה: false. יש בשם מילה לא מוכרת: 'maybe'. null כשהבקשה היא לא מצרך יסוד.
@@ -127,6 +127,7 @@
   const ordinary = (query) => { const all = String(query).split(' '), left = all.filter((w) => !/^(?:רגיל|רגילה|רגילים|רגילות|פשוט|פשוטה|פשוטים|סטנדרטי|סטנדרטית)$/.test(w)); return left.length && left.length < all.length ? left.join(' ') : query; };
   const spelled = (t) => (Sal.ranges ? Sal.ranges.norm(t) : t);   // JAVEL, ז'אוול וג'אבל הם אותה מילה (core/ranges.js)
   function score(item, p, rank, remembered, wish) {
+    const same = p.produce && fresh(item.query) ? (a, b) => Sal.text.same(a, b) || Sal.text.respelled(a, b, 4) : Sal.text.same;   // על מדף הירקות גם מילה קצרה בכתיב אחר היא אותו ירק
     const qRaw = words(cleanPercent(spelled(item.query))), pName = spelled(p.name), pBrand = spelled(p.brand), implied = Sal.ranges?.implied(item.query, `${pName} ${pBrand}`) ?? [];
     const negated = new Set(); qRaw.forEach((w, i) => { if (['לא', 'בלי', 'ללא'].includes(w) && qRaw[i + 1]) negated.add(stem(qRaw[i + 1])); });
     const q = qRaw.filter((w, i) => !['לא', 'בלי', 'ללא'].includes(w) && !['לא', 'בלי', 'ללא'].includes(qRaw[i - 1])).map(stem);   // המילה שנשללה אינה חלק מהבקשה
@@ -166,7 +167,7 @@
 
   // own: הקוד של מוצר שהמשתמש בחר בעצמו. מה שבחרו במפורש לא נבדק שוב מול הכלל. any: בלי הכלל, כשמחפשים ברשת אחרת מוצר שבחרו במפורש.
   function rank(item, products, { cheap = false, remembered = null, prefs = null, intent = item.query, own = null, any = false } = {}) {
-    saw(intent, products); const kind = any ? null : fresh(intent), wish = wishes(prefs), fits = new Map(products.map((p) => [p, !kind || p.code === own ? true : suits(intent, p)]));
+    saw(intent, products); const kind = any ? null : fresh(intent), wish = wishes(prefs), fits = new Map(products.map((p) => [p, any || p.code === own ? true : suits(intent, p)]));
     // שם מוכר של ירק או פרי: מוצר אחר לא נשאר גם כאפשרות. פרי שזוהה רק לפי המדף: האחרים יורדים לסוף, ולא נבחרים לבד.
     const list = products.filter((p) => kind !== 'name' || fits.get(p) !== false).map((p, i) => {
       const fit = fits.get(p), s = score(item, p, i, fit === false ? null : remembered, wish); return { ...p, ...s, ...(fit !== true && { sure: false, score: s.score - (fit === false ? 60 : 12) }) };
@@ -199,6 +200,7 @@
     return out.slice(0, 3);
   }
   // ask: פונקציית החיפוש של הרשת. מחזיר { search, options }: search הוא החיפוש שבו המוצר שנבחר באמת מופיע.
+  /** @param {{ item: any, search: string, options: any[], ask: (q: string) => Promise<any[]>, opts?: any }} job */
   async function widen({ item, search, options, ask, opts = {} }) {
     const good = (list) => list.some((o) => o.sure && o.plain !== false), b = basic(search) ?? basic(item.query), intent = { ...opts, intent: opts.intent ?? item.query };
     if (b?.seek && !options.some((o) => o.plain === true)) {   // רק מוצרים אחרים שמתחילים באותה מילה, למשל "חמאה מלוחה"

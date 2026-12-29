@@ -11,7 +11,7 @@
     e.append(...kids.flat().filter((x) => x != null && x !== false));
     return e;
   };
-  const money = (n) => `${n.toFixed(2)} ₪`;
+  const { money } = Sal.line;
   const sum = (n) => h('span', { className: 'sum' }, h('b', {}, n.toFixed(2)), h('i', {}, '₪'));
   // סכום לסל: המספר הגדול הוא תמיד סך הכול לתשלום, ומתחתיו מוצרים ומשלוח בנפרד. כשהמשלוח לא ידוע זה כתוב מעל המספר.
   const bill = (b, ...notes) => [h('span', {}, b.label), sum(b.big), b.total != null && h('dl', { className: 'bill' }, h('div', {}, h('dt', {}, 'מוצרים'), h('dd', {}, money(b.products))), h('div', {}, h('dt', {}, 'משלוח'), h('dd', {}, b.delivery ? money(b.delivery) : 'חינם'))), notes.map((t) => t && h('span', { className: 'small' }, t))].flat();
