@@ -58,7 +58,8 @@
 
   // ---- מה צריך החלטה ----
   // matched: אותו ברקוד כמו מוצר ודאי ברשת אחרת
-  const certain = (r) => !!r.pick && (r.pick.sure || r.learned || r.chosen || !!r.matched);
+  // doubt: השם של בחירה שמורה שאולי לא מתאימה לבקשה. עד שעונים, שום דבר לא נבחר לבד
+  const certain = (r) => !!r.pick && (r.chosen || (!r.doubt && (r.pick.sure || r.learned || !!r.matched)));
   const isLoose = (r) => !!r.pick && !r.pick.produce && !r.item.size && r.options.some((o) => o.fit && o.inStock && o.method === 'BY_WEIGHT' && !o.produce);
   const settled = (r) => !!(r.chosen || r.learned);
   // השאלה הפתוחה על השורה: סוג המוצר, האם זה בכלל המוצר, או כמה לשקול
@@ -89,7 +90,7 @@
     if (r.substitute && !r.granted && !r.chosen) add('substitute', `${r.substitute}. זה התחליף שמצאתי.`);
     const open = asks(r);
     if (open === 'kind') add('kind', 'לא כתבתם איזה סוג.');
-    if (open === 'match') add('match', 'לא בטוח שזה המוצר שהתכוונתם אליו.');
+    if (open === 'match') add('match', r.doubt ? `בפעם הקודמת נבחר "${r.doubt}". לא בטוח שהתכוונתם אליו.` : 'לא בטוח שזה המוצר שהתכוונתם אליו.');
     if (open === 'amount') add('amount', 'נמכר לפי משקל, ולא כתבתם כמה.');
     const other = !open && !out.length && rival(r); if (other) add('close', `יש גם ${other.unit}, ושתי האריזות מתאימות לרשימה.`);
     if (p.cheaper && !r.chosen) add('cheaper', `זול ב-${p.cheaper.pct}% ליחידה מ"${p.cheaper.than}".`);

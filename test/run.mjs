@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import '../core/text.js'; import '../core/log.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/ranges.js'; import '../core/matcher.js'; import '../core/barcode.js';
+import '../core/text.js'; import '../core/log.js'; import '../chains/page.js'; import '../core/parser.js'; import '../core/ranges.js'; import '../core/request.js'; import '../core/matcher.js'; import '../core/barcode.js';
 import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js'; import '../core/align.js'; import '../core/like.js'; import '../core/words.js'; import '../core/speech.js'; import '../core/recorder.js'; import '../core/live.js'; import '../core/labels.js'; import '../core/scan.js'; import '../core/version.js'; import '../core/art.js'; import '../chains/registry.js'; import '../core/recipe.js';
 const { parser: { parse }, matcher: { rank, quantity } } = globalThis.Sal;
 const q = (t) => parse(t).map((i) => i.query);
@@ -238,7 +238,7 @@ asked.qty = 2; assert.equal(R.pending(asked, S0).length, 1);
 const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), manifest = JSON.parse(file('manifest.json'));
 assert.equal(manifest.version, globalThis.Sal.version); assert.ok(file('android/app/build.gradle').includes(`versionName '${globalThis.Sal.version}'`));
 for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_scripts[0].js)], ['app.html', file('app.html')], ['build-assets', file('android/build-assets.mjs')], ['demo', file('demo/build.mjs')]]) {
-  const at = ['core/text.js', 'core/log.js', 'core/ranges.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map((f) => text.lastIndexOf(f));
+  const at = ['core/text.js', 'core/log.js', 'core/ranges.js', 'core/request.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map((f) => text.lastIndexOf(f));
   assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), name);
 }
 // ---- 0.9.0: הקלטה ----
@@ -506,5 +506,33 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   // מה שנמצא רק בשם פשוט יותר מחכה לאישור: לא מותאם לרשת אחרת, לא "כן" בשורה, ולא בהכרזה
   const found = await M.widen({ item: { query: 'Javel' }, search: 'Javel', options: [], ask: async (q) => (q === 'אקונומיקה סנו' ? [P('j', 'אקונומיקה סנו', 12, 'BY_UNIT', '4 ליטר')] : []) }); assert.ok(found.options.length && !found.options[0].sure);
   const loose = () => ({ ...r('Javel', found.options), on: false }); assert.equal(V.certain(loose()), false); assert.deepEqual(A.targets([loose(), loose()]), []); assert.equal(L.plan([loose(), loose()]), null); assert.equal(L.level([loose(), loose()]).level, null); assert.equal(B.rankQuotes([{ rows: [loose()] }, { rows: [loose()] }]).gap, null);
+}
+// כלל ההתאמה (core/request.js): חיפוש, בחירה שנשמרה, יחיד ורבים, ותוצאות אמיתיות של רמי לוי
+{
+  const { request: R, matcher: M, clarify: C, review: V } = globalThis.Sal; R.reset(); let n = 0;
+  const p = (name, x = {}) => ({ code: `r${++n}`, name, brand: '', unit: '', description: '', price: 5, method: 'BY_UNIT', inStock: true, produce: false, shelved: true, ...x }), kg = (name, x = {}) => p(name, { method: 'BY_WEIGHT', produce: true, ...x });
+  // מה נחשב בקשה לתוצרת טרייה, גם עם תיאור ליד השם
+  for (const q of ['קיווי', 'אגסים', 'בננות אורגניות', 'תפוחים ירוקים', 'עגבניות שרי', 'מלפפונים בייבי', 'אשכוליות אדומות', 'צנוניות', 'תפוחי אדמה', 'תפוחי עץ', 'פלפל חריף']) assert.equal(R.fresh(q), 'name', q);
+  for (const q of ['פלפל שחור', 'מיץ תפוזים', 'רסק עגבניות', 'תירס', 'חומוס', 'גרעיני דלעת', 'שום כתוש', 'ריבת תות', 'סלט חצילים', 'דניאלה תות בננה', 'מלפפון במלח', 'חלב', 'תה נענע']) assert.equal(R.fresh(q), null, q);
+  // המדף של הרשת קובע, ואחריו השם
+  for (const [want, q, x] of [[true, 'קיווי', kg('קיווי')], [false, 'קיווי', p('קיווי להגנת נעלי ספורט', { brand: 'קיווי' })], [false, 'קיווי', p('משקה קיווי')], [true, 'פטריות', p('פטריות מלך היער', { produce: true, brand: 'חוות תקוע' })], [false, 'פטריות', p('פטריות שמפיניון שלמות', { brand: 'ויליגר' })],
+    [null, 'אננס', p('אננס', { brand: 'דל מונטה', unit: '565 גרם' })], [true, 'אננס', p('אננס', { shelved: false })], [false, 'סלק', p('סלק מבושל בוואקום', { produce: true })], [false, 'שום', kg('שומר')], [false, 'תפוחים', kg('תפוח אדמה')], [true, 'תפוחי עץ', kg('תפוח פינק ליידי')], [true, 'חלב', p('כל דבר')]]) assert.equal(R.suits(q, x), want, `${q}: ${x.name}`);
+  // בחירה שנשמרה עוברת את אותו כלל. מה שהמשתמש בחר בעצמו נשאר
+  const drink = { ...p('משקה קיווי'), query: 'קיווי' }; assert.equal(R.trust('קיווי', drink), 'no'); assert.equal(R.trust('קיווי', { ...drink, own: true }), 'yes'); assert.equal(R.trust('חלב', drink), 'yes'); assert.equal(R.trust('קיווי', { code: drink.code, query: 'קיווי' }, [drink]), 'no'); assert.equal(R.trust('קיווי', { code: 'x', query: 'קיווי' }, [drink]), 'yes');
+  assert.deepEqual(M.rank({ query: 'קיווי' }, [drink], { remembered: drink.code }), []); assert.equal(M.rank({ query: 'קיווי' }, [drink, kg('קיווי')], { remembered: drink.code, own: drink.code })[0].code, drink.code);
+  const mem = C.remember({}, 'קיווי', drink.code, 'קיווי', drink, true); assert.equal(C.recall(mem, 'קיווי').own, true); assert.equal(C.recall(C.remember(mem, 'קיווי', drink.code, 'קיווי', drink), 'קיווי').own, true); assert.equal(C.recall(C.remember(mem, 'קיווי', 'other', 'קיווי', drink), 'קיווי').own, undefined);
+  // פרי שלא כתוב בקוד מזוהה לפי המדף, ואז מוצר אחר באותו שם לא נבחר לבד אלא יורד לסוף
+  assert.equal(R.fresh('פיטאיה'), null); const candied = p('פיטאיה מסוכרת'), dragon = kg('פיטאיה'), list = M.rank({ query: 'פיטאיות' }, [candied, dragon]); assert.equal(R.fresh('פיטאיה'), 'shelf'); assert.deepEqual(list.map((o) => [o.name, o.sure]), [['פיטאיה', true], ['פיטאיה מסוכרת', false]]);
+  assert.equal(R.trust('פיטאיה', candied), 'ask'); const row = { item: { query: 'פיטאיה' }, options: list, pick: list[0], doubt: candied.name }; assert.equal(V.certain(row), false); assert.equal(V.asks(row), 'match'); assert.equal(V.certain({ ...row, chosen: true }), true);
+  assert.equal(R.saw('תירס', [kg('תירס')]), false); assert.equal(R.saw('חלב', [kg('חלב')]), false); R.reset(); assert.equal(R.fresh('פיטאיה'), null);
+  // יחיד ורבים
+  for (const [q, want] of [['אגסים', 'אגס'], ['קישואים', 'קישוא'], ['לימונים', 'לימון'], ['שזיפים', 'שזיף'], ['בטטות', 'בטטה'], ['עגבניות', 'עגבניה'], ['אגס', 'אגסים'], ['בננות אורגניות', 'בננה אורגנית'], ['תפוחי אדמה', 'תפוח אדמה'], ['תפוחי עץ', 'תפוח'], ['פיתות', 'פיתה'], ['קרקרים', 'קרקר']]) assert.equal(R.forms(q)[0], want, q);
+  assert.deepEqual(R.forms('חלב 3%'), []); assert.deepEqual(R.forms('מים'), []); assert.equal(R.plainly('בננות אורגניות'), 'בננה'); assert.equal(R.plainly('בננות'), null); assert.equal(R.plainly('פסטה אורגנית'), null);
+  // מה שהאתר של רמי לוי החזיר באמת. המדף לא נרשם, ולכן בודקים גם בלי מדף וגם כשהרשת אומרת שמה שלא נשקל הוא ממדף אחר
+  const real = {}; let q = null; for (const l of file('test/data/ramilevy-2026-12-29.txt').split('\n').filter((l) => l && l[0] !== '#')) if (l[0] === '?') real[q = l.slice(2)] = []; else { const [name, brand, unit, price, k] = l.split('|'); real[q].push({ name, brand, unit, price: +price, k: !!k }); }
+  for (const shelved of [false, true]) for (const [ask, want] of Object.entries({ קיווי: 'קיווי', אגס: 'אגס', קישוא: 'קישוא ירוק', רימון: 'רימון אדום', תירס: 'תירס טרי', אגסים: null, אפרסקים: null, קישואים: null, תותים: null, תות: null, 'בננות אורגניות': null, פטריות: null })) {
+    const top = M.rank({ query: ask }, real[ask].map((x) => p(x.name, { ...x, method: x.k ? 'BY_WEIGHT' : 'BY_UNIT', produce: x.k, shelved: x.k || shelved })))[0]; assert.equal(top?.sure ? top.name : null, want, `${ask}, ${shelved}`);
+  }
+  R.reset();
 }
 console.log('ok');

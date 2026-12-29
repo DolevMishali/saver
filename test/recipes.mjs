@@ -2,7 +2,7 @@
 // node test/recipes.mjs [--all]   מדפיס מה לא יצא נכון. recipes.txt ו-recipes-new.txt בודקים גם את הכמות, ו-recipes-third.txt רק את השם.
 import { readFileSync } from 'node:fs';
 const root = process.env.SAVER ?? '..', load = (f) => import(new URL(root + '/' + f, import.meta.url));
-for (const f of ['core/text.js', 'core/log.js', 'core/parser.js', 'core/matcher.js', 'core/clarify.js', 'core/recipe.js']) await load(f);
+for (const f of ['core/text.js', 'core/log.js', 'core/parser.js', 'core/request.js', 'core/matcher.js', 'core/clarify.js', 'core/recipe.js']) await load(f);
 const Sal = globalThis.Sal, read = (f) => readFileSync(new URL('data/' + f, import.meta.url), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 export function lines(file = process.env.RECIPES ?? 'recipes.txt') { let site = ''; const out = []; for (const l of read(file)) { if (l[0] === '@') site = l.slice(2); else { const [raw, want] = l.split(' => '); out.push({ site, raw, want }); } } return out; }
 const flat = (t) => t.split(' + ').map((x) => x.trim());

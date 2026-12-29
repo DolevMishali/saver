@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import '../core/text.js'; import '../core/log.js'; import '../chains/page.js'; import '../core/parser.js';
-import '../core/matcher.js'; import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js';
+import '../core/request.js'; import '../core/matcher.js'; import '../core/clarify.js'; import '../core/basket.js'; import '../core/review.js';
 import '../core/recipe.js';
 const Sal = globalThis.Sal, { parse } = Sal.parser, { rank, quantity, packSize } = Sal.matcher;
 const P = (code, name, price, unit = '', x = {}) => ({ code, name, price, method: 'BY_UNIT', unit, brand: '', description: '', inStock: true, ppu: price, ppuBase: '1 ליטר', produce: false, ...x });

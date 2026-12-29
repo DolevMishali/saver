@@ -15,14 +15,14 @@
     const method = !kilo ? 'BY_UNIT' : each ? 'BY_PACKAGE' : 'BY_WEIGHT';
     const unit = p.gs?.Net_Content?.text ?? '', rawPrice = p.price?.price, price = Number(rawPrice) > 0 && Number.isFinite(Number(rawPrice)) ? Number(rawPrice) : null, n = parseFloat(unit);
     const [mul, base] = /ליטר/.test(unit) ? [1, 'ליטר'] : /מ"?ל/.test(unit) ? [1000, 'ליטר'] : /ק"?ג/.test(unit) ? [.1, '100 גרם'] : /גרם/.test(unit) ? [100, '100 גרם'] : [0, ''];
-    const produce = ['ירקות', 'פירות'].includes(p.group?.name);
+    const shelf = String(p.group?.name ?? '').trim(), produce = /^(?:ירקות|פירות|עשבי תיבול|עלים ירוקים|פטריות)/.test(shelf) && !/יבש|קפוא|מוקפא|שימור|משומר|פיצוח/.test(shelf);
     return {
       code: String(p.id), barcode: method === 'BY_UNIT' && !produce ? Sal.barcode.norm(p.barcode) : null, name: p.name ?? '', description: '', brand: p.gs?.BrandName ?? '', unit, price, method,
       sellBy: [method], qtyStep: p.multiplication > 0 ? p.multiplication : null,
       ppu: method === 'BY_UNIT' && n > 0 && mul && price ? +(price / n * mul).toFixed(2) : 0, ppuBase: base,
       image: p.images?.small ? 'https://img.rami-levy.co.il' + p.images.small : '',
       inStock: !Array.isArray(p.available_in) || p.available_in.some((id) => String(id) === String(storeId)),
-      produce, branch: String(storeId), stockKnown: Array.isArray(p.available_in),
+      produce, shelved: !!shelf, branch: String(storeId), stockKnown: Array.isArray(p.available_in),
       inCart: inCart(s, String(p.id))?.amount ?? null
     };
   }

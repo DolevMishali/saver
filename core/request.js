@@ -1,0 +1,88 @@
+// כלל ההתאמה: האם המוצר הזה הוא בכלל מה שביקשו. כלל אחד לכל דרך שבה מוצר מגיע לשורה: חיפוש, בחירה שנשמרה, ברקוד מרשת אחרת ובדיקה חוזרת אחרי הכניסה.
+// המדף שהרשת מוסרת (p.produce) קודם. רשימות המילים כאן משמשות רק כשהרשת לא אמרה באיזה מדף המוצר, או כשאין מוצר טרי בתוצאות.
+(() => {
+  const Sal = (globalThis.Sal ??= {}), { words, stem: cut } = Sal.text;
+  const ALT = { 'צנונ': 'צנונית', 'אשכול': 'אשכולית' }, stem = (w) => ALT[cut(w)] ?? cut(w), key = (t) => words(t).map(stem).join(' ');   // רבים שהגיזום מרחיק מהיחיד
+  const list = (t) => t.split(/[,\s]+/).filter(Boolean), set = (t) => new Set(list(t).map(cut)), names = (t) => new Set(t.split(',').map((x) => key(x)));
+
+  // ---- מה ביקשו ----
+  // שם של ירק או פרי לבדו: הכוונה לטרי, לא למיץ, לתבלין או לשימורים. פרי שלא כתוב כאן מזוהה לפי המדף (saw).
+  const FRESH = names('מלפפון,עגבנייה,פלפל,בצל,גזר,לימון,תפוח אדמה,תפוח,תפוח עץ,בננה,תות,תות שדה,אגס,אפרסק,מנגו,ענבים,אבטיח,חסה,כרוב,חציל,קישוא,בטטה,שום,תפוז,אבוקדו,פטרוזיליה,כוסברה,שמיר,נענע,פטריות,סלרי,ברוקולי,כרובית,דלעת,סלק,'
+    + "קיווי,קיוי,אננס,רימון,קלמנטינה,מנדרינה,שזיף,אפרסמון,נקטרינה,דובדבן,משמש,מלון,ליצ'י,גויאבה,גויאבות,תאנה,פומלה,פומלית,פומליות,אשכולית,אשכוליות,ליים,פסיפלורה,פפאיה,צנונית,צנוניות,צנון,קולורבי,שומר,זוקיני,ג'ינג'ר,זנגביל,ארטישוק,אספרגוס,כרישה,מנגולד,רוקט,עירית,לפת");
+  // אותו שם נקנה גם בקופסה, קפוא או כתבלין, ולכן השם לבדו לא אומר טרי
+  const EITHER = names('תירס,תרד,במיה,אפונה,שעועית,שעועית ירוקה,פטל,אוכמניות,תמר,תמרים,בזיליקום,אורגנו,רוזמרין,טימין,תימין,מרווה,חומוס,טופו,אצות,בוטנים,אגוזים,שקדים,צימוקים,פול,עדשים,זיתים,זית');
+  // תיאור של ירק או פרי שלא הופך אותו למוצר אחר
+  const QUALITY = set('טרי טריה טרייה טריות טריים אורגני אורגנית אורגניות אורגניים מארז חבילה אשכול אשכולות ארוז ארוזה ארוזות ארוזים שטוף שטופה מובחר מובחרת מובחרות מובחרים בשל בשלה בשלות בשלים קטן קטנה קטנות קטנים גדול גדולה גדולות גדולים פרימיום ישראל ישראלי ישראלית ישראליות מקומית מקומיות מיני בייבי גמדי רמי לוי שופרסל מהדרין במשקל לפי משקל בתפזורת לקג קג קילו גרם יח יחידה יחידות כ סוג א ראש צרור עלים עלי');
+  const COLOR = set('אדום אדומה אדומות אדומים ירוק ירוקה ירוקות ירוקים צהוב צהובה צהובות צהובים כתום כתומה כתומים לבן לבנה לבנות לבנים סגול סגולה סגולים שחור שחורה שחורים מוזהב ורוד בהיר כהה');
+  const SORT = set("שרי תמר מגי ליידי פינק גאלה גרנד סמיט חרמון סמית ערבית קרחון אייסברג אנדיב רומית חריף חריפה חריפים מתוק מתוקה מתוקים חזק יבש חממה אור האס שמפיניון שמפניון פורטובלו שיטאקי שדה");
+  const SPICE = names('פלפל שחור,פלפל לבן,פלפל אדום יבש,פלפל אדום חריף,סלק לבן,תפוח אדמה מתוק');
+  const quality = (w) => QUALITY.has(cut(w)) && !/^אשכולי/.test(w);   // "אשכוליות" הן פרי, ו"אשכולות" הם תיאור
+  // "בננות אורגניות", "תפוחים ירוקים", "עגבניות שרי": הפרי, והתיאור לידו
+  const strip = (query) => { const all = words(query), left = all.filter((w, i) => { const s = cut(w); return !/^\d/.test(w) && !quality(w) && !(i && (COLOR.has(s) || SORT.has(s))); }); return left.length ? left : all; };
+  const seen = new Set();   // שמות שראינו כבר על מדף הירקות והפירות של אחת הרשתות
+  const TREE = /(?<=^תפוח) עצ(?= |$)/;   // "תפוח עץ" כתוב על המדף בשם הזן, בלי "עץ"
+  const read = (query) => { const whole = key(query); if (!whole || SPICE.has(whole)) return { base: whole, fresh: null }; const base = strip(query).map(stem).join(' ').replace(TREE, ''); return { base, fresh: FRESH.has(base) ? 'name' : seen.has(base) ? 'shelf' : null }; };
+  const fresh = (query) => read(query).fresh;
+
+  // ---- האם המוצר מתאים ----
+  // סימנים בשם שזה מוצר מעובד. נבדקים תמיד, גם על המדף: סלק מבושל בוואקום נמכר ליד הסלק.
+  const MADE = /(?:^|\s)(?:בטעם|טעם|בניחוח|ניחוח|בריח|מעדן|יוגורט|משקה|מיץ|נקטר|שייק|מחית|רסק|ריבת|רוטב|ממרח|סלט|מרק|תה|אבקת?|תבלין|שימורי[ם]?|משומר\S*|בסירופ|בקופסה|בשמן|בחומץ|במלח|במיונז|כבוש\S*|חמוצ\S*|מיובש\S*|קפוא\S*|מוקפא\S*|מטוגנ\S*|מבושל\S*|טחון|טחונה|כתוש\S*|מרוסק\S*|מסוכר\S*|קלוי\S*|סירופ|ציפס|פירה|חטיף|עוג\S*|גליד\S*|סוכריות|מסטיק|שוקולד|סבון|שמפו|גרעיני|זרעי|שמן|חומץ)(?=\s|$)/;
+  const bare = (name) => words(name).map((w) => w.replace(/["']/g, '')).filter((w) => !/^\d+(?:[.]\d+)?(?:גרם|גר|ג|קג|יח)?$/.test(w));
+  const starts = (list, base) => base.split(' ').every((t, i) => list[i] === t);   // בדיוק: "שום" הוא לא "שומר"
+  // true: זה זה. false: מוצר אחר. null: אי אפשר לדעת מהשם ומהמדף, ולכן שואלים ולא בוחרים לבד.
+  function suits(query, p) {
+    const { base, fresh } = read(query); if (!fresh || !p) return true;
+    const raw = bare(p.name), asked = new Set(words(query).map(stem));
+    if (MADE.test(raw.join(' ')) && !MADE.test(words(query).join(' '))) return false;
+    const all = raw.map(stem), name = raw.filter((w) => !quality(w)).map(stem), rest = name.slice(base.split(' ').length), exact = rest.every((w) => asked.has(w));
+    if (!starts(name, base) && !starts(all, base)) return false;
+    if (base === key('תפוח') && name[1] === stem('אדמה')) return false;
+    if (p.produce === true || p.method === 'BY_WEIGHT') return true;
+    const plain = rest.every((w) => COLOR.has(w) || SORT.has(w) || asked.has(w));
+    // נמכר ביחידות. שם מדויק מספיק רק כשהרשת לא אמרה שהוא במדף אחר ואין לו חברה: "אננס" של חברת שימורים הוא כנראה קופסה, ולכן שואלים
+    return !plain ? false : exact && !p.brand && !p.shelved ? true : null;
+  }
+  // רושם אילו שמות יושבים על מדף הירקות והפירות. כך פרי שלא ברשימה למעלה מזוהה לבד, בכל הרשתות.
+  function saw(query, products) {
+    const { base, fresh } = read(query); if (!base || fresh || EITHER.has(base) || SPICE.has(key(query)) || Sal.clarify?.ask(query)) return false;
+    const hit = products.some((p) => p.produce === true && p.inStock !== false && !MADE.test(bare(p.name).join(' ')) && strip(p.name).map(stem).join(' ') === base);
+    if (hit) seen.add(base); return hit;
+  }
+
+  // בחירה שנשמרה מפעם קודמת. 'yes': סומכים עליה. 'no': מוצר אחר, מתעלמים ממנה. 'ask': לא ברור, ולכן שואלים פעם אחת. מה שהמשתמש בחר בעצמו (own) תמיד 'yes'.
+  function trust(query, known, products = []) {
+    const kind = fresh(query); if (!known || known.own || !kind) return 'yes';
+    const p = products.find((o) => o.code === known.code) ?? (known.name ? known : null); if (!p) return 'yes';
+    const fit = suits(query, p); return fit === true ? 'yes' : fit === false && kind === 'name' ? 'no' : 'ask';
+  }
+
+  // ---- יחיד ורבים ----
+  // אתרים מחפשים לפעמים את המילה בדיוק כפי שנכתבה: ברמי לוי "אגסים" לא מוצא "אגס". כאן רק מציעים מילה אחרת לחיפוש, ומה שחוזר עובר את אותו כלל.
+  const END = { מ: 'ם', נ: 'ן', צ: 'ץ', פ: 'ף', כ: 'ך' }, OPEN = Object.fromEntries(Object.entries(END).map(([a, b]) => [b, a]));
+  const close = (w) => w.replace(/[מנצפכ]$/, (c) => END[c]), open = (w) => w.replace(/[םןץףך]$/, (c) => OPEN[c]);
+  const PAIR = new Set(['מים', 'שמיים', 'אפיים', 'מגבונים', 'עדשים', 'מכנסיים', 'שיניים', 'ידיים', 'פנים', 'צהריים']);   // אין להן יחיד שכתוב על אריזה
+  function one(w) {
+    if (PAIR.has(w)) return [];
+    if (/יות$/.test(w) && w.length > 4) return [w.slice(0, -3) + 'יה', w.slice(0, -3) + 'ייה', w.slice(0, -2) + 'ת'];
+    if (/ות$/.test(w) && w.length > 4) return [w.slice(0, -2) + 'ה', w.slice(0, -2) + 'ת'];
+    return /ים$/.test(w) && w.length > 4 ? [close(w.slice(0, -2))] : [];
+  }
+  function many(w) {
+    if (w.length < 3 || /[^א-ת']/.test(w) || /(?:ים|ות)$/.test(w)) return [];
+    return /יי?ה$/.test(w) ? [w.replace(/יי?ה$/, 'יות')] : /ית$/.test(w) ? [w.slice(0, -1) + 'ות'] : /ה$/.test(w) ? [w.slice(0, -1) + 'ות'] : [open(w) + 'ים'];
+  }
+  // מילים שכדאי לחפש כשמה שנכתב לא הביא מוצר מתאים. עד שלוש, המועמדת הסבירה קודם.
+  function forms(query) {
+    const all = String(query).split(' ').filter(Boolean), out = []; if (!all.length || all.length > 4) return out;
+    const add = (l) => { const q = l.join(' '); if (q !== query && !out.includes(q)) out.push(q); };
+    if (/^תפוח(?:י|ים)? עץ$/.test(all.join(' '))) add(['תפוח']);
+    if (/^[א-ת']{3,}חי$|^[א-ת']{3,}י$/.test(all[0]) && all[1] && FRESH.has(key([all[0].slice(0, -1), all[1]].join(' ')))) add([close(all[0].slice(0, -1)), ...all.slice(1)]);   // "תפוחי אדמה"
+    const singles = one(all[0]);
+    for (const s of singles) add([s, ...all.slice(1).map((w) => { const x = one(w); return x.find((v) => /ית$/.test(v)) ?? x[0] ?? w; })]);
+    if (!singles.length) for (const m of many(all[0])) if (all.length === 1) add([m]);
+    return out.slice(0, 3);
+  }
+  // בלי התיאור: "בננות אורגניות" הן "בננה". לחיפוש אחרון, כדי להציע מה שיש. מה שנמצא כך נשאר שאלה
+  const plainly = (query) => { const l = fresh(query) ? strip(query) : []; return l.length && l.length < words(query).length ? [one(l[0])[0] ?? l[0], ...l.slice(1)].join(' ') : null; };
+  Sal.request = { fresh, read, suits, saw, trust, forms, plainly, reset: () => seen.clear() };
+})();

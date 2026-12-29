@@ -42,7 +42,7 @@
     function map(p) {
       const weighed = !!p.isWeighable, names = he(p.names), unit = size(p), price = p.branch?.regularPrice ?? null, n = parseFloat(unit);
       const [mul, base] = /ליטר/.test(unit) ? [1, 'ליטר'] : /מ"?ל/.test(unit) ? [1000, 'ליטר'] : /ק"?ג/.test(unit) ? [.1, '100 גרם'] : /גר/.test(unit) ? [100, '100 גרם'] : [0, ''];
-      const produce = /^(ירקות|פירות)/.test(he(p.family?.categories?.[0]?.names) ?? ''), limit = p.quantityLimit > 0 ? p.quantityLimit : null; limits.set(String(p.id), limit);
+      const shelf = String(he(p.family?.categories?.[0]?.names) ?? ''), produce = /^(ירקות|פירות)/.test(shelf), limit = p.quantityLimit > 0 ? p.quantityLimit : null; limits.set(String(p.id), limit);
       return {
         code: String(p.id), name: String(names?.long || names?.short || p.localName || '').replace(/\s*[-–]?\s*מחיר בפיקוח( ממשלתי)?\s*$/, ''), description: '', about: p.localName ?? '', brand: he(p.brand?.names) ?? '', unit, price,   // about: השם הפנימי של הרשת, לפעמים רק בו כתוב כמה יש באריזה
         // האתר לא מוסר ברקוד, אבל תמונה שהגיעה ממאגר GS1 יושבת בתיקייה שנקראת על שמו
@@ -50,7 +50,7 @@
         method: weighed ? 'BY_WEIGHT' : 'BY_UNIT', sellBy: [weighed ? 'BY_WEIGHT' : 'BY_UNIT'], qtyStep: weighed && p.unitResolution > 0 ? p.unitResolution : null,
         ppu: !weighed && n > 0 && mul && price ? +(price / n * mul).toFixed(2) : 0, ppuBase: base,
         image: String(p.image?.url ?? '').replace('{{size}}', 'medium').replace(/\{\{[^}]*\}\}/, 'jpg'),
-        inStock: !!p.branch && p.branch.isActive !== false && p.branch.isVisible !== false && !p.branch.isOutOfStock, produce,
+        inStock: !!p.branch && p.branch.isActive !== false && p.branch.isVisible !== false && !p.branch.isOutOfStock, produce, shelved: !!shelf,
         inCart: lines?.get(String(p.id)) ?? null
       };
     }

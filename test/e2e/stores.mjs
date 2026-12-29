@@ -20,7 +20,11 @@ const LIST = [
   ['נייר טואלט לבן', 'שניב', '24 גלילים', [29.9, null, null], { sizes: true }], ['נייר טואלט ורוד', 'שניב', '38 גלילים', [null, 44.4, null], { sizes: true }], ['נייר טואלט פסטל', 'לילי', '32 גלילים', [39.9, 37.9, 40.3], { sizes: true, own: true, cf: { weight: 18.37, unit: 'מטר', n: 32 } }],
   ['מגבונים לחים', 'סנו', '72 יחידות', [14.4, null, null], { sizes: true }], ['מגבונים לחים', 'האגיס', '64 יחידות', [null, 6.4, null], { sizes: true }],
   ['פסטה קצרה', 'ברילה', '500 גרם', [5, null, null], { sizes: true }], ['פסטה קצרה', 'ברילה', '1 ק"ג', [null, 9, null], { sizes: true }],
-  ['ספריי ניקוי', 'סנו', '', [9.9, null, null], { sizes: true }], ['ספריי ניקוי', 'סנו', '750 מ"ל', [null, 7.9, null], { sizes: true }]
+  ['ספריי ניקוי', 'סנו', '', [9.9, null, null], { sizes: true }], ['ספריי ניקוי', 'סנו', '750 מ"ל', [null, 7.9, null], { sizes: true }],
+  // shelf: נראים רק כש-s.shelf דלוק. פרי על המדף, ולידו מוצרים שרק נושאים את השם. "קיווי" של משחת נעליים ראינו באתר של רמי לוי ב-29.12.2026.
+  ['קיווי', '', '', [12.9, 9.9, null], { shelf: true, kg: true }], ['קיווי להגנת נעלי ספורט', 'קיווי', '200 מ"ל', [17, 16.1, null], { shelf: true }], ['משקה קיווי', 'פריגת', '1.5 ליטר', [8.9, 7.9, null], { shelf: true }],
+  ['אגס', '', '', [11.9, 9.9, null], { shelf: true, kg: true }], ['בננה', '', '', [8.9, 9.9, null], { shelf: true, kg: true }], ['מעדן בננות', 'שטראוס', '100 גרם', [3.9, 3.8, null], { shelf: true }],
+  ['פיטאיה', '', '', [29.9, null, null], { shelf: true, kg: true }], ['פיטאיה מסוכרת', 'טבע', '200 גרם', [null, 19.9, null], { shelf: true }]
 ].map(([name, brand, unit, price, more = {}], i) => ({ n: i + 1, name, brand, unit, price, barcode: more.kg ? null : code13(i + 1), ...more }));
 export const barcode = (name) => LIST.find((p) => p.name === name)?.barcode;
 const codeOf = (shop, p) => (shop === 'shufersal' ? (p.kg ? 'P_46' : `P_${barOf(p, 0)}`) : String((shop === 'ramilevy' ? 1000 : 5000) + p.n));
@@ -28,11 +32,13 @@ export const idOf = (shop, name, unit) => codeOf(shop, LIST.find((x) => x.name =
 const barOf = (p, s) => (p.barcode && p.own ? code13(p.n + 1000 * (s + 1)) : p.barcode);
 
 export function stores() {
-  const s = { log: [], refuse: {}, broken: {}, slow: {}, carts: { shufersal: new Map(), ramilevy: new Map(), carrefour: new Map() }, signedIn: false, drop: new Set(), carrefourCarts: 0, soldOut: new Set(), fee: 35.9, raised: {}, oddTotal: 0, sizes: false };
-  s.reset = () => { s.log = []; s.refuse = {}; s.broken = {}; s.slow = {}; s.signedIn = false; s.drop = new Set(); s.soldOut = new Set(); s.carrefourCarts = 0; s.fee = 35.9; s.raised = {}; s.oddTotal = 0; s.sizes = false; for (const c of Object.values(s.carts)) c.clear(); };
+  const s = { log: [], refuse: {}, broken: {}, slow: {}, carts: { shufersal: new Map(), ramilevy: new Map(), carrefour: new Map() }, signedIn: false, drop: new Set(), carrefourCarts: 0, soldOut: new Set(), fee: 35.9, raised: {}, oddTotal: 0, sizes: false, shelf: false };
+  s.reset = () => { s.log = []; s.refuse = {}; s.broken = {}; s.slow = {}; s.signedIn = false; s.drop = new Set(); s.soldOut = new Set(); s.carrefourCarts = 0; s.fee = 35.9; s.raised = {}; s.oddTotal = 0; s.sizes = false; s.shelf = false; for (const c of Object.values(s.carts)) c.clear(); };
   const norm = (t) => String(t).replace(/ות$|ייה$|יה$|ה$|ים$/, ''), words = (q) => String(q).split(/\s+/).filter(Boolean).map(norm);
-  const shown = (p) => (p.sizes ? s.sizes : !s.sizes || !/^(?:סוכר|נייר טואלט)/.test(p.name));
-  const find = (shop, q) => { const at = ['shufersal', 'ramilevy', 'carrefour'].indexOf(shop); return LIST.filter((p) => shown(p) && p.price[at] != null && !(p.hidden === at) && words(q).some((w) => words(p.name).includes(w))).map((p) => ({ ...p, cost: p.price[at], bar: barOf(p, at), at })); };
+  const shown = (p) => (p.shelf ? s.shelf : p.sizes ? s.sizes : !s.sizes || !/^(?:סוכר|נייר טואלט)/.test(p.name));
+  // על המדף (s.shelf) רמי לוי מוצאת רק את המילה כמו שנכתבה, כמו באתר: "אגסים" לא מוצא "אגס"
+  const hits = (shop, q, name) => (s.shelf && shop === 'ramilevy' ? String(q).split(/\s+/).some((w) => name.split(' ').includes(w)) : words(q).some((w) => words(name).includes(w)));
+  const find = (shop, q) => { const at = ['shufersal', 'ramilevy', 'carrefour'].indexOf(shop); return LIST.filter((p) => shown(p) && p.price[at] != null && !(p.hidden === at) && hits(shop, q, p.name)).map((p) => ({ ...p, cost: p.price[at], bar: barOf(p, at), at })); };
   const byBar = (shop, b) => { const at = ['shufersal', 'ramilevy', 'carrefour'].indexOf(shop); return LIST.filter((p) => shown(p) && p.price[at] != null && barOf(p, at) === String(b)).map((p) => ({ ...p, cost: p.price[at], bar: barOf(p, at), at })); };
   const page = (title, body, script = '') => ({ type: 'text/html; charset=utf-8', body: `<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="_csrf" content="${s.signedIn ? 'in' : 'out'}"><title>${title}</title></head><body><h1>${title}</h1>${body}<script>${script}</script></body></html>` });
   const js = (b, status = 200) => ({ status, type: 'application/json', body: JSON.stringify(b) });
@@ -42,7 +48,7 @@ export function stores() {
   const SHOPS = {
     shufersal(m, path, q, body) {
       const cart = s.carts.shufersal;
-      if (path.endsWith('/search/results')) { const list = /^\d{13}$/.test(q.get('q')) ? byBar('shufersal', q.get('q')) : find('shufersal', q.get('q')); return js({ results: list.map((p) => ({ code: codeOf('shufersal', p), name: p.name, brandName: p.brand, unitDescription: p.unit, price: { value: p.cost }, sellingMethod: { code: p.kg ? 'BY_WEIGHT' : 'BY_UNIT' }, weightIncrement: p.kg ? 100 : 0, allCategoryCodes: p.kg ? ['A04'] : [], stock: { stockLevelStatus: { code: s.soldOut.has(p.name) ? 'outOfStock' : 'inStock' } }, baseProductImageSmall: '', cartStatus: { inCart: cart.has(codeOf('shufersal', p)), qty: cart.get(codeOf('shufersal', p)) ?? 0 } })) }); }
+      if (path.endsWith('/search/results')) { const list = /^\d{13}$/.test(q.get('q')) ? byBar('shufersal', q.get('q')) : find('shufersal', q.get('q')); return js({ results: list.map((p) => ({ code: codeOf('shufersal', p), name: p.name, brandName: p.brand, unitDescription: p.unit, price: { value: p.cost }, sellingMethod: { code: p.kg ? 'BY_WEIGHT' : 'BY_UNIT' }, weightIncrement: p.kg ? 100 : 0, allCategoryCodes: p.kg ? ['A04'] : p.shelf ? ['A22'] : [], stock: { stockLevelStatus: { code: s.soldOut.has(p.name) ? 'outOfStock' : 'inStock' } }, baseProductImageSmall: '', cartStatus: { inCart: cart.has(codeOf('shufersal', p)), qty: cart.get(codeOf('shufersal', p)) ?? 0 } })) }); }
       if (path.endsWith('/my-account')) return s.signedIn ? page('החשבון שלי', '') : { status: 302, location: '/online/he/login' };
       if (path.endsWith('/login')) { if (m === 'POST') { s.signedIn = true; return { status: 302, location: '/online/he/' }; } return page('כניסה', '<form method="post" action="/online/he/login"><button id="enter">כניסה לבדיקה</button></form>'); }
       if (path.endsWith('/cart/add')) { if (!s.signedIn) return { status: 403, type: 'text/html', body: 'Forbidden' }; const b = JSON.parse(body); if (!s.drop.has(b.productCode)) cart.set(b.productCode, b.qty); return { type: 'text/html; charset=utf-8', body: [...cart].map(([c, n]) => `<div data-entry-qty="${n}" data-product-code="${c}"></div>`).join('') }; }
@@ -50,7 +56,7 @@ export function stores() {
       return page('שופרסל לבדיקה', '');
     },
     ramilevy(m, path, q, body) {
-      if (path === '/api/catalog') { const b = JSON.parse(body), list = /^\d{13}$/.test(b.q) ? byBar('ramilevy', b.q) : find('ramilevy', b.q); return js({ data: list.map((p) => ({ id: +codeOf('ramilevy', p), name: p.name, barcode: p.bar ? +p.bar : 26804, gs: { BrandName: p.brand, Net_Content: { text: p.unit } }, price: { price: p.cost }, prop: p.kg ? { by_kilo: 1 } : {}, multiplication: p.kg ? .5 : 1, group: p.kg ? { name: 'ירקות' } : {}, available_in: s.soldOut.has(p.name) ? [] : [331] })) }); }
+      if (path === '/api/catalog') { const b = JSON.parse(body), list = /^\d{13}$/.test(b.q) ? byBar('ramilevy', b.q) : find('ramilevy', b.q); return js({ data: list.map((p) => ({ id: +codeOf('ramilevy', p), name: p.name, barcode: p.bar ? +p.bar : 26804, gs: { BrandName: p.brand, Net_Content: { text: p.unit } }, price: { price: p.cost }, prop: p.kg ? { by_kilo: 1 } : {}, multiplication: p.kg ? .5 : 1, group: p.kg ? { name: 'ירקות' } : p.shelf ? { name: 'משקאות' } : {}, available_in: s.soldOut.has(p.name) ? [] : [331] })) }); }
       if (path === '/api/v2/cart') { const b = JSON.parse(body); if (!s.drop.has(String(b.id))) s.carts.ramilevy.set(String(b.id), b.amount); return js({ ok: true }); }
       if (path === '/api/v2/cart/items') return js([...s.carts.ramilevy].map(([id, n]) => { const p = LIST.find((x) => codeOf('ramilevy', x) === id); return [id, n, p?.name ?? 'מוצר ישן', s.raised[p?.name] ?? p?.price[1] ?? 10, p?.kg ? 1 : 0]; }));
       if (path === '/api/v2/cart/fee') return js({ fee: s.fee, odd: s.oddTotal });
