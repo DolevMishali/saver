@@ -14,8 +14,9 @@
 
     // הסניף שהדף עצמו עובד מולו עכשיו. בחירת כתובת או איסוף באתר מחליפה אותו, ואיתו את המחירים.
     const branchNow = () => performance.getEntriesByType('resource').map((e) => e.name.split(ROOT)[1]?.match(/^\d+/)?.[0]).filter(Boolean).at(-1) ?? branch;
+    /** @param {string} path @param {{ query?: object, body?: object, patch?: boolean }} [options] */
     async function call(path, { query = {}, body, patch } = {}, again = true) {
-      const r = await ask(`${ROOT}${branchNow()}${path}?${new URLSearchParams({ appId: 4, ...query })}`, {
+      const r = await ask(`${ROOT}${branchNow()}${path}?${new URLSearchParams({ appId: '4', ...query })}`, {
         credentials: 'include', headers: { accept: 'application/json, text/plain, */*', ...(body && { 'content-type': 'application/json' }), ...(patch && { 'X-HTTP-Method-Override': 'PATCH' }) },   // כך ה-API של הפלטפורמה מקבל עדכון של סל
         ...(body && { method: 'POST', body: JSON.stringify(body) })
       });

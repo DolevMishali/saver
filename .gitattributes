@@ -1,0 +1,5 @@
+# אותם סופי שורה בכל מחשב. בלי זה git ב-Windows ממיר ל-CRLF, והבדיקות שקוראות קבצים נכשלות.
+* text=auto eol=lf
+*.png binary
+*.woff2 binary
+*.onnx binary

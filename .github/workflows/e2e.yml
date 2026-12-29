@@ -25,7 +25,7 @@ jobs:
       - name: build this version, 0.9.2 for the upgrade, and the stand-ins
         run: |
           node android/build-assets.mjs && node android/get-models.mjs
-          GITHUB_RUN_NUMBER=1100 gradle -p android assembleDebug --no-daemon -q && cp android/app/build/outputs/apk/debug/Saver.apk new.apk
+          gradle -p android assembleDebug --no-daemon -q && cp android/app/build/outputs/apk/debug/Saver.apk new.apk
           git worktree add -q /tmp/old 89f8cc5 && node /tmp/old/android/build-assets.mjs && GITHUB_RUN_NUMBER=902 gradle -p /tmp/old/android assembleDebug --no-daemon -q && cp /tmp/old/android/app/build/outputs/apk/debug/Saver.apk old.apk
           bash test/e2e/fakes/build.sh fakes.apk
       - run: sudo chmod 666 /dev/kvm
