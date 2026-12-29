@@ -23,8 +23,8 @@ function world(shelves, { prefs = {}, saved = {}, shops = {} } = {}) {
     search: async (q) => { w.asked.push([id, q]); return structuredClone(typeof shelf === 'function' ? await shelf(q) : shelf.filter(has(q))); },
     needsLogin: false, checkoutUrl: 'https://example.com', openCheckout: () => { throw new Error('אסור: המנוע פתח את דף התשלום'); },
     loggedIn: async () => w.loggedIn,
-    cart: async () => ({ items: [...w.carts[id]].map(([code, qty]) => ({ code, qty })) }),
-    add: async (code, method, qty) => { w.sent.push([id, code, qty]); if (w.refuse === code) throw Sal.site.fail('האתר סירב', { kind: 'refused' }); w.carts[id].set(code, qty); if (w.lost === code) throw Sal.site.fail('האתר לא ענה', { kind: 'timeout' }); return { items: [...w.carts[id]].map(([code, qty]) => ({ code, qty })) }; },
+    cart: async () => { if (w.unread && w.sent.length) throw Sal.site.fail('הסל לא נקרא', { kind: 'net' }); return { items: [...w.carts[id]].map(([code, qty]) => ({ code, qty })) }; },
+    add: async (code, method, qty) => { w.sent.push([id, code, qty]); if (w.refuse === code) throw Sal.site.fail('האתר סירב', { kind: 'refused' }); w.carts[id].set(code, w.limit?.[code] ?? qty); if (w.limit?.[code]) throw Sal.site.fail('האתר עדכן כמות', { kind: 'qty', asked: qty, got: w.limit[code] }); if (w.lost === code) throw Sal.site.fail('האתר לא ענה', { kind: 'timeout' }); return { items: [...w.carts[id]].map(([code, qty]) => ({ code, qty })) }; },
     byBarcode: async (b) => structuredClone(typeof shelf === 'function' ? [] : shelf.filter((p) => p.barcode === b))
   }]));
   w.chain = (id) => chains[id];
@@ -407,4 +407,31 @@ test('מילוי: האתר לא ענה, אבל המוצר מופיע בסל אח
   w.lost = w.fill.plan('א')[0].r.pick.code;   // הראשון שנשלח. התשובה על השני כבר מראה את שניהם
   const r = await w.run('א');
   assert.deepEqual([r.good.length, r.failed.length], [2, 0]);
+});
+
+test('מילוי: האתר לא ענה על המוצר האחרון, אבל הוסיף אותו: הסל נקרא שוב, והוא נחשב', async () => {
+  const w = await filled({ א: basics() }, 'מלח, אורז'), last = w.fill.plan('א').at(-1).r;
+  w.lost = last.pick.code;
+  const r = await w.run('א');
+  assert.deepEqual([r.good.length, r.failed.length], [2, 0]);
+  w.list.remove(w.state.items.find((e) => e.rows.א === last));
+  assert.match(w.fill.leftovers()[0].text, /עדיין בסל באתר א/);
+});
+
+test('מילוי: האתר לא ענה, וגם הסל לא נקרא: לא טוענים שנכנס, והרישום נשאר', async () => {
+  const w = await filled({ א: basics() }, 'מלח, אורז'), last = w.fill.plan('א').at(-1).r;
+  Object.assign(w, { lost: last.pick.code, unread: true });
+  const r = await w.run('א');
+  assert.deepEqual([r.good.length, r.failed.length], [1, 1]);
+  assert.deepEqual(Object.keys(w.saved['cart:א']).sort(), ['1', '2']);
+  w.list.remove(w.state.items.find((e) => e.rows.א === last));
+  assert.match(w.fill.leftovers()[0].text, /כדאי לבדוק שם/);
+});
+
+test('מילוי: האתר הכניס כמות אחרת מהמוצר האחרון: הרישום לא נמחק', async () => {
+  const w = await filled({ א: basics() }, '5 מלח'), { code } = w.fill.plan('א')[0].r.pick;
+  w.limit = { [code]: 2 };
+  const r = await w.run('א');
+  assert.equal(r.failed.length, 1);
+  assert.equal(w.saved['cart:א'][code]?.qty, 2);
 });

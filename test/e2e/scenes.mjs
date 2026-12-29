@@ -421,4 +421,8 @@ SCENES['סל, שופרסל: הסל באתר לא נקרא: אומרים מה ה�
 SCENES['סל, שופרסל: האתר הכניס מוצר אבל התשובה אבדה: הוא לא נחשב חסר ולא נכנס פעמיים'] = async (p, h) => {
   await only(p, h, 'shufersal'); p.net.lost.add(idOf('shufersal', "קוטג' 5%")); await h.list(BASIC); await refill(p, h, 'shufersal'); const t = await h.text(); assert.match(t, /הסל מוכן/); assert.match(t, /3 מוצרים מחכים/); assert.equal(bag(p, 'shufersal').get(idOf('shufersal', "קוטג' 5%")), 1);
 };
+SCENES['סל, שופרסל: התשובה על המוצר האחרון אבדה: הוא נחשב, והאזהרה עליו נשארת'] = async (p, h) => {
+  await only(p, h, 'shufersal'); p.net.lost.add(idOf('shufersal', MILK)); await h.list(BASIC); await refill(p, h, 'shufersal'); const t = await h.text(); assert.match(t, /הסל מוכן/); assert.match(t, /3 מוצרים מחכים/);
+  await again(h); await leave(p, h, 'חלב'); await h.until('ולא ברשימה: חלב 3% קרטון');
+};
 export { barcode, idOf, sleep, ROOT };

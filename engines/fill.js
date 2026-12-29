@@ -218,6 +218,7 @@
 
     async function addAll(id, todo, site, watch) {
       const book = books[id], gone = [], held = [], failed = [], began = Date.now();
+      let current = true;   // האם site נקרא אחרי השליחה האחרונה שיכלה לשנות את הסל
       Sal.log.step('fill', { kind: 'start', store: id, count: todo.length });
       for (const [i, { e, r }] of todo.entries()) {
         if (watch.halted()) {
@@ -238,7 +239,8 @@
         try {
           const now = await chain(id).add(code, r.method, r.qty);
           G.done(book, code);
-          if (now?.items) site = new Map(now.items.map((x) => [x.code, x.qty]));
+          current = !!now?.items;
+          if (current) site = new Map(now.items.map((x) => [x.code, x.qty]));
           Object.assign(r, { sent: `${code}|${r.method}|${r.qty}`, sentAt: Date.now() });
           watch.item(i, 'in');
           await keep(id);
@@ -246,15 +248,17 @@
         } catch (x) {
           // האתר סירב: לא נכנס. שינה את הכמות: נכנס, אבל אחרת. לא ענה: אי אפשר לדעת, והרישום נשאר לא סגור עד שקוראים את הסל
           const kind = x.info?.kind;
+          if (kind === 'qty' || UNKNOWN.includes(kind)) current = false;
           if (kind === 'qty') G.done(book, code, x.info.got); else if (!UNKNOWN.includes(kind)) undo();
           keep(id);
           failed.push({ e, r, why: x.message, fault: Sal.log.fault('fill', { store: id, item: { q: e.item.query, name: r.pick.name, code }, error: x, asked: r.qty, byWeight: kg(r) || null, place: i + 1, ms: Date.now() - t0 }) });
           watch.item(i, 'fail');
         }
       }
+      // סל שנקרא לפני השליחה האחרונה לא יודע עליה, ולכן קוראים שוב. לא נקרא: הרישום נשאר, ולא טוענים שנכנס
+      if (!current) site = await readCart(id);
+      else if (site) { G.see(book, site); keep(id); }
       if (site) {   // האתר לא ענה, אבל המוצר בסל שהוא החזיר אחר כך: הוא נכנס
-        G.see(book, site);
-        keep(id);
         for (const f of [...failed]) if (G.inside(book, f.r, true)) failed.splice(failed.indexOf(f), 1);
       }
       Sal.log.step('fill', { kind: 'end', store: id, count: todo.length, failed: failed.length, ms: Date.now() - began });
