@@ -40,6 +40,7 @@ async function swap(p, h, q, shop, name, brand = '') {
   await h.ready(); await line(p, q, shop); await h.until(() => p.ui(ROOT + `const b=${item};if(b)return true;const o=[...(${li}?.querySelectorAll('button')??[])].find((b)=>b.textContent==='מוצר אחר');if(o)o.click();return false`)); await p.ui(ROOT + `${item}.click()`);
 }
 const pack = async (p, h, brand) => { await h.until('בחרו אריזה אחת'); await p.ui(ROOT + `[...root.querySelectorAll('.list .chip')].find((b)=>b.textContent.includes('1 ליטר')&&b.textContent.includes(${JSON.stringify(brand)})).click()`); await h.ready(); };
+const later = (p) => p.ui('const now=Date.now.bind(Date);Date.now=()=>now()+180000');
 const KIWI = 'קיוו', PITAYA = 'פיטא', TUNA = 'טונ';   // המפתחות שבהם נשמרת בחירה (core/text.js)
 
 export const SCENES = {
@@ -231,6 +232,43 @@ export const SCENES = {
     p.net.packed = true; const cat = { name: 'טונה לחתול', brand: 'לה קט', unit: '85 גרם', method: 'BY_UNIT', price: 4.4, barcode: barcode('טונה לחתול'), code: idOf('ramilevy', 'טונה לחתול'), query: 'טונה' };
     await p.seed({ 'sal:picks:ramilevy': JSON.stringify({ [TUNA]: cat }) }); await p.kill(); await p.start();
     await h.list('טונה'); assert.match(await h.row('טונה'), /טונה בשמן זית.*שופרסל1 · 7\.90 ₪רמי לוי1 · 7\.50/);
+  },
+  // ---- בדיקה חוזרת לפני המילוי. later: עברו שלוש דקות מאז החיפוש ----
+  async 'מחיר עלה מאז החיפוש, גם בפחות מעשירית: הסכום לפני ואחרי מוצג לפני שמשהו נכנס לסל'(p, h) {
+    await h.list(BASIC); p.net.moved.ramilevy = { "קוטג' 5%": 6.1 }; await later(p); await fill(p, h, 'רמי לוי'); await h.until('הסל עלה מ-40.50 ₪ ל-40.80 ₪'); await p.shot('50-news-price');
+    assert.match(await h.text(), /קוטג' 5%5\.80 ₪, ועכשיו 6\.10 ₪/); assert.equal(p.net.carts.ramilevy.size, 0);
+    await h.click('להמשיך ברמי לוי'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(p.net.carts.ramilevy.size, 3);
+  },
+  async 'שום דבר לא השתנה, או שהחיפוש היה עכשיו: ממלאים ישר, ובלי חיפוש מיותר'(p, h) {
+    await h.list(BASIC); const n = p.net.calls('ramilevy', /catalog/); await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(p.net.calls('ramilevy', /catalog/), n);
+    await h.click('שכחתי משהו'); await h.ready(); await later(p); await h.click('השוואת מחירים'); await h.offer('רמי לוי', 'סל ברמי לוי'); await h.until('הסל מוכן'); assert.equal(p.net.calls('ramilevy', /catalog/), n);   // הכול כבר בסל, ואין מה לבדוק
+  },
+  async 'מוצר אזל מאז החיפוש: נאמר לפני המילוי, ואחריו שואלים רק עליו'(p, h) {
+    await h.list(BASIC); p.net.soldOut.add("קוטג' 5%"); await later(p); await fill(p, h, 'רמי לוי'); await h.until('מוצר אחד כבר לא זמין'); assert.match(await h.text(), /קוטג' 5%אזל/); assert.equal(p.net.carts.ramilevy.size, 0); await p.shot('51-news-gone');
+    await h.click('לבדיקת מה שחסר'); await h.until('1 מתוך 1 לבדיקה'); await h.click('לדלג'); await h.until('למלא סל ברמי לוי'); await h.click('למלא סל ברמי לוי'); await h.until('הסל התמלא חלקית'); assert.equal(p.net.carts.ramilevy.size, 2);
+  },
+  async 'הסניף התחלף מאז החיפוש: אומרים איזה סניף, לפני המילוי'(p, h) {
+    await h.list(BASIC); p.net.branch = 412; await later(p); await p.page('ramilevy', "window.$nuxt.$store.getters['cart/getStoreId']=412"); await fill(p, h, 'רמי לוי'); await h.until('הסניף התחלף: 331, ועכשיו 412'); assert.equal(p.net.carts.ramilevy.size, 0);
+    await h.click('להמשיך ברמי לוי'); await cards(p, h); await h.until('הסל מוכן');
+  },
+  async 'האתר לא ענה בבדיקה החוזרת: המוצרים נשארים, ואפשר לנסות שוב או להמשיך לפי המחיר הקודם'(p, h) {
+    await h.list(BASIC); await later(p); p.net.noSearch = true; await fill(p, h, 'רמי לוי'); await h.until('לא הצלחתי לבדוק שוב'); assert.match(await h.text(), /לא נבדקו שוב: .*קוטג'/); assert.equal(p.net.carts.ramilevy.size, 0); await p.shot('52-news-missed');
+    p.net.noSearch = false; await h.click('לבדוק שוב'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(p.net.carts.ramilevy.size, 3);
+  },
+  async 'האתר לא ענה, וממשיכים לפי המחיר הקודם: כל המוצרים עדיין ברשימה ונכנסים'(p, h) {
+    await h.list(BASIC); await later(p); p.net.noSearch = true; await fill(p, h, 'רמי לוי'); await h.until('לא הצלחתי לבדוק שוב'); await h.click('להמשיך לפי המחיר הקודם'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(p.net.carts.ramilevy.size, 3);
+  },
+  async 'הרשת הזולה התחלפה: מאמתים גם את השנייה, ושואלים איפה למלא'(p, h) {
+    await h.list(BASIC); p.net.moved.ramilevy = { 'ביצים L': 15.9 }; await later(p); await fill(p, h, 'רמי לוי'); await h.until('עכשיו שופרסל זול ב-2.50 ₪'); const t = await h.text(); assert.match(t, /הסל עלה מ-40\.50 ₪ ל-44\.50 ₪/); assert.match(t, /כולל משלוח\. איפה למלא\?/); await p.shot('53-news-flip');
+    assert.equal(p.net.carts.ramilevy.size, 0); p.net.signedIn = true; await h.click('למלא בשופרסל'); await cards(p, h); await h.until('הסל מוכן'); assert.equal(p.net.carts.ramilevy.size, 0); assert.equal(p.net.carts.shufersal.size, 3);
+  },
+  async 'תקלה באמצע הבדיקה: לא מציעים לעבור רשת עד שהכול אומת, ואחרי ניסיון נוסף כן'(p, h) {
+    await h.list(BASIC); p.net.moved.ramilevy = { 'ביצים L': 15.9 }; p.net.noSearch = 'קוטג'; await later(p); await fill(p, h, 'רמי לוי'); await h.until('לא נבדקו שוב: קוטג'); assert.match(await h.text(), /הסל עלה מ-40\.50/); assert.doesNotMatch(await h.text(), /עכשיו שופרסל זול/);
+    p.net.noSearch = false; await h.click('לבדוק שוב'); await h.until('עכשיו שופרסל זול ב-2.50 ₪'); assert.equal(p.net.carts.ramilevy.size, 0);
+  },
+  async 'מחיר שהשתנה אחרי הכניסה לחשבון: מוצג גם כשהחיפוש היה עכשיו'(p, h) {
+    await h.list(BASIC); p.net.moved.shufersal = { "קוטג' 5%": 6.2 }; await fill(p, h, 'שופרסל'); await cards(p, h); await h.until('נכנסים פעם אחת לשופרסל'); await h.click('כניסה באתר שופרסל'); await h.until(() => p.page('shufersal', "return !!document.getElementById('enter')")); await p.signIn();
+    await h.until('הסל עלה מ-42.00 ₪ ל-42.30 ₪'); assert.equal(p.net.carts.shufersal.size, 0);
   },
   // ---- החלפה למוצר אחר (p.net.swap) ----
   async 'חלב הוחלף במטרנה ברשת אחת: כל השורה עוברת למטרנה, גם האפשרויות וגם הרשת השנייה, ו"חלב" הבא הוא שוב חלב'(p, h) {

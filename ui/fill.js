@@ -1,13 +1,10 @@
-// מילוי הסל: בדיקת חיבור, קריאת הסל מהאתר, הוספה של כל מוצר ומסך הסיום. הרישום של מה שהכנסנו: core/ledger.js.
+// מילוי הסל: בדיקת חיבור, קריאת הסל מהאתר, בדיקה חוזרת (ui/recheck.js), הוספה של כל מוצר ומסך הסיום. הרישום של מה שהכנסנו: core/ledger.js.
 // שום דבר כאן לא לוחץ על הזמנה או תשלום.
 (() => {
   const Sal = globalThis.Sal;
   Sal.parts ??= {};
   const { h, money, bill, icon, picture, heading, TICK } = Sal.ui,
-    { rank, quantity } = Sal.matcher,
-    { decide } = Sal.review;
-  const G = Sal.ledger,
-    R = Sal.request;
+    G = Sal.ledger;
   Sal.parts.fill = (desk) => {
     const {
       app,
@@ -20,21 +17,19 @@
       home,
       say,
       paint,
-      settle,
       start,
       check,
-      toCheck,
       waits,
       loading,
       rowsOf,
-      lane,
-      byCode,
-      policyOf,
       learn,
       report,
       kg,
       weight,
-      loginSheet
+      loginSheet,
+      beforeFill,
+      showNews,
+      forgetChecks
     } = desk;
 
     const skippedIn = (id) => desk.items.filter((e) => e.rows[id]?.skip);
@@ -263,6 +258,16 @@
         home();
         return;
       }
+      now.textContent = 'בודק שוב מחירים ומלאי…';
+      const news = await beforeFill(id, { skip: (r) => G.inside(b, r, !!site), halted: () => stopped });
+      if (stopped) {
+        home();
+        return;
+      }
+      if (news) {
+        showNews(id, news);
+        return;
+      }
       if (site) {
         // מה שהמשתמש שינה באתר מאז החיפוש: שואלים לפני שדורסים
         for (const { r } of todo) r.pick.inCart = site.get(r.pick.code) ?? null;
@@ -361,75 +366,10 @@
       finish(id, good, failed, gone);
     }
 
-    // החיפוש נעשה כאורח. אחרי הכניסה בודקים שוב מחיר, מלאי ומה כבר בסל של החשבון, כדי לא לדרוס בשקט כמות שכבר יש שם.
-    async function entered(id) {
-      const todo = desk.items
-        .filter((e) => e.rows[id]?.on)
-        .reverse()
-        .map((e) => ({ e, r: e.rows[id] }));
-      const was0 = new Map(todo.map(({ r }) => [r, r.pick.price]));
-      todo.forEach(({ r }) => {
-        r.busy = true;
-      });
-      paint();
-      await Promise.all(
-        todo.map(({ e, r }) =>
-          lane(id, async () => {
-            const found = await chain(id)
-                .search(r.search)
-                .catch((x) => {
-                  Sal.log.fault('search', { store: id, item: e.item.query, error: x, signedIn: true });
-                  return [];
-                }),
-              was = r.pick;
-            let p = found.find((o) => o.code === was.code && (r.chosen || r.own || R.suits(e.item.query, o) !== false));
-            if (!p && found.length && was.barcode) {
-              desk.forgetCode(id, was.barcode);
-              const o = await byCode(id, was.barcode);
-              if (o?.code === was.code) p = o;
-            } // נבחר לפי ברקוד, ולא מופיע בחיפוש לפי שם
-            if (p && (p.price !== was.price || p.inCart != null || !p.inStock))
-              Sal.log.step('fill', {
-                kind: 'changed',
-                store: id,
-                inCart: p.inCart,
-                inStock: p.inStock,
-                priceMoved: p.price !== was.price
-              });
-            if (p?.inStock) {
-              r.was = was0.get(r);
-              Object.assign(r.pick, { price: p.price, inCart: p.inCart });
-            } else if (found.length) {
-              // אזל או נעלם בחשבון: אותה מדיניות תחליף כמו בחיפוש רגיל
-              const options = rank({ ...e.item, query: R.fresh(e.item.query) ? e.item.query : r.search }, found, {
-                cheap: desk.cheapest,
-                remembered: was.code,
-                own: r.chosen || r.own ? was.code : null,
-                prefs: desk.prefs,
-                intent: e.item.query
-              });
-              const d = decide(options, { known: { ...was }, policy: policyOf(e.item.query) });
-              Object.assign(
-                r,
-                { options, chosen: false, okay: null, was: null },
-                d,
-                d.pick && d.pick.code !== was.code ? quantity(e.item, d.pick) : {}
-              );
-            } else {
-              r.error = 'לא ניתן לאמת את המוצר אחרי ההתחברות. נסו שוב.';
-              r.pick = null;
-              r.options = [];
-            }
-            r.checkedAt = Date.now();
-            r.busy = false;
-          })
-        )
-      );
-      settle();
-      if (desk.screen !== 'home' || desk.sheetOpen) return;
-      const list = toCheck(id);
-      if (list.length) check(id, list, false);
-      else fill(id);
+    // החיפוש נעשה כאורח. אחרי הכניסה הכול נבדק שוב לפני המילוי, כדי לא לדרוס בשקט כמות או מחיר שהשתנו בחשבון.
+    function entered(id) {
+      forgetChecks(id);
+      if (desk.screen === 'home' && !desk.sheetOpen) fill(id);
     }
 
     function finish(id, good, failed, gone) {

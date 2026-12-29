@@ -276,7 +276,7 @@ const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), m
 assert.equal(manifest.version, globalThis.Sal.version); assert.ok(file('android/app/build.gradle').includes(`versionName '${globalThis.Sal.version}'`));
 assert.ok(+(file('android/app/build.gradle').match(/versionCode (\d+)/)?.[1] ?? 0) > 1104, 'versionCode חייב להיות מספר מפורש, גבוה מ-1104 שכבר מותקנת בטלפון');
 for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_scripts[0].js)], ['app.html', file('app.html')], ['build-assets', file('android/build-assets.mjs')], ['demo', file('demo/build.mjs')]]) {
-  const at = ['core/text.js', 'core/log.js', 'core/trace.js', 'core/ranges.js', 'core/request.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'ui/compare.js', 'ui/login.js', 'ui/recipe.js', 'ui/fill.js', 'panel.js'].map((f) => text.lastIndexOf(f));
+  const at = ['core/text.js', 'core/log.js', 'core/trace.js', 'core/ranges.js', 'core/request.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'ui/compare.js', 'ui/login.js', 'ui/recipe.js', 'ui/recheck.js', 'ui/fill.js', 'panel.js'].map((f) => text.lastIndexOf(f));
   assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), name);
 }
 // ---- 0.9.0: הקלטה ----
@@ -390,7 +390,7 @@ for (const t of ['האתר עדכן לכמות 2.5 במקום 3', 'פג תוקף
 }
 assert.deepEqual([['', ''], ['<iframe src="/_Incapsula_Resource">', ''], ['<p>Access Denied</p>', ''], ['<p>שלום</p>', '/online/he/login'], [`<p>captcha</p>${'x'.repeat(50000)}`, '']].map((x) => site.look(...x)), ['blank', 'bot', 'denied', 'login', 'other']);
 // כל catch כותב ליומן, או מסביר בהערה למה לא
-for (const f of ['panel.js', 'chains/native.js', 'chains/remote.js', 'chains/shufersal.js', 'chains/ramilevy.js', 'core/recorder.js', 'core/live.js', 'ui/voice.js', 'ui/photo.js', 'ui/settings.js', 'ui/report.js', 'ui/compare.js', 'ui/login.js', 'ui/recipe.js', 'ui/fill.js']) assert.ok(!/catch\s*(?:\(\w+\))?\s*\{\s*\}/.test(file(f)), f);
+for (const f of ['panel.js', 'chains/native.js', 'chains/remote.js', 'chains/shufersal.js', 'chains/ramilevy.js', 'core/recorder.js', 'core/live.js', 'ui/voice.js', 'ui/photo.js', 'ui/settings.js', 'ui/report.js', 'ui/compare.js', 'ui/login.js', 'ui/recipe.js', 'ui/recheck.js', 'ui/fill.js']) assert.ok(!/catch\s*(?:\(\w+\))?\s*\{\s*\}/.test(file(f)), f);
 // ---- 0.11.0: ברקוד ----
 const B = globalThis.Sal.barcode, A = globalThis.Sal.align;
 for (const [value, want] of [[7290004127329, '7290004127329'], ['07290004127329', '7290004127329'], ['012345678905', '0012345678905'], ['96385074', '0000096385074'],
@@ -605,6 +605,19 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   assert.doesNotMatch(T.product(P('a', '<script>x</script> a@b.co 0501234567', 1, 'BY_UNIT', '')), /script|a@b|0501234567/);
   const full = L.report({ text: 'הקיווי לא בסכום', focus: T.item(x) }); assert.ok(full.indexOf('קיווי ארוז') < full.indexOf('תקלות ביומן')); assert.doesNotMatch(L.report({ text: 'x' }), /קיווי ארוז/); assert.ok(L.report({ text: 'ארוך '.repeat(500), focus: many, list: Array.from({ length: 900 }, () => 'חלב') }).length <= 9000); assert.match(L.report({ text: 'ארוך '.repeat(500), focus: many, list: Array.from({ length: 900 }, () => 'חלב') }), /נחתך כאן/);
   L.mark('compare', ['א']); L.mark('compare', ['ב']); L.mark('fill', ['ג']); assert.deepEqual(L.marks.map((m) => m.lines[0]), ['ג', 'ב']); const { undo } = L.clear(); assert.equal(L.marks.length, 0); undo(); assert.equal(L.marks.length, 2); L.clear();
+}
+// מה השתנה בין החיפוש למילוי (changes ב-core/review.js)
+{
+  const { noted, changes } = globalThis.Sal.review, base = (price, x = {}) => ({ code: 'a', name: 'קפה', price, method: 'BY_UNIT', inStock: true, branch: '331', ...x }), on = (pick, x = {}) => ({ on: true, pick, qty: 2, method: pick.method, ...x });
+  const was = noted(on(base(60))), after = (row, missed = false) => changes([{ was, row, missed }]);
+  assert.equal(after(on(base(60))).any, false);
+  const small = after(on(base(60.01))); assert.equal(small.any, true); assert.deepEqual([small.before, small.after], [120, 120.02]);   // גם אגורה
+  assert.deepEqual(after(on(base(65.9))).lines, [{ kind: 'price', name: 'קפה', text: '60.00 ₪, ועכשיו 65.90 ₪' }]);
+  const gone = after({ on: false, pick: base(60, { inStock: false }), qty: 2, method: 'BY_UNIT' }); assert.equal(gone.open, 1); assert.equal(gone.after, 0);
+  assert.equal(after({ on: false, pick: null, skip: 'policy' }).open, 0);
+  const swap = after(on(base(50, { code: 'b', name: 'קפה אחר' }))); assert.equal(swap.lines[0].kind, 'swap'); assert.equal(swap.open, 0); assert.match(swap.lines[0].text, /קפה אחר/);
+  assert.deepEqual(after(on(base(60, { branch: '412' }))).branch, { from: '331', to: '412' }); assert.equal(after(on(base(60, { branch: undefined }))).branch, null);
+  const silent = after(on(base(60)), true); assert.deepEqual(silent.missed, ['קפה']); assert.equal(silent.lines.length, 0); assert.equal(silent.after, 120);   // תקלה היא לא "אזל"
 }
 // הרישום של מה שהכנסנו לסל (core/ledger.js)
 {

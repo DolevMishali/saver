@@ -849,10 +849,11 @@
     addItems(list) { const undo = put(list); if (ui) ui.list.scrollTop = 0; say(list.length === 1 ? 'מוצר אחד נוסף לרשימה' : `${list.length} מוצרים נוספו לרשימה`, undo); },
     write() { ui?.input.focus(); }, usual: () => [...Object.keys(often), ...items.map((e) => e.item.query), ...(last ?? []).map((x) => x.item.query)],
     view, sheet, home, fill: (id) => fill(id), say, app, paint, start, check, shareList, level, sigOf, priceIssue, openIn, loading, rowsOf, weight, about,
-    books, book, noted, lane, lookup, byCode, put, policyOf, learn, settle, chain, ready, shopInfo, choose, change, edit, search, accept, otherList, policyChips, question, waits, toCheck, costText, amount, status, asText, perUnit: Sal.basket.perUnit, kg,
+    books, book, noted, lane, lookup, put, policyOf, learn, settle, chain, ready, shopInfo, choose, change, edit, search, accept, otherList, policyChips, question, waits, toCheck, costText, amount, status, asText, perUnit: Sal.basket.perUnit, kg,
     rule: (e) => policyOf(e.item.query),
     setStores, setCheap, setPrefs, countMemory, forget, clearList, wipe, root, store, info,
-    setCurrent(id) { cur = id; store.set('cur', id); }, toTop() { ui.list.scrollTop = 0; }, forgetCode(id, barcode) { codes.delete(`${id}|${barcode}`); }, loginSheet: (id, how) => loginSheet(id, how),
+    setCurrent(id) { cur = id; store.set('cur', id); }, toTop() { ui.list.scrollTop = 0; }, loginSheet: (id, how) => loginSheet(id, how), quotes: () => quotes(),
+    beforeFill: (id, options) => beforeFill(id, options), showNews: (id, news) => showNews(id, news), forgetChecks: (id) => forgetChecks(id),
     // הסל התמלא: הרשימה הזו היא "הקנייה הקודמת", והמוצרים שלה עולים בהוספה המהירה
     bought(queries) { for (const q of queries) often[q] = (often[q] ?? 0) + 1; last = snapshot(); store.set('often', often); store.set('last', last); },
     get ui() { return ui; }, get sheetOpen() { return !!closeSheet; },
@@ -862,7 +863,8 @@
 
   // המסכים הגדולים, כל אחד בקובץ משלו ב-ui
   const { levelOf, costsOf, near, likeText, quotes, traced, showCompare, redraw } = Sal.parts.compare(desk);
-  const { loginSheet } = Sal.parts.login(desk), { recipe } = Sal.parts.recipe(desk), { fill, untouched, stayLine } = Sal.parts.fill(desk);
+  const { loginSheet } = Sal.parts.login(desk), { recipe } = Sal.parts.recipe(desk);
+  const { beforeFill, showNews, forgetChecks } = Sal.parts.recheck(desk), { fill, untouched, stayLine } = Sal.parts.fill(desk);
 
   // ---- התחלה ----
   let pendingLink = null;
