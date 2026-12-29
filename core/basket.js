@@ -30,11 +30,12 @@
     const b = site ? { products: site.products, delivery: site.delivery, total: site.total } : { products: sum, delivery, total: delivery == null ? null : +(sum + delivery).toFixed(2) };
     return { ...b, site: !!site, big: b.total ?? b.products, label: b.total == null ? partial ? 'סכום חלקי, לפני משלוח' : 'מוצרים בלבד, לפני משלוח' : partial ? 'סכום חלקי, כולל משלוח' : site ? 'סך הכול לתשלום בסל באתר' : 'סך הכול משוער, כולל משלוח' };
   }
+  // known: קודים שכבר אמרנו עליהם משהו אחר (core/ledger.js).
   // מה שונה בין הסל באתר למה שהאפליקציה חישבה. rows: מה שמילאנו. site.items: [{ code, name, qty, price }]
-  function differences(rows, site) {
+  function differences(rows, site, known = new Set()) {
     const mine = new Map(rows.map((r) => [String(r.pick.code), r])), prices = [], extra = [], qty = [];
     for (const x of site.items ?? []) {
-      const r = mine.get(String(x.code)); if (!r) { extra.push(x.name || 'מוצר נוסף'); continue; }
+      const r = mine.get(String(x.code)); if (!r) { if (!known.has(String(x.code))) extra.push(x.name || 'מוצר נוסף'); continue; }
       if (x.price != null && r.pick.price != null && Math.abs(x.price - r.pick.price) >= .01) prices.push({ name: r.pick.name, here: r.pick.price, there: x.price });
       if (Math.abs(x.qty - r.qty) > .001) qty.push({ name: r.pick.name, here: r.qty, there: x.qty });
     }

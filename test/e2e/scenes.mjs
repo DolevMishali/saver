@@ -172,8 +172,8 @@ export const SCENES = {
     await h.list('קיווי'); const t = await h.row('קיווי'); assert.match(t, /שופרסל1 ק"ג · 12\.90/); assert.match(t, /רמי לוי1 ק"ג · 9\.90/); assert.doesNotMatch(t, /משקה|נעלי|דרושה בחירה/);
   },
   async 'בחירה שלי במפורש נשארת: מי שבחר משקה קיווי מקבל אותו גם בפעם הבאה ובשתי הרשתות'(p, h) {
-    p.net.shelf = true; await h.list('משקה קיווי'); const drink = { [KIWI]: { name: 'משקה קיווי', brand: 'פריגת', unit: '1.5 ליטר', method: 'BY_UNIT', price: 7.9, barcode: barcode('משקה קיווי'), code: idOf('ramilevy', 'משקה קיווי'), query: 'קיווי', own: true } };
-    await p.seed({ 'sal:picks:ramilevy': JSON.stringify(drink), 'sal:items': '[]' }); await p.kill(); await p.seed({ 'sal:items': '[]' }); await p.start(); await h.list('קיווי');
+    p.net.shelf = true; const drink = { [KIWI]: { name: 'משקה קיווי', brand: 'פריגת', unit: '1.5 ליטר', method: 'BY_UNIT', price: 7.9, barcode: barcode('משקה קיווי'), code: idOf('ramilevy', 'משקה קיווי'), query: 'קיווי', own: true } };
+    await p.seed({ 'sal:picks:ramilevy': JSON.stringify(drink) }); await p.kill(); await p.start(); await h.list('קיווי');
     await h.until(async () => /שופרסל1 · 8\.90/.test(await h.row('קיווי'))); assert.match(await h.row('קיווי'), /רמי לוי1 · 7\.90/);
   },
   async 'רבים שהאתר לא מבין: "אגסים" נמצאים כאגס, ו"בננות אורגניות" שואלות במקום לבחור מעדן'(p, h) {
@@ -185,7 +185,7 @@ export const SCENES = {
   async 'בחירה ישנה שלא ברור אם היא שגויה: שואלים פעם אחת, והתשובה נשמרת'(p, h) {
     p.net.shelf = true; await p.seed({ 'sal:chains': '["shufersal"]', 'sal:picks:shufersal': JSON.stringify({ [PITAYA]: { name: 'פיטאיה מסוכרת', unit: '200 גרם', method: 'BY_UNIT', price: 19.9, code: 'P_1', query: 'פיטאיה' } }) }); await p.kill(); await p.start();
     await h.type('פיטאיה'); await h.until('למה התכוונתם?'); await p.ui(ROOT + "[...root.querySelectorAll('.chip')].find((b)=>b.textContent==='פיטאיה').click()"); await h.until(async () => /29\.90/.test(await h.row('פיטאיה')) && !/דרושה בחירה/.test(await h.row('פיטאיה')));
-    const kept = JSON.parse((await p.storage())['sal:picks:shufersal'])[PITAYA]; assert.equal(kept.own, true); assert.equal(kept.name, 'פיטאיה');
+    const kept = (await p.ui("return JSON.parse(localStorage.getItem('sal:picks:shufersal'))"))[PITAYA]; assert.equal(kept.own, true); assert.equal(kept.name, 'פיטאיה');
   },
   async 'שדרוג מ-0.9.2: הרשימה, הבחירה הזכורה, גודל הכתב והרשתות נשארים'(p, h) {
     if (!p.upgrade) { const { OLD } = await import('./old-0.9.2.mjs'); await p.seed(OLD); await p.kill(); await p.start(); } else await p.upgrade();
@@ -223,5 +223,69 @@ export const SCENES = {
   async 'שלוש רשתות במסך קטן ובכתב גדול מאוד: שום דבר לא נחתך לצד'(p, h) {
     await p.seed({ 'sal:chains': '["shufersal","ramilevy","carrefour"]', 'sal:size': '2' }); await p.kill(); await p.start(); await p.small?.(true); try { await h.list("קוטג' 5%, לחם אחיד, חצי קילו עגבניה"); const ok = () => p.ui(ROOT + "return [...top.querySelectorAll('*')].filter((e)=>e.clientWidth&&e.scrollWidth>e.clientWidth+2&&!e.closest('.quick')&&getComputedStyle(e).overflowX!=='visible').map((e)=>e.className+': '+e.textContent.slice(0,40))"); await p.shot('21-small-list'); if (p.kind !== 'fast') assert.deepEqual(await ok(), []); await h.click('השוואת מחירים'); await h.until('השוואה לפי מוצר'); await p.shot('22-small-compare'); if (p.kind !== 'fast') assert.deepEqual(await ok(), []); await h.click('השוואה לפי מוצר'); await h.until('אותו מוצר בדיוק'); await p.shot('23-small-matrix'); if (p.kind !== 'fast') assert.deepEqual(await ok(), []); } finally { await p.small?.(false); }
   }
+};
+// ---- הסל באתר אחרי שינויים ברשימה. כל מסלול רץ בכל רשת בנפרד ----
+const SHOP = { shufersal: 'שופרסל', ramilevy: 'רמי לוי', carrefour: 'קרפור' }, MILK = 'חלב 3% קרטון', CREAM = 'שמנת מתוקה 38%';
+const bag = (p, shop) => (shop === 'carrefour' ? [...p.net.carts.carrefour.values()].at(-1) : p.net.carts[shop]);
+async function only(p, h, shop) { p.net.signedIn = true; await p.seed({ 'sal:chains': JSON.stringify([shop]) }); await p.kill(); await p.start(); }
+// ממלא ומחכה למסך הסיום. exact: המילוי עצמו, בלי לאשר כרטיסיות
+async function refill(p, h, shop, ask = false) { await h.until(async () => { if (await p.ui(ROOT + "return !!top.querySelector('.offer')")) return true; await h.ready(); await p.ui(ROOT + "if(!top.querySelector('.offer'))root.querySelector('.dock .go')?.click()"); await sleep(150); return false; }); await p.ui(ROOT + "[...top.querySelectorAll('.offer button')].find((b)=>/סל ב/.test(b.textContent)).click()"); if (ask) return; await cards(p, h); await h.until(async () => { await cards(p, h); return /הסל מוכן|הסל התמלא חלקית|הסל לא התמלא/.test(await h.text()); }, 60000); await sleep(250); }
+const again = async (h) => { await h.click('חזרה לרשימה'); await h.until('הרשימה שלי'); };
+const openRow = (p, q) => p.ui(ROOT + `const li=[...root.querySelectorAll('.list ul>li')].find((l)=>l.textContent.includes(${JSON.stringify(q)}));if(!li.querySelector('.more'))li.querySelector('[data-k=row]').click()`);
+async function rewrite(p, h, q, to) { await openRow(p, q); await h.click('עריכה'); await p.ui(ROOT + `root.querySelector('[data-k=edit]').value=${JSON.stringify(to)}`); await h.click('חיפוש'); await sleep(60); await h.ready(); }
+async function leave(p, h, q) { await openRow(p, q); await h.click('הסרה'); await h.until(async () => !(await h.row(q))); }
+// המשתמש משנה את הסל באתר עצמו. ברמי לוי הדף מחזיק עותק משלו
+async function onSite(p, shop, name, qty) {
+  const c = idOf(shop, name), cart = bag(p, shop); if (qty) cart.set(c, qty); else cart.delete(c);
+  if (shop === 'ramilevy') await p.page(shop, `const s=window.$nuxt.$store.state.cart.items;${qty ? `s['${c}']={id:${+c},amount:${qty},name:${JSON.stringify(name)},price:{price:1},prop:{}}` : `delete s['${c}']`};return 1`);
+}
+const CART = {
+  async 'מחליפים מוצר אחרי מילוי: הישן נשאר בסל, ואומרים את זה ברשימה ובסיום'(p, h, shop) {
+    await h.list(BASIC); await refill(p, h, shop); await again(h); await rewrite(p, h, 'חלב', CREAM); await h.until(`ולא ברשימה: ${MILK}`); await p.shot('40-left-home');
+    await refill(p, h, shop); const t = await h.text(); await p.shot('41-left-done'); assert.match(t, /נשאר בסל באתר, ולא ברשימה שלכם: חלב 3% קרטון/); const cart = bag(p, shop); assert.equal(cart.size, 4); assert.equal(cart.get(idOf(shop, 'ביצים L')), 2); assert.equal(cart.get(idOf(shop, CREAM)), 1); assert.doesNotMatch(t, /לא מילאתי עכשיו/);
+  },
+  async 'מסירים מוצר וסוגרים את האפליקציה: האזהרה חוזרת, וביטול מוריד אותה'(p, h, shop) {
+    await h.list(BASIC); await refill(p, h, shop); await again(h); await leave(p, h, 'ביצים'); await h.until('ולא ברשימה: ביצים L (2)'); await h.click('ביטול'); await h.until(async () => !(await h.text()).includes('ולא ברשימה')); await leave(p, h, 'ביצים'); await sleep(450);
+    await p.kill(); await p.start(); await h.ready(); await h.until('ולא ברשימה: ביצים L (2)'); await refill(p, h, shop); assert.match(await h.text(), /נשאר בסל באתר, ולא ברשימה שלכם: ביצים L \(2\)/);
+  },
+  async 'נסגרת באמצע מילוי ואז מחליפים: מה שכבר נכנס לא נשכח ולא מוכפל'(p, h, shop) {
+    await h.list(`${BASIC}, פסטה פנה, שמן זית`); p.net.slow[shop] = 400; await refill(p, h, shop, true); await cards(p, h); await h.until(() => (bag(p, shop)?.size ?? 0) >= 2, 60000); await p.kill(); p.net.slow = {}; await p.start(); await h.ready();
+    await rewrite(p, h, 'שמן זית', CREAM); await refill(p, h, shop); const cart = bag(p, shop), t = await h.text(); assert.ok(cart.has(idOf(shop, 'שמן זית'))); assert.match(t, /נשאר בסל באתר, ולא ברשימה שלכם: שמן זית/); assert.equal(cart.get(idOf(shop, 'ביצים L')), 2); assert.equal(cart.size, 6);
+  },
+  async 'יום אחרי המילוי: המוצר שהוסר עדיין בסל, והאפליקציה בודקת באתר ואומרת'(p, h, shop) {
+    await h.list(BASIC); await refill(p, h, shop); await again(h); await sleep(400); await p.ui(`const k='sal:cart:${shop}',b=JSON.parse(localStorage.getItem(k));for(const x of Object.values(b)){x.at-=24*36e5;x.seen=x.at}localStorage.setItem(k,JSON.stringify(b))`); await p.kill(); await p.start(); await h.ready();
+    await leave(p, h, 'חלב'); await h.until(`עדיין בסל באתר ${SHOP[shop]}, ולא ברשימה: ${MILK}`); await onSite(p, shop, MILK, 0); await refill(p, h, shop); assert.doesNotMatch(await h.text(), /נשאר בסל באתר/); assert.equal(bag(p, shop).size, 2);
+  },
+  async 'משנים כמות וממלאים שוב: הכמות מוחלפת ולא מצטברת'(p, h, shop) {
+    await h.list(BASIC); await refill(p, h, shop); await again(h); await h.click('עוד ביצים L'); await refill(p, h, shop); assert.equal(bag(p, shop).get(idOf(shop, 'ביצים L')), 3); await again(h); await refill(p, h, shop); assert.equal(bag(p, shop).get(idOf(shop, 'ביצים L')), 3); assert.equal(bag(p, shop).size, 3); assert.doesNotMatch(await h.text(), /נשאר בסל באתר|הסרתם באתר/);
+  },
+  async 'מוחקים באתר: לא מוסיפים שוב בלי לשאול, לא סופרים אותו, וכפתור אחד מחזיר'(p, h, shop) {
+    await h.list(BASIC); await refill(p, h, shop); await onSite(p, shop, MILK, 0); await again(h); await refill(p, h, shop); const t = await h.text(); await p.shot('42-gone'); assert.equal(bag(p, shop).has(idOf(shop, MILK)), false); assert.match(t, /הסרתם באתר, ולכן לא הוספתי שוב: חלב 3% קרטון/); assert.match(t, /2 מוצרים מחכים/);
+    await h.click('להוסיף שוב'); await h.until('3 מוצרים מחכים'); assert.equal(bag(p, shop).get(idOf(shop, MILK)), 1); assert.doesNotMatch(await h.text(), /הסרתם באתר/);
+  },
+  async 'מוחקים באתר את המוצר הישן: אין אזהרה על מה שכבר לא שם'(p, h, shop) {
+    await h.list(BASIC); await refill(p, h, shop); await onSite(p, shop, MILK, 0); await again(h); await leave(p, h, 'חלב'); await refill(p, h, shop); assert.doesNotMatch(await h.text(), /נשאר בסל באתר|חלב/);
+  },
+  async 'מה שהמשתמש שם בסל בעצמו לא נחשב שלנו, גם כשהוא באותה כמות'(p, h, shop) {
+    await h.list("קוטג' 5%"); await refill(p, h, shop); await onSite(p, shop, 'פסטה פנה', 2); await onSite(p, shop, MILK, 1); await again(h); await h.list('חלב 3% 1 ליטר'); await refill(p, h, shop); await again(h); await leave(p, h, 'חלב'); await refill(p, h, shop);
+    assert.doesNotMatch(await h.text(), /נשאר בסל באתר/); assert.equal(bag(p, shop).get(idOf(shop, 'פסטה פנה')), 2); assert.equal(bag(p, shop).get(idOf(shop, MILK)), 1);
+  },
+  async 'המשתמש הוסיף באתר חמישה אחרי החיפוש: שואלים לפני שמחליפים כמות'(p, h, shop) {
+    await h.list("קוטג' 5%"); await refill(p, h, shop); await again(h); await h.list('ביצים L'); await onSite(p, shop, 'ביצים L', 5); await refill(p, h, shop, true); await h.until(async () => { const t = await h.text(); if (t.includes('כבר יש בסל שלכם באתר (5)')) return true; if (/הכול נראה תקין/.test(t)) { await p.ui(ROOT + "[...root.querySelectorAll('.dock .go')].find((b)=>!b.disabled)?.click()"); await sleep(120); } return false; }); assert.equal(bag(p, shop).get(idOf(shop, 'ביצים L')), 5); await h.click('להשאיר 5'); await cards(p, h); await h.until(async () => { await cards(p, h); return /הסל מוכן|הסל התמלא חלקית/.test(await h.text()); }); assert.equal(bag(p, shop).get(idOf(shop, 'ביצים L')), 5); assert.doesNotMatch(await h.text(), /נשאר בסל באתר/);
+  },
+  async 'שינו כמות באתר: לא דורסים אותה, ואומרים מה יש שם'(p, h, shop) {
+    await h.list(BASIC); await refill(p, h, shop); await onSite(p, shop, 'ביצים L', 6); await again(h); await refill(p, h, shop); assert.equal(bag(p, shop).get(idOf(shop, 'ביצים L')), 6); assert.match(await h.text(), /כמות שונה באתר: ביצים L 6, וכאן 2/);
+    await again(h); await h.click('עוד ביצים L'); await refill(p, h, shop, true); await h.until('כבר יש בסל שלכם באתר (6)');
+  },
+  async 'אחרי הזמנה הסל ריק: ממלאים הכול מחדש, ובלי אזהרות על הסל הקודם'(p, h, shop) {
+    await h.list(`${BASIC}, פסטה פנה`); await refill(p, h, shop); for (const n of [MILK, "קוטג' 5%", 'ביצים L', 'פסטה פנה']) await onSite(p, shop, n, 0); await again(h); await leave(p, h, 'פסטה'); await refill(p, h, shop); assert.equal(bag(p, shop).size, 3); const t = await h.text(); assert.match(t, /הסל מוכן/); assert.doesNotMatch(t, /נשאר בסל באתר|הסרתם באתר/);
+  }
+};
+for (const [name, go] of Object.entries(CART)) for (const shop of Object.keys(SHOP)) SCENES[`סל, ${SHOP[shop]}: ${name}`] = async (p, h) => { await only(p, h, shop); await go(p, h, shop); };
+SCENES['סל, שופרסל: הסל באתר לא נקרא: אומרים מה הכנסנו ולבדוק שם, ולא טוענים שזה עדיין שם'] = async (p, h) => {
+  await only(p, h, 'shufersal'); await h.list(BASIC); await refill(p, h, 'shufersal'); await again(h); p.net.unread = true; await leave(p, h, 'חלב'); await h.until('וכבר לא ברשימה: חלב 3% קרטון'); await refill(p, h, 'shufersal'); const t = await h.text(); assert.match(t, /לא הצלחתי לקרוא את הסל/); assert.doesNotMatch(t, /נשאר בסל באתר/);
+};
+SCENES['סל, שופרסל: האתר הכניס מוצר אבל התשובה אבדה: הוא לא נחשב חסר ולא נכנס פעמיים'] = async (p, h) => {
+  await only(p, h, 'shufersal'); p.net.lost.add(idOf('shufersal', "קוטג' 5%")); await h.list(BASIC); await refill(p, h, 'shufersal'); const t = await h.text(); assert.match(t, /הסל מוכן/); assert.match(t, /3 מוצרים מחכים/); assert.equal(bag(p, 'shufersal').get(idOf('shufersal', "קוטג' 5%")), 1);
 };
 export { barcode, idOf, sleep, ROOT };

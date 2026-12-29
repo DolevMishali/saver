@@ -5,7 +5,7 @@
   const { parse, asText } = Sal.parser, { rank, quantity, step, portions, packPrice, packSize, key } = Sal.matcher;
   const { decide, certain, isLoose, asks, reasons, approve, pending } = Sal.review;
   const { targets, has, takes, mine, closed } = Sal.align, { verdict } = Sal.barcode;
-  const { ask, alias, recall, remember } = Sal.clarify, { compare, uneven, split, common, variants } = Sal.basket;
+  const { ask, alias, recall, remember } = Sal.clarify, G = Sal.ledger, { compare, uneven, split, common, variants } = Sal.basket;
 
   const store = globalThis.chrome?.storage?.local
     ? { get: async (k) => (await chrome.storage.local.get(k))[k], set: (k, v) => chrome.storage.local.set({ [k]: v }), del: (k) => chrome.storage.local.remove(k) }
@@ -63,6 +63,8 @@
   const mem = {}, chain = (id) => Sal.chains[id], ready = () => Sal.registry.filter((c) => c.ready).map((c) => c.id), shopInfo = (id) => Sal.registry.find((c) => c.id === id) ?? {};
   const regular = () => ready().filter((id) => !shopInfo(id).trial);   // רשת בניסיון פועלת רק אחרי שהדליקו אותה בהגדרות
   const memory = async (id) => (mem[id] ??= (await store.get('picks:' + id)) ?? {});
+  // מה הכנסנו לסל של כל רשת (core/ledger.js). נשמר מיד, כי האפליקציה יכולה להיסגר באמצע מילוי.
+  const books = {}, book = async (id) => (books[id] ??= G.prune((await store.get('cart:' + id)) ?? {})), noted = (id) => store.set('cart:' + id, books[id]), warm = (list) => Promise.all(list.flatMap((id) => [memory(id), book(id)]));
   // תחליף חד-פעמי לא מוחק את המוצר הרגיל: כשהרגיל יחזור למלאי, הוא ייבחר שוב.
   const learn = (id, query, r) => { if (prefs.remember === false) return; if (r.usual && !r.usual.gone && r.pick.code !== r.usual.code) return; remember(mem[id], query, r.pick.code, r.search, r.pick, !!(r.chosen || r.own)); return store.set('picks:' + id, mem[id]); };
   const policyOf = (query) => policies[key(query)] ?? prefs.policy ?? null;
@@ -371,7 +373,7 @@
   }
   const add = (text) => { const list = parse(text); if (list.length) put(list); return list.length; };
   function drop(e) {
-    const at = items.indexOf(e), sent = ids.some((id) => sentNow(e.rows[id])), r = e.rows[cur];
+    const at = items.indexOf(e), sent = ids.some((id) => G.mine(books[id], e.rows[id])), r = e.rows[cur];
     items = items.filter((x) => x !== e); settle();
     say(`${r?.on ? r.pick.name : e.item.query} ירד מהרשימה${sent ? ', אבל עדיין בסל באתר' : ''}`, () => { items.splice(at, 0, e); settle(); });
   }
@@ -522,7 +524,7 @@
     const text = open && (e.editing || (r && !p)) && h('input', { className: 'field', type: 'text', 'data-k': 'edit', value: e.draft ?? asText(e.item), 'aria-label': `תיקון: ${e.item.query}`, enterkeyhint: 'search', oninput: () => { e.draft = text.value; }, onkeydown: (x) => { if (x.key === 'Enter') { x.preventDefault(); edit(e, text.value); } } });
     return [h('div', { className: 'line' },
       h('button', { className: 'main', 'data-k': 'row', 'aria-expanded': String(open), onclick: act(() => { e.open = !open; e.editing = e.others = false; }) }, thumb(label, shown?.image),
-        h('span', {}, h('span', { className: 'name' }, label), h('strong',{className:'source'},chain(cur).name), h('span', { className: bad ? 'sub bad' : 'sub' }, sub), p?.inCart != null && !sentNow(r) && h('span', { className: 'sub' }, `כבר בסל באתר (${p.inCart}). הכמות תוחלף`))),
+        h('span', {}, h('span', { className: 'name' }, label), h('strong',{className:'source'},chain(cur).name), h('span', { className: bad ? 'sub bad' : 'sub' }, sub), p?.inCart != null && !G.mine(books[cur], r) && h('span', { className: 'sub' }, `כבר בסל באתר (${p.inCart}). הכמות תוחלף`))),
       h('div', { className: 'step' }, p && h('button', { 'data-k': '+', 'aria-label': `עוד ${label}`, onclick: () => change(e, 1) }, '+'), p && h('b', { className: kg(r) ? 'w' : '', 'aria-live': 'polite' }, amount(r)), h('button', { 'data-k': '-', 'aria-label': p ? `פחות ${label}` : `הסרת ${label}`, onclick: () => change(e, -1) }, p ? '−' : '×'))),
     h('div',{className:'storeLines'},ids.map(id=>storeLine(e,id))), likeLine(e),
     open && r && h('div', { className: 'more' },
@@ -564,8 +566,8 @@
   // דילוג רק באחת הרשתות מקטין את הסל שלה, ולכן אי אפשר להשוות
   const skippedIn = (id) => items.filter((e) => e.rows[id]?.skip), lopsided = () => items.some((e) => { const n = ids.filter((id) => e.rows[id]?.skip).length; return n && n < ids.length; });
   // מה שעוד צריך החלטה ברשת הזו. מה שכבר נכנס לסל ולא השתנה לא נשאל שוב.
-  const info = (e, id) => ({ shop: chain(id).name, others: ids.filter((x) => x !== id).map((x) => ({ name: chain(x).name, row: e.rows[x] })), sent: sentNow(e.rows[id]) });
-  const waits = (e, id = cur) => { const r = e.rows[id]; return !r || (sentNow(r) && r.sent === stamp(r)) ? [] : pending(r, info(e, id)); };
+  const info = (e, id) => ({ shop: chain(id).name, others: ids.filter((x) => x !== id).map((x) => ({ name: chain(x).name, row: e.rows[x] })), sent: untouched(id, e.rows[id]) });
+  const waits = (e, id = cur) => { const r = e.rows[id]; return !r || (G.inside(books[id], r) && (r.pick.inStock || r.pick.inCart != null)) ? [] : pending(r, info(e, id)); };
   const toCheck = (id = cur) => items.filter((e) => waits(e, id).length);
   function summary() {
     const list = compare(ids.map((id) => ({ id, name: chain(id).name, rows: rowsOf(id) }))), odd = ids.length > 1 ? unlike() : [];
@@ -654,7 +656,7 @@
       input.value = ''; input.blur(); input.style.height = '48px'; slot(); ui.list.scrollTop = 0;
     }
     ui = { rows: new Map(), quick: h('div', { className: 'quick' }), ul: h('ul'), none: h('div', { className: 'none' }), foot: h('footer'), tail: h('div', { className: 'tail' }, h('button', { className: 'link small', onclick: () => { const old = items; items = []; settle(); say('הרשימה נוקתה', () => { items = old; settle(); }); } }, 'ניקוי הרשימה')) };
-    ui.dock = h('div', { className: 'dock' }, ui.foot); ui.list = h('main', { className: 'list roll' }, ui.none, ui.ul, ui.tail);
+    ui.stay = h('div', { className: 'stay', role: 'status', hidden: true }); ui.dock = h('div', { className: 'dock' }, ui.stay, ui.foot); ui.list = h('main', { className: 'list roll' }, ui.none, ui.ul, ui.tail);
     ui.network = h('button',{className:'network',onclick:storesSheet});
     ui.share = h('button',{className:'shareList',onclick:()=>shareList()},icon('M8 11l9-6M8 13l9 6M8 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0',1.8),'שיתוף');
     ui.live = Sal.liveHost && h('button',{className:'alt',onclick:listenLive},'פקודות קוליות');
@@ -694,7 +696,7 @@
       x.sig = sig; e.focus = null; x.li.className = r?.on || !r ? 'row' : 'row off'; x.li.replaceChildren(...rowView(e).filter(Boolean));
       if (want) ([...x.li.querySelectorAll('[data-k]')].find((b) => b.dataset.k === want) ?? x.li.querySelector('.main')).focus({ preventScroll: true });
     });
-    const has = !!items.length, listed = new Set(items.map((e) => key(e.item.query)));
+    stayLine(); const has = !!items.length, listed = new Set(items.map((e) => key(e.item.query)));
     ui.ul.hidden = ui.tail.hidden = ui.foot.hidden = !has; ui.none.hidden = has;
     const mine = Object.entries(often).sort((a, b) => b[1] - a[1]).map(([q]) => q), quick = [...new Set([...mine.slice(0, 12), ...DEFAULTS])].filter((q) => !listed.has(key(q))).slice(0, 6);
     const chips = JSON.stringify([quick, cheapest]);
@@ -1010,6 +1012,32 @@
   // ---- הסל מתמלא ----
   const HOURS = 36e5, stamp = (r) => `${r.pick.code}|${r.method}|${r.qty}`, sentNow = (r) => !!r?.sent && Date.now() - r.sentAt < 3 * HOURS;
   const filling = new Set();
+
+  // ---- מה נשאר בסל באתר ----
+  // המשתמש לא נגע באתר בכמות שהכנסנו, או שלא נגע ברשימה: אין מה לשאול לפני שמחליפים כמות
+  const untouched = (id, r) => { const x = G.mine(books[id], r); return !!x && (r.pick.inCart == null || G.same(r.pick.inCart, x.qty) || (r.method === x.method && G.same(r.qty, x.qty))); };
+  // קורא את הסל מהאתר ומיישר לפיו את הרישום. מחזיר קוד -> כמות, או null כשאי אפשר לדעת: זה לא אותו דבר כמו סל ריק.
+  // idle: קריאה ברקע. אם בינתיים התחיל מילוי, התשובה כבר ישנה ולא נוגעים ברישום.
+  async function readCart(id, idle = false) {
+    const shop = chain(id), b = await book(id); if (!shop.cart) return null;
+    const sample = Object.entries(b).filter(([, x]) => x.sure && !x.gone).map(([code, x]) => ({ code, q: x.q }))[0];
+    let site = null; try { site = await shop.cart(sample); } catch (e) { Sal.log.fault('fill', { ...e.info, kind: 'cart', store: id, quiet: true }); }
+    if (idle && filling.has(id)) return null;
+    if (!site) { G.unread(b); noted(id); return null; }
+    const now = new Map(site.items.map((x) => [x.code, x.qty])); G.see(b, now); noted(id); return now;
+  }
+  // "להשאיר כמו שזה באתר" בכרטיס הבדיקה: המוצר ברשימה, רק לא נוגעים בו
+  const wanted = (id) => new Set(items.map((e) => e.rows[id]).filter((r) => r?.pick && (!r.skip || !untouched(id, r))).map((r) => r.pick.code));
+  const stale = (id) => (loading(id) ? [] : G.left(books[id], wanted(id)));
+  const named = (list) => { const t = list.map((x) => `${x.name}${x.qty === 1 && x.method !== 'BY_WEIGHT' ? '' : ` (${x.method === 'BY_WEIGHT' ? weight(x.qty) : x.qty})`}`); return t.length > 3 ? `${t.slice(0, 3).join(', ')} ועוד ${t.length - 3}` : t.join(', '); };
+  const checked = {};   // בכל רשת: על אילו מוצרים שנשארו כבר בדקנו מול האתר
+  function stayLine() {
+    const parts = ids.map((id) => [id, stale(id).filter((x) => !x.told)]).filter(([, l]) => l.length);
+    for (const id of ids) { const k = loading(id) ? '' : G.left(books[id], wanted(id), true).map((x) => x.code).join('|'); if (!k || checked[id] === k || filling.has(id) || !chain(id).cart) continue; checked[id] = k; (async () => { if (chain(id).needsLogin && app && !(await chain(id).loggedIn().catch(() => false))) { G.unread(books[id]); paint(); return; } await readCart(id, true); paint(); })(); }
+    const sig = JSON.stringify(parts); if (sig === ui.staySig) return; ui.staySig = sig; ui.stay.hidden = !parts.length;
+    ui.stay.replaceChildren(...[...parts.map(([id, l]) => h('p', {}, l.every((x) => x.known) ? `עדיין בסל באתר ${chain(id).name}, ולא ברשימה: ${named(l)}.` : `הכנסתי לסל באתר ${chain(id).name}, וכבר לא ברשימה: ${named(l)}. כדאי לבדוק שם.`)),
+      parts.length > 0 && h('button', { className: 'link small', onclick: () => { for (const [id, l] of parts) { for (const x of l) books[id][x.code].told = true; noted(id); } paint(); } }, 'הבנתי')].filter(Boolean));
+  }
   async function fill(id) {
     if (filling.has(id)) return; filling.add(id);   // מילוי מקביל לאותה רשת היה מוסיף פעמיים
     try { await fillNow(id); } finally { filling.delete(id); }
@@ -1033,20 +1061,38 @@
           done: (inNow, pressed) => { if (inNow) entered(id); else if (pressed && other) start(other); } }); return;
       }
     }
-    const failed = [], began = Date.now(); Sal.log.step('fill', { kind: 'start', store: id, count: todo.length });
+    const b = await book(id); let site = await readCart(id);
+    if (stopped) { home(); return; }
+    if (site) {   // מה שהמשתמש שינה באתר מאז החיפוש: שואלים לפני שדורסים
+      for (const { r } of todo) r.pick.inCart = site.get(r.pick.code) ?? null;
+      const list = todo.filter(({ e }) => waits(e, id).length).map(({ e }) => e); if (list.length) { check(id, list, false); return; }
+    }
+    const gone = [], held = [], failed = [], began = Date.now(); Sal.log.step('fill', { kind: 'start', store: id, count: todo.length });
     for (const [i, { e, r }] of todo.entries()) {
       if (stopped) { Sal.log.step('fill', { kind: 'stopped', store: id, done: i, failed: failed.length }); home(); say('המילוי נעצר. מה שכבר נכנס נשאר בסל.'); return; }
       move(i); now.textContent = `${i + 1} מתוך ${todo.length}: ${r.pick.name}`; lines[i].className = 'now'; lines[i].scrollIntoView({ block: 'nearest' });
-      if (sentNow(r) && r.sent === stamp(r)) { lines[i].className = 'in'; continue; }   // כבר נכנס, וכך לא דורסים שינוי שנעשה באתר
-      const t0 = Date.now();
-      try { await shop.add(r.pick.code, r.method, r.qty); Object.assign(r, { sent: stamp(r), sentAt: Date.now() }); lines[i].className = 'in'; await learn(id, e.item.query, r); }
-      catch (x) { failed.push({ e, r, why: x.message, fault: Sal.log.fault('fill', { store: id, item: { q: e.item.query, name: r.pick.name, code: r.pick.code }, error: x, asked: r.qty, byWeight: kg(r) || null, place: i + 1, ms: Date.now() - t0 }) }); lines[i].className = 'fail'; }
+      const code = r.pick.code, there = site?.get(code) ?? null;
+      if (G.removed(b, r)) { gone.push({ e, r }); lines[i].className = 'fail'; continue; }
+      if (G.inside(b, r, !!site)) { lines[i].className = 'in'; continue; }   // כבר נכנס, וכך לא דורסים שינוי שנעשה באתר
+      if (there != null && !G.mine(b, r)) {   // המשתמש שם אותו בסל בעצמו
+        if (G.same(there, r.qty)) { lines[i].className = 'in'; continue; }
+        r.pick.inCart = there; if (waits(e, id).length) { held.push(r); lines[i].className = 'fail'; continue; }
+      }
+      const t0 = Date.now(), undo = G.begin(b, r, there ?? r.pick.inCart ?? null); await noted(id);
+      try { const now = await shop.add(code, r.method, r.qty); G.done(b, code); if (now?.items) site = new Map(now.items.map((x) => [x.code, x.qty])); Object.assign(r, { sent: stamp(r), sentAt: Date.now() }); lines[i].className = 'in'; await noted(id); await learn(id, e.item.query, r); }
+      catch (x) {
+        // האתר סירב: לא נכנס. שינה את הכמות: נכנס, אבל אחרת. לא ענה: אי אפשר לדעת, והרישום נשאר לא סגור עד שקוראים את הסל
+        if (x.info?.kind === 'qty') G.done(b, code, x.info.got); else if (!['timeout', 'net', 'replaced', 'load'].includes(x.info?.kind)) undo(); noted(id);
+        failed.push({ e, r, why: x.message, fault: Sal.log.fault('fill', { store: id, item: { q: e.item.query, name: r.pick.name, code: r.pick.code }, error: x, asked: r.qty, byWeight: kg(r) || null, place: i + 1, ms: Date.now() - t0 }) }); lines[i].className = 'fail'; }
+    }
+    if (site) {   // האתר לא ענה, אבל המוצר בסל שהוא החזיר אחר כך: הוא נכנס
+      G.see(b, site); noted(id); for (const f of [...failed]) if (G.inside(b, f.r, true)) failed.splice(failed.indexOf(f), 1);
     }
     Sal.log.step('fill', { kind: 'end', store: id, count: todo.length, failed: failed.length, ms: Date.now() - began });
     if (stopped && failed.length === todo.length) { home(); return; }
-    const good = todo.filter((x) => !failed.some((f) => f.r === x.r));
+    const good = todo.filter((x) => ![...failed, ...gone].some((f) => f.r === x.r) && !held.includes(x.r));
     if (good.length) { for (const { e } of good) often[e.item.query] = (often[e.item.query] ?? 0) + 1; last = snapshot(); store.set('often', often); store.set('last', last); }
-    finish(id, good, failed);
+    finish(id, good, failed, gone);
   }
 
   // החיפוש נעשה כאורח. אחרי הכניסה בודקים שוב מחיר, מלאי ומה כבר בסל של החשבון, כדי לא לדרוס בשקט כמות שכבר יש שם.
@@ -1073,29 +1119,38 @@
     const list = toCheck(id); if (list.length) check(id, list, false); else fill(id);
   }
 
-  function finish(id, good, failed) {
-    const shop = chain(id), n = good.length, { sum: total, unpriced } = Sal.basket.total(good.map((x) => x.r)), known = shopInfo(id);
-    const weighed = unpriced === 1 ? 'בלי מוצר אחד שנשקל בחנות' : unpriced ? `בלי ${unpriced} מוצרים שנשקלים בחנות` : null, sack = h('div', { className: 'sack', role: 'status' }), told = h('div', { className: 'told-site', role: 'status', hidden: true });
-    const estimate = (note) => sack.replaceChildren(...bill(Sal.basket.bill({ sum: total, delivery: known.delivery, partial: unpriced > 0 }), weighed, note).filter(Boolean));
+  function finish(id, good, failed, gone) {
+    const shop = chain(id), n = good.length, { sum: total, unpriced } = Sal.basket.total(good.map((x) => x.r)), terms = shopInfo(id);
+    const weighed = unpriced === 1 ? 'בלי מוצר אחד שנשקל בחנות' : unpriced ? `בלי ${unpriced} מוצרים שנשקלים בחנות` : null, sack = h('div', { className: 'sack', role: 'status' }), told = h('div', { className: 'told-site', role: 'status' }), old = stale(id), known = old.filter((x) => x.known), maybe = old.filter((x) => !x.known);
+    const estimate = (note) => sack.replaceChildren(...bill(Sal.basket.bill({ sum: total, delivery: terms.delivery, partial: unpriced > 0 }), weighed, note).filter(Boolean));
+    // מה שנשאר בסל מקודם, ומה שהשתנה שם. נאמר בכל רשת, גם כשהסכום או הסל לא נקראו
+    const changed = good.map(({ r }) => ({ r, x: G.mine(books[id], r) })).filter(({ r, x }) => x?.there != null && !G.same(x.there, r.qty)).map(({ r, x }) => `${r.pick.name} ${x.there}, וכאן ${r.qty}`);
+    const notes = [known.length > 0 && `נשאר בסל באתר, ולא ברשימה שלכם: ${named(known)}. הכנסתי קודם ולא הסרתי. אפשר להסיר שם.`,
+      maybe.length > 0 && `הכנסתי קודם לסל, וכבר לא ברשימה: ${named(maybe)}. לא הצלחתי לקרוא את הסל, ולכן כדאי לבדוק באתר.`,
+      ...known.filter((x) => x.had > 0).map((x) => `${x.name} היה בסל לפניי, בכמות ${x.had}.`),
+      gone.length > 0 && `הסרתם באתר, ולכן לא הוספתי שוב: ${gone.map(({ r }) => r.pick.name).join(', ')}.`,
+      changed.length > 0 && `כמות שונה באתר: ${changed.join(', ')}. השארתי כמו שם.`].filter(Boolean);
+    const tell = (lines = []) => { told.replaceChildren(...[...notes.map((t) => h('p', { className: 'stays' }, t)), gone.length > 0 && h('button', { className: 'link small', onclick: () => { for (const { r } of gone) delete books[id][r.pick.code]; noted(id); fill(id); } }, 'להוסיף שוב'), ...lines.map((t) => h('p', {}, t))].filter(Boolean)); told.hidden = !told.childNodes.length; };
+    tell();
     // אחרי המילוי הסל של האתר הוא הקובע. מציגים את הסכומים שלו, ואומרים מה שונה ממה שחישבנו
     async function real() {
       estimate('קורא את הסכום מהסל באתר…');
       let site; try { site = await shop.bill(); if (!(site?.products >= 0)) throw Sal.site.fail('אין סכום', { kind: 'shape' }); } catch (e) { Sal.log.fault('checkout', { store: id, error: e, quiet: true }); if (sack.isConnected) estimate('הסכום הסופי באתר'); return; }
       if (!sack.isConnected) return;
       sack.replaceChildren(...bill(Sal.basket.bill({ site }), site.items?.some((x) => x.weighed) && 'מה שנשקל יתעדכן לפי המשקל בפועל').filter(Boolean));
-      const d = Sal.basket.differences(good.map((x) => x.r), site), names = (l) => (l.length > 3 ? `${l.slice(0, 3).join(', ')} ועוד ${l.length - 3}` : l.join(', '));
-      const lines = [d.extra.length > 0 && `בסל באתר יש גם מה שלא מילאתי עכשיו: ${names(d.extra)}.`, d.prices.length > 0 && `מחיר שונה באתר: ${names(d.prices.map((x) => `${x.name} ${money(x.there)}, וכאן ${money(x.here)}`))}.`, d.qty.length > 0 && `כמות שונה באתר: ${names(d.qty.map((x) => `${x.name} ${x.there}, וכאן ${x.here}`))}.`,
+      const d = Sal.basket.differences(good.map((x) => x.r), site, new Set([...old.map((x) => x.code), ...gone.map(({ r }) => r.pick.code)])), names = (l) => (l.length > 3 ? `${l.slice(0, 3).join(', ')} ועוד ${l.length - 3}` : l.join(', '));
+      const lines = [d.extra.length > 0 && `בסל באתר יש גם מה שלא מילאתי עכשיו: ${names(d.extra)}.`, d.prices.length > 0 && `מחיר שונה באתר: ${names(d.prices.map((x) => `${x.name} ${money(x.there)}, וכאן ${money(x.here)}`))}.`, !changed.length && d.qty.length > 0 && `כמות שונה באתר: ${names(d.qty.map((x) => `${x.name} ${x.there}, וכאן ${x.here}`))}.`,
         d.saved > 0 && `המוצרים זולים באתר ב-${money(d.saved)} מסכום המחירים, כנראה בגלל מבצעים.`, !site.items && !unpriced && Math.abs(site.products - total) >= .05 && `המוצרים באתר עולים ${money(site.products)}, וחישבתי ${money(total)}.`].filter(Boolean);
-      told.replaceChildren(...lines.map((t) => h('p', {}, t))); told.hidden = !lines.length;
+      tell(lines);
       Sal.log.step('fill', { kind: 'bill', store: id, delivery: site.delivery != null, extra: d.extra.length, prices: d.prices.length });
     }
-    const left = items.filter((e) => { const r = e.rows[id]; return !r?.skip && !r?.twin && (!r?.on || waits(e, id).length); }), out = [...failed.map((f) => f.r.pick.name), ...left.map((e) => e.item.query)];
+    const left = items.filter((e) => { const r = e.rows[id]; return !r?.skip && !r?.twin && !gone.some((g) => g.r === r) && (!r?.on || waits(e, id).length); }), out = [...failed.map((f) => f.r.pick.name), ...left.map((e) => e.item.query)];
     if (left.length) { const row = left.map((e) => e.rows[id]), n = (f) => row.filter(f).length; Sal.log.fault('fill', { kind: 'left', store: id, items: left.map((e) => ({ q: e.item.query })), missing: n((r) => !r?.pick), soldOut: n((r) => r?.pick && !r.pick.inStock), notSure: n((r) => r?.pick?.inStock && !r.on) }); }
     const off = skippedIn(id).map((e) => e.item.query), swapped = good.filter(({ r }) => r.granted).map(({ r }) => `${r.pick.name} (${r.substitute})`);
     const AT = [[2, -12, 14], [25, -4, 44], [49, 6, 24], [72, 14, 4]];
-    const pay = Sal.demo ? 'הדמיית מעבר לאתר הרשת' : 'לבדיקת הסל באתר ' + shop.name, back = () => { home(); return true; }; Sal.back = back;
+    const pay = Sal.demo ? 'הדמיית מעבר לאתר הרשת' : 'לבדיקת הסל באתר ' + shop.name, back = () => { delete checked[id]; home(); return true; }; Sal.back = back;
     // הכפתור רק מוביל לדף התשלום. האפליקציה לא לוחצת שם על כלום: הזמנה ותשלום הם של המשתמש בלבד.
-    view('done', h('div', { className: 'screen' }, h('div', { className: 'title' }, heading('h1', n ? out.length || off.length ? 'הסל התמלא חלקית' : 'הסל מוכן' : 'הסל לא התמלא'), h('p', { role: 'status' }, !n ? failed[0]?.why ?? '' : (n === 1 ? 'מוצר אחד מחכה' : `${n} מוצרים מחכים`) + ` ב${shop.name}`)),
+    view('done', h('div', { className: 'screen' }, h('div', { className: 'title' }, heading('h1', n ? out.length || off.length || gone.length ? 'הסל התמלא חלקית' : 'הסל מוכן' : 'הסל לא התמלא'), h('p', { role: 'status' }, !n ? failed[0]?.why ?? (gone.length ? 'המוצרים הוסרו מהסל באתר' : '') : (n === 1 ? 'מוצר אחד מחכה' : `${n} מוצרים מחכים`) + ` ב${shop.name}`)),
       h('div', { className: 'show' }, h('div', { className: 'peek', 'aria-hidden': 'true' }, good.slice(0, 4).map(({ r }, i) => { const p = h('span', { className: 'pic', style: `left:${AT[i][0]}%;bottom:calc(min(270px,72%) - 34px + ${AT[i][2]}px);transform:rotate(${AT[i][1]}deg)` }, picture(r.pick.name, r.pick.image)); return p; })),
         sack),
       h('div', { className: 'end white' }, told, out.length > 0 && h('p', { className: 'bad' }, `לא נכנסו לסל: ${out.join(', ')}${n && failed[0] ? ` (${failed[0].why})` : ''}`), failed.length > 0 && h('button', { className: 'link small', onclick: () => report(failed[0].fault) }, 'דיווח על תקלה'),
@@ -1109,7 +1164,7 @@
   async function setStores(list, ordered) {
     const fresh = list.filter((id) => !ids.includes(id)); ids = list; if (!ids.includes(cur)) { cur = ids[0]; store.set('cur', cur); }
     store.set('chains', ids); if (ordered) { store.set('ordered', true); cur = ids[0]; store.set('cur', cur); }
-    await Promise.all(fresh.map(memory)); if (fresh.length) items.forEach((e) => search(e, fresh)); settle();
+    await warm(fresh); if (fresh.length) items.forEach((e) => search(e, fresh)); settle();
   }
   function setPrefs(patch, redo = true) { prefs = { ...prefs, ...patch }; store.set('prefs', prefs); if (redo) again(); }
   const allMemory = () => Promise.all(ready().map(memory));
@@ -1124,10 +1179,10 @@
   function clearList() { const old = items; items = []; settle(); return () => { items = old; settle(); }; }
   async function wipe() {
     items = []; clearTimeout(saveTimer); saveTimer = null; await Sal.log.clear().gone;
-    await Promise.all(['items', 'list', 'last', 'often', 'policy', 'prefs', 'name', 'chains', 'ordered', 'cur', 'cheap', 'size', 'welcomed', 'heard', 'mine', 'log:site', ...Sal.registry.map((c) => 'picks:' + c.id)].map((k) => store.del(k)));
-    for (const id of Object.keys(mem)) delete mem[id];
+    await Promise.all(['items', 'list', 'last', 'often', 'policy', 'prefs', 'name', 'chains', 'ordered', 'cur', 'cheap', 'size', 'welcomed', 'heard', 'mine', 'log:site', ...Sal.registry.flatMap((c) => ['picks:' + c.id, 'cart:' + c.id])].map((k) => store.del(k)));
+    for (const id of Object.keys(mem)) delete mem[id]; for (const id of Object.keys(books)) delete books[id];
     [prefs, policies, often, last, name, cheapest, ids] = [{}, {}, {}, null, '', false, regular()]; cur = ids[0]; resize(0);
-    await Promise.all(ids.map(memory)); home(); say('הכול נמחק');
+    await warm(ids); home(); say('הכול נמחק');
   }
   const settings = () => Sal.screens.settings(desk), report = (about = null, then) => Sal.screens.report(desk, about, then);
 
@@ -1146,7 +1201,7 @@
   // ---- התחלה ----
   let pendingLink = null;
   async function open() {
-    await Promise.all(ids.map(memory)); if (!ids.includes(cur)) cur = ids[0];
+    await warm(ids); if (!ids.includes(cur)) cur = ids[0];
     home(); if (pendingLink) { const link = pendingLink; pendingLink = null; recipe(link); }
     else if (Sal.camera) Sal.camera.waiting().then((r) => { if (r?.preview && screen === 'home') Sal.screens.photo(desk, { held: r.preview }); }, () => {});   // אנדרואיד סגר את האפליקציה בזמן הצילום
   }

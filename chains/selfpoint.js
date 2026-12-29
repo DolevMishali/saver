@@ -86,11 +86,19 @@
       if (!read(answer?.cart)) throw fail('האתר החזיר תשובה לא צפויה. בדקו את הסל באתר', { kind: 'shape' });
       keepId(cartId() ?? cart); const got = lines.get(code); if (got == null) throw fail('האתר לא הוסיף את המוצר', { kind: 'not-added', rows: lines.size });
       if (Math.abs(got - qty) > .001) throw fail(`האתר עדכן לכמות ${got} במקום ${qty}`, { kind: 'qty', asked: qty, got });
+      return { items: held() };
+    }
+    const held = () => [...lines ?? []].map(([code, qty]) => ({ code, qty }));
+    // מה יש בסל עכשיו, בלי לשנות אותו. סל שהרשת כבר מחקה הוא סל ריק.
+    async function cart() {
+      const open = cartId(); if (!open) return { items: [] };
+      let answer; try { answer = await call(`/carts/${open}`); } catch (e) { if ([404, 410].includes(e.info?.status)) return { items: [] }; throw e; }
+      if (!read(answer?.cart)) throw fail('האתר החזיר תשובה לא צפויה', { kind: 'shape' }); return { items: held() };
     }
     // לפני שמציגים את האתר: הדף צריך להכיר את הסל שמילאנו, ולפתוח אותו. סל אחר שהדף כבר עובד איתו (למשל של החשבון) לא מוחלף.
     // מחזיר true אם צריך לטעון את הדף שוב.
     async function showCart() { const lost = !box().serverCartId && !!mine(); tell(lost ? mine() : null, true); return lost; }
-    return { id, name, search, byBarcode, add, showCart };
+    return { id, name, search, byBarcode, add, cart, showCart };
   }
   Sal.selfpoint = { SHOPS, make };
 })();
