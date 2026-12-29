@@ -27,14 +27,16 @@ Saver ממלא סל קניות מרשימה חופשית ומשווה בין ר�
 | מה | פקודה |
 |---|---|
 | בדיקות יחידה, בלי התקנה | `npm test` |
+| שגיאות וטיפוסים בקוד (קודם `npm ci`) | `npm run check` |
 | מסלולי קנייה מול חנויות מדומות | `npm run e2e` |
 | המסך שנכנס ל-APK | `node android/build-assets.mjs` |
 | APK | קודם `node android/get-models.mjs`, אחר כך `gradle -p android assembleDebug` |
 
-דרושים Node 22, ול-APK גם JDK 17 ו-Gradle 8.9. שלוש הבדיקות (יחידה, מסלולים ובניית APK) רצות לבד על כל PR.
+דרושים Node 22, ול-APK גם JDK 17 ו-Gradle 8.9. הבדיקות (יחידה, מסלולים, `check` ובניית APK) רצות לבד על כל PR.
 
 ## כללי קוד
-- לא מוסיפים תלות או שלב build בלי אישור של דולב.
+- לא מוסיפים תלות או שלב build בלי אישור של דולב. ESLint ו-TypeScript הם כלי בדיקה בלבד, ולא נכנסים ל-APK.
+- `versionCode` ב-`android/app/build.gradle` עולה בכל גרסה שמתקינים.
 - קובץ JavaScript חדש נוסף גם ל-`app.html`, ל-`android/build-assets.mjs` ול-`demo/build.mjs`.
 - תיקון באג מגיע עם בדיקה שנכשלת בלעדיו.
 - דוגמה של דולב היא דוגמה. בונים פתרון כללי ולא מקרה פרטי.

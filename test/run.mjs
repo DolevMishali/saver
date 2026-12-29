@@ -273,6 +273,7 @@ asked.qty = 2; assert.equal(R.pending(asked, S0).length, 1);
 // מספר הגרסה וסדר הקבצים זהים בכל מקום שמרכיב את הממשק
 const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), manifest = JSON.parse(file('manifest.json'));
 assert.equal(manifest.version, globalThis.Sal.version); assert.ok(file('android/app/build.gradle').includes(`versionName '${globalThis.Sal.version}'`));
+assert.ok(+(file('android/app/build.gradle').match(/versionCode (\d+)/)?.[1] ?? 0) > 1104, 'versionCode חייב להיות מספר מפורש, גבוה מ-1104 שכבר מותקנת בטלפון');
 for (const [name, text] of [['manifest.json', JSON.stringify(manifest.content_scripts[0].js)], ['app.html', file('app.html')], ['build-assets', file('android/build-assets.mjs')], ['demo', file('demo/build.mjs')]]) {
   const at = ['core/text.js', 'core/log.js', 'core/trace.js', 'core/ranges.js', 'core/request.js', 'core/matcher.js', 'core/clarify.js', 'core/basket.js', 'core/review.js', 'core/words.js', 'core/speech.js', 'core/recorder.js', 'core/live.js', 'core/version.js', 'chains/registry.js', 'chains/page.js', 'ui/style.js', 'ui/dom.js', 'ui/review.js', 'ui/settings.js', 'ui/voice.js', 'ui/report.js', 'panel.js'].map((f) => text.lastIndexOf(f));
   assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), name);
@@ -401,7 +402,7 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   assert.equal(B.same(p('חלב', null), p('חלב', null)), false);
   // שורה כמו שהממשק בונה
   const row = (text, list, more = {}) => { const item = parse(text)[0], options = rank(item, list); return { item, options, pick: options[0] ?? null, on: true, ...(options[0] ? quantity(item, options[0]) : {}), ...more }; };
-  const t = p('חלב תנובה 3%', milk), t2 = p('חלב 3% תנובה בקרטון', milk), x = p('חלב 3%', '7290000042015'), y = p('חלב טרה 3%', '7290000066318');
+  const t = p('חלב תנובה 3%', milk), t2 = p('חלב 3% תנובה בקרטון', milk), y = p('חלב טרה 3%', '7290000066318');
   assert.equal(B.verdict([row('חלב 3%', [t]), row('חלב 3%', [t2])]), 'same'); assert.equal(B.verdict([row('חלב 3%', [t]), row('חלב 3%', [y])]), 'other');
   assert.equal(B.verdict([row('חלב 3%', [t]), row('חלב 3%', [{ ...y, barcode: null }])]), null); assert.equal(B.verdict([row('חלב 3%', [t])]), null);
   // מוצר שיש בכל הרשתות קודם, ורק כשהוא קרוב לטוב ביותר
@@ -492,7 +493,7 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
 }
 // ---- שמות סדרה ושמות לועזיים (core/ranges.js) ----
 {
-  const R = globalThis.Sal.ranges, C = globalThis.Sal.clarify, M = globalThis.Sal.matcher, FULL = "אקונומיקה סנו ג'אבל", said = (t) => globalThis.Sal.speech.split(t).map((x) => x.item.query);
+  const C = globalThis.Sal.clarify, M = globalThis.Sal.matcher, FULL = "אקונומיקה סנו ג'אבל", said = (t) => globalThis.Sal.speech.split(t).map((x) => x.item.query);
   for (const q of ['javel', 'JAVEL', 'Sano Javel', "ג'אבל", 'ג׳אבל', "סנו ז'אוול", "ז'אבל", "אקונומיקה ז'אוול"]) assert.equal(C.alias(q), FULL, q);
   assert.equal(C.alias(FULL), null); assert.equal(C.alias('אקונומיקה סנו'), null); assert.equal(C.alias('סופט'), null); assert.equal(C.alias('קרפור javel'), "אקונומיקה קרפור ג'אבל");   // גם לקרפור יש כזאת
   for (const q of ['חלב 3%', 'שוקולד מילקה אוראו', 'קמח', 'נייר טואלט לילי', 'במבה', 'סושי']) assert.equal(C.alias(q), null, q);

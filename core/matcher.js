@@ -199,6 +199,7 @@
     return out.slice(0, 3);
   }
   // ask: פונקציית החיפוש של הרשת. מחזיר { search, options }: search הוא החיפוש שבו המוצר שנבחר באמת מופיע.
+  /** @param {{ item: any, search: string, options: any[], ask: (q: string) => Promise<any[]>, opts?: any }} job */
   async function widen({ item, search, options, ask, opts = {} }) {
     const good = (list) => list.some((o) => o.sure && o.plain !== false), b = basic(search) ?? basic(item.query), intent = { ...opts, intent: opts.intent ?? item.query };
     if (b?.seek && !options.some((o) => o.plain === true)) {   // רק מוצרים אחרים שמתחילים באותה מילה, למשל "חמאה מלוחה"

@@ -244,7 +244,7 @@
   const kiloText = (e) => { const rows = ids.map((id) => e.rows[id]); return rows.every((r) => r?.pick?.price != null && r.pick.method !== 'BY_UNIT') ? 'לק"ג: ' + rows.map((r, i) => `${chain(ids[i]).name} ${money(r.pick.price)}`).join(' · ') + cheapAt(rows.map((r) => ({ value: r.pick.price }))) : perText(e); };
   // מה שכתוב על השורה כשזה לא אותו מוצר בדיוק
   function likeText(e) {
-    if (ids.length < 2 || e.aligning || !ids.every((id) => e.rows[id]?.on)) return null; const { level: l, unknown, why, scaled, weighed, grams, blind } = levelOf(e), rows = ids.map((id) => e.rows[id]);
+    if (ids.length < 2 || e.aligning || !ids.every((id) => e.rows[id]?.on)) return null; const { level: l, unknown, why, scaled, grams } = levelOf(e), rows = ids.map((id) => e.rows[id]);
     const packs = scaled || l === 'packs' ? rows.map((r) => (kg(r) ? weight(r.qty) : L.label(r.pick) && (r.qty > 1 ? `${r.qty} × ` : '') + L.label(r.pick))) : [], apart = packs.length && packs.every(Boolean) ? packs.map((t, i) => `${chain(ids[i]).name} ${t}`).join(' · ') : '';
     if (l === 'same') return null;
     const loose = byStore(e), pack = `${loose.every((id) => e.rows[id].pick.method === 'BY_PACKAGE') ? 'חבילה שנשקלת' : 'מוצר שנשקל'} ב${loose.map((id) => chain(id).name).join(' וב')}, המחיר הסופי לפי המשקל`;
@@ -602,7 +602,6 @@
   }
 
   // ---- סיכום לכל רשת ----
-  const lostIn = (id) => items.filter((e) => { const r = e.rows[id]; return r && !r.skip && (!r.pick || !r.pick.inStock); });
   const openIn = (id) => items.filter((e) => { const r = e.rows[id]; return r?.pick?.inStock && !r.skip && !certain(r); });
   const loading = (id) => items.some((e) => !e.rows[id] || e.rows[id].busy || e.aligning);
   // דילוג רק באחת הרשתות מקטין את הסל שלה, ולכן אי אפשר להשוות
@@ -618,7 +617,7 @@
 
   // ---- מסך הבית ----
   const DEFAULTS = ['אבוקדו', 'קפה', 'בננות', 'חמאה', 'לחם', 'ביצים'];
-  let ui = null, timer = null, saveTimer = null, compareDraw = null, toast = null, warned = '';
+  let ui = null, timer = null, saveTimer = null, compareDraw = null, toast = null;
   const keep = (e) => Object.fromEntries(Object.keys(Sal.chains).map((id) => { const r = e.rows[id]; return [id, r?.pick ? { code: r.pick.code, barcode: r.pick.barcode ?? undefined, name: r.pick.name, search: r.search, chosen: r.chosen, kept: r.kept || undefined, method: r.method, qty: r.qty, touched: !!r.touched, sent: r.sent, sentAt: r.sentAt } : e.saved?.[id]]; }).filter(([, v]) => v));
   const snapshot = () => items.map((e) => ({ item: e.item, packToken:e.packToken, refinement:e.refinement, loose:e.loose || undefined, q: keep(e) }));
   function load(list) { toast?.el.remove(); items = list.map((x, i) => ({ n: seq + list.length - i, item: x.item, packToken:x.packToken, refinement:x.refinement, loose:x.loose, saved: x.q, rows: {} })); seq += list.length; settle(); items.forEach((e) => search(e)); }
@@ -1058,7 +1057,7 @@
   }
 
   // ---- הסל מתמלא ----
-  const HOURS = 36e5, stamp = (r) => `${r.pick.code}|${r.method}|${r.qty}`, sentNow = (r) => !!r?.sent && Date.now() - r.sentAt < 3 * HOURS;
+  const stamp = (r) => `${r.pick.code}|${r.method}|${r.qty}`;
   const filling = new Set();
 
   // ---- מה נשאר בסל באתר ----

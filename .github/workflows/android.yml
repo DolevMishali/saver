@@ -15,13 +15,18 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      # same test key between builds, so a new APK installs over the previous one
-      - uses: actions/cache@v4
-        with: { path: ~/.android/debug.keystore, key: debug-keystore-v1 }
+      # אותו מפתח בכל בנייה, אחרת גרסה חדשה לא מותקנת מעל הקודמת. הוא נשמר ב-secret ולא ב-cache, כי GitHub מוחק cache ישן.
+      - name: signing key
+        env: { KEY: '${{ secrets.SAVER_KEYSTORE_BASE64 }}' }
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::חסר secret בשם SAVER_KEYSTORE_BASE64. בלי המפתח הקבוע ה-APK לא יותקן מעל הגרסה שבטלפון. ראו HANDOFF.md, חתימה וגרסה."; exit 1; fi
+          mkdir -p ~/.android && printf '%s' "$KEY" | base64 -d > ~/.android/debug.keystore
       - run: npm test
       - run: node android/build-assets.mjs
       - run: node android/get-models.mjs
       - run: gradle -p android assembleDebug --no-daemon
+      - name: who signed it
+        run: '"$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs android/app/build/outputs/apk/debug/Saver.apk | grep SHA-256'
       - uses: actions/upload-artifact@v4
         with: { name: Saver, path: android/app/build/outputs/apk/debug/Saver.apk, if-no-files-found: error }
   smoke:
