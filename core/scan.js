@@ -1,12 +1,12 @@
 // מתמונה לשורות: מקבל מה שהמודלים בטלפון ראו (תיבות ושורות כיתוב, Sight.java) ומחזיר מוצרים לאישור.
 // כאן אין חיפוש ואין רשת. מה שלא נקרא היטב מסומן, ומה שלא נקרא בכלל נשאר ריק כדי שהמשתמש יכתוב.
 (() => {
-  const Sal = globalThis.Sal, { clean, words, stem } = Sal.text, { HARD, SOFT, NAMED, BRANDS, SHAPES } = Sal.labels, { HEADS, MODS, AFTER, ALWAYS } = Sal.words;
+  const Sal = globalThis.Sal, { words, stem } = Sal.text, { HARD, SOFT, NAMED, BRANDS, SHAPES } = Sal.labels, { HEADS, MODS, AFTER, ALWAYS } = Sal.words;
 
   // ---- קריאה סלחנית: אותיות שקורא התוויות מבלבל ביניהן עולות פחות ----
   const TWINS = ['דר', 'החת', 'וזין', 'סםט', 'כב', 'גנ', 'עצ', 'פכ', 'מט', 'רו', 'לי', 'קפ', 'שע', 'o0', 'il1', 'bh', 'ec', 'uv', 'nm', 'rn', 'a4'];
   const near = new Set(TWINS.flatMap((t) => [...t].flatMap((a) => [...t].filter((b) => b !== a).map((b) => a + b))));
-  const FINAL = { 'ם': 'מ', 'ן': 'נ', 'ץ': 'צ', 'ף': 'פ', 'ך': 'כ' }, plain = (w) => w.toLowerCase().replace(/["'`.\-]/g, '').replace(/[םןץףך]/g, (c) => FINAL[c]).replace(/יי/g, 'י').replace(/וו/g, 'ו');
+  const FINAL = { 'ם': 'מ', 'ן': 'נ', 'ץ': 'צ', 'ף': 'פ', 'ך': 'כ' }, plain = (w) => w.toLowerCase().replace(/["'`.-]/g, '').replace(/[םןץףך]/g, (c) => FINAL[c]).replace(/יי/g, 'י').replace(/וו/g, 'ו');
   function distance(a, b, limit) {
     if (a === b) return 0; if (Math.abs(a.length - b.length) > limit) return 9;
     let row = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -32,7 +32,7 @@
   const FINE = /רכיב|מכיל|עלול|אלרג|סימון|תזונ|קלורי|אנרגי|חלבונ|פחמימ|נתרן|רווי|כמות|גבוהה|מתוכנ|כשר|השגחת|בדצ|רבנות|יצרנ|מיוצר|יבואנ|לשמור|אחסונ|תאריכ|ingredient|nutrition/;
   const TASTE = new Set(['בטעמ', 'עמ', 'ללא', 'בתוספת', 'ותוספת', 'בציפוי', 'במילוי', 'במילו', 'בסגנונ', 'מ', 'של', 'לא', 'בלי', 'נטול', 'ומכיל', 'מועשר', 'דל', 'מופחת', 'with', 'flavor', 'flavored', 'free', 'no'].map(plain));
   const DAIRY = /חלב|גבינ|קוטג|יוגורט|שמנת|בולגרית|צפתית|לבנה|לבן|פטה|צהובה|מוצרלה|גאודה|טחון|אשל|מעדן|אקטיביה|קממבר/;
-  const OZ = [[/^(?:קג|קילו|קילוגרמ|kg)$/, 'g', 1000], [/^(?:גרמ|גר|ג|g|gr|gram)$/, 'g', 1], [/^(?:ליטר|ל|l|liter|litre)$/, 'ml', 1000], [/^(?:מל|ml)$/, 'ml', 1]];
+  /** @type {any[][]} */ const OZ = [[/^(?:קג|קילו|קילוגרמ|kg)$/, 'g', 1000], [/^(?:גרמ|גר|ג|g|gr|gram)$/, 'g', 1], [/^(?:ליטר|ל|l|liter|litre)$/, 'ml', 1000], [/^(?:מל|ml)$/, 'ml', 1]];
 
   function lineOf(l, i) {
     const raw = words(l.t.replace(/(\d)([א-תa-z])/gi, '$1 $2').replace(/([א-תa-z]"?)(\d)/gi, '$1 $2').replace(/(\d),(\d)/g, '$1.$2')), ws = raw.map(plain);

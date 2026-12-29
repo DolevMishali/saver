@@ -1,6 +1,6 @@
 // npm run e2e: כל המסלולים על ה-HTML שנכנס ל-APK. npm run e2e -- --apk Saver.apk: אותם מסלולים על ה-APK עצמו, בטלפון וירטואלי שכבר דולק (adb).
 // --part 1/3: שליש מהמסלולים, כדי להריץ במקביל. npm run e2e -- כניסה: רק מסלולים שהשם שלהם מכיל "כניסה".
-import { execFileSync } from 'node:child_process'; import { existsSync, mkdtempSync, readFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process'; import { mkdtempSync, readFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { fileURLToPath } from 'node:url';
 import { SCENES, hands } from './scenes.mjs';
 const args = process.argv.slice(2), at = args.indexOf('--apk'), apk = at >= 0 ? args.splice(at, 2)[1] : null, slice = args.indexOf('--part'), [part, parts] = slice >= 0 ? args.splice(slice, 2)[1].split('/').map(Number) : [1, 1], only = args.filter((a) => !a.startsWith('--')), here = (f) => fileURLToPath(new URL(f, import.meta.url));
 // מה שהזיהוי בטלפון מחזיר (Sight.java): אריזה אחת ברורה, ואחת שלא בטוח מה היא. נתונים מומצאים, לא תמונה אמיתית.

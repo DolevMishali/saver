@@ -10,7 +10,7 @@
   const TENS = { __proto__: null, 'עשרים': 20, 'שלושים': 30, 'ארבעים': 40, 'חמישים': 50, 'שישים': 60, 'שבעים': 70, 'שמונים': 80, 'תשעים': 90 };
   const PART = { __proto__: null, 'חצי': .5, 'רבע': .25 };
   const PLACE = /^(?:שני|שתי|שלושת|זוג)$/;   // "שתי חלות": הצורה הזו באה תמיד לפני המוצר
-  const PACK = [[/^שישי(?:יה|ה|ות|יות|ית|יית)$/, 'שישיית'], [/^רביעי(?:יה|ה|ות|יות|ית|יית)$/, 'רביעיית'], [/^שמיני(?:יה|יות|יית)$/, 'שמיניית']];
+  /** @type {any[][]} */ const PACK = [[/^שישי(?:יה|ה|ות|יות|ית|יית)$/, 'שישיית'], [/^רביעי(?:יה|ה|ות|יות|ית|יית)$/, 'רביעיית'], [/^שמיני(?:יה|יות|יית)$/, 'שמיניית']];
   const PERCENT = /^(?:אחוז|אחוזים|%)$/, INDEX = /^\d+(?:\.\d+)?%$/;
   // היסוסים ומילות מעבר: מפרידים בין מוצרים, ולא נרשמים בשום מקום
   const FILLER = ['היי', 'הי', 'שלום', 'אהלן', 'אחר כך', 'אחרי זה', 'ואז', 'מה עוד', 'זה הכל', 'זה הכול', 'זהו', 'תודה(?: רבה)?', 'איזה כיף', 'בבקשה', 'יאללה', 'רגע', 'שנייה', 'אה+', 'א+מ+', 'הממ+', 'אוקיי?', 'פסיק', 'נקודה', 'שורה חדשה'];
@@ -214,7 +214,7 @@
     }
     for (let i = 0; i < seq.length;) {
       const part = []; while (i < seq.length && !seq[i].talk && !seq[i].sep) { if (!seq[i].used) part.push(seq[i]); i++; }
-      const loose = share(part), before = seq[i - part.length - 1];
+      const loose = share(part);
       for (const p of part) if (p.words) {
         const count = p.q.find((x) => x.count)?.count ?? null, size = p.q.find((x) => x.size)?.size ?? null, pack = p.q.find((x) => x.pack)?.pack, item = { query: [pack, ...p.words].filter(Boolean).join(' '), count, size, group: null };
         const listed = seq[seq.indexOf(p) - 1], after = listed?.words && !listed.maybe && !['not', 'drop', 'act', 'for'].includes(listed.mood), one = !p.q.length && p.words.length === 1;
@@ -248,7 +248,7 @@
     const rows = []; for (const c of normal(text)) { const x = chunk(c, known, tail); rows.push(...x.rows); tail = x.tail; }
     return { rows, tail };
   }
-  const split = (text, opts) => extend([], { text }, opts).map(({ seg, joined, tail, ...r }) => r);
+  const split = (text, opts) => extend([], /** @type {any} */ ({ text }), opts).map(({ seg, joined, tail, ...r }) => r);
 
   // המשך של מה שנאמר לפני ההפסקה: "חצי קילו... עגבניות", "גבינה... צהובה", "חלב... שלוש אחוז"
   function joins(row, text, direct, opts) {

@@ -103,10 +103,9 @@
       const ask = want.value * (r.item.count ?? 1), got = pack.value * r.qty;
       if (Math.abs(got / ask - 1) > .25) add('qty', `ביקשתם ${big(ask, want.unit)}, ויוצא ${big(got, want.unit)}.`);
     }
-    // מחיר: קפץ מאז הפעם הקודמת, השתנה אחרי הכניסה לחשבון, או גבוה בהרבה מרשת אחרת
+    // מחיר: קפץ מאז הפעם הקודמת, או גבוה בהרבה מרשת אחרת
     if (p.price != null) {
-      if (r.was != null && p.price > r.was * 1.1 && p.price - r.was >= 1) add('price', `המחיר בחשבון שלכם ${shekel(p.price)}, ולא ${shekel(r.was)}.`);
-      else if (r.learned && r.paid != null && p.price > r.paid * 1.3 && p.price - r.paid >= 3) add('price', `התייקר: בפעם הקודמת ${shekel(r.paid)}, עכשיו ${shekel(p.price)}.`);
+      if (r.learned && r.paid != null && p.price > r.paid * 1.3 && p.price - r.paid >= 3) add('price', `התייקר: בפעם הקודמת ${shekel(r.paid)}, עכשיו ${shekel(p.price)}.`);
       else if (!settled(r) && open !== 'match') for (const o of others) {
         const q = o.row?.on ? o.row.pick : null, x = q && ratio(p, q);
         if (x >= 1.5 && p.price * (1 - 1 / x) >= 5) { add('price', `יקר ב-${Math.round((x - 1) * 100)}% מאשר ב${o.name}.`); break; }
@@ -123,5 +122,28 @@
     const list = reasons(r, info), ok = r?.okay?.stamp === (r && stamp(r)) ? r.okay : null;
     return ok ? list.filter((x) => !ok.kinds.includes(x.kind) || (x.kind === 'price' && r.pick.price > (ok.price ?? 0) * 1.1)) : list;
   }
-  Sal.review = { POLICIES, has, toggle, allows, decide, certain, isLoose, asks, rival, reasons, approve, pending };
+
+  // ---- מה השתנה בין הבדיקה הקודמת לבדיקה שלפני המילוי ----
+  const costOf = (r) => Sal.basket.amount(r);
+  // מה שצריך לזכור משורה לפני שבודקים אותה שוב
+  const noted = (r) => { const c = costOf(r); return { code: r.pick.code, name: r.pick.name, price: r.pick.price, branch: r.pick.branch ?? null, byKilo: r.pick.method !== 'BY_UNIT', sum: c?.sum ?? 0, about: !!c?.about }; };
+  // list: [{ was: noted(row), row: השורה אחרי הבדיקה, missed: האתר לא ענה עליה }].
+  // open: כמה מוצרים אזלו בלי תחליף ודאי. before ו-after: סכום המוצרים. גם שינוי של אגורה אחת נספר.
+  function changes(list) {
+    const lines = [], missed = []; let open = 0, before = 0, after = 0, branch = null, about = false;
+    for (const { was, row, missed: silent } of list) {
+      const now = row.on ? costOf(row) : null; before += was.sum; after += now?.sum ?? 0; about ||= was.about || !!now?.about;
+      if (silent) { missed.push(was.name); continue; }
+      const p = row.pick, per = was.byKilo ? ' לק"ג' : '';
+      if (!p || p.code !== was.code || !p.inStock) {
+        const swapped = row.on && p?.code !== was.code; if (!swapped && !row.skip) open++;
+        lines.push({ kind: swapped ? 'swap' : 'gone', name: was.name, text: swapped ? `אזל, ובמקומו ${p.name}` : row.skip ? 'אזל. מדלגים, כמו שביקשתם' : 'אזל או כבר לא נמכר' }); continue;
+      }
+      if (was.branch && p.branch && p.branch !== was.branch) branch ??= { from: was.branch, to: p.branch };
+      if (p.price !== was.price) lines.push({ kind: 'price', name: was.name, text: p.price == null ? 'המחיר כבר לא ידוע' : was.price == null ? `${shekel(p.price)}${per}` : `${shekel(was.price)}${per}, ועכשיו ${shekel(p.price)}${per}` });
+      else if (now && Math.abs(now.sum - was.sum) >= .005) lines.push({ kind: 'price', name: was.name, text: `${shekel(was.sum)}, ועכשיו ${shekel(now.sum)}` });   // מבצע שהתחיל או נגמר
+    }
+    return { lines, open, before: +before.toFixed(2), after: +after.toFixed(2), about, branch, missed, any: lines.length > 0 || missed.length > 0 || !!branch };
+  }
+  Sal.review = { POLICIES, has, toggle, allows, decide, certain, isLoose, asks, rival, reasons, approve, pending, noted, changes };
 })();
