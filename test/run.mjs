@@ -574,6 +574,15 @@ for (const [code, want] of [['P_4127329', '7290004127329'], ['P_42435', '7290000
   assert.equal(R.fresh('פיטאיה'), null); const candied = p('פיטאיה מסוכרת'), dragon = kg('פיטאיה'), list = M.rank({ query: 'פיטאיות' }, [candied, dragon]); assert.equal(R.fresh('פיטאיה'), 'shelf'); assert.deepEqual(list.map((o) => [o.name, o.sure]), [['פיטאיה', true], ['פיטאיה מסוכרת', false]]);
   assert.equal(R.trust('פיטאיה', candied), 'ask'); const row = { item: { query: 'פיטאיה' }, options: list, pick: list[0], doubt: candied.name }; assert.equal(V.certain(row), false); assert.equal(V.asks(row), 'match'); assert.equal(V.certain({ ...row, chosen: true }), true);
   assert.equal(R.saw('תירס', [kg('תירס')]), false); assert.equal(R.saw('חלב', [kg('חלב')]), false); R.reset(); assert.equal(R.fresh('פיטאיה'), null);
+  // כתיב אחר של אותה מילה. השמות והמדפים מהאתר של רמי לוי, 29.12.2026
+  const green = (name, x = {}) => p(name, { produce: true, shelved: true, ...x }), spice = p('תבלין פטרוזיליה בשקית 20גר', { brand: 'תבליני מימון', shelved: true });
+  for (const [q, list, want] of [['פטרוזיליה', [green('פטרוזליה מהדרין רמי לוי'), spice, green('פטרוזליה שדות בעמק', { brand: 'שדות בעמק' })], 'פטרוזליה מהדרין רמי לוי'], ['פטרוזליה', [spice, green('פטרוזיליה')], 'פטרוזיליה'], ['אבוקדו', [green('אבקדו')], 'אבקדו'], ["ג'ינג'ר", [p('גינגר ורוד 190גרם', { shelved: true }), green('גינגר תפזורת')], 'גינגר תפזורת'], ['שמפיניון', [green('שמפניון')], 'שמפניון']]) {
+    const top = M.rank({ query: q }, list)[0]; assert.equal(top?.sure ? top.name : null, want, q);
+  }
+  assert.equal(R.fresh('פטרוזליה'), 'name'); assert.equal(M.rank({ query: 'פטרוזיליה' }, [spice]).some((o) => o.sure), false); assert.equal(R.forms("ג'ינג'ר")[0], 'גינגר');
+  // מילים שונות שנראות דומות לא מתאחדות
+  const { stem, same } = globalThis.Sal.text; for (const [a, b] of [['מטבוחה', 'מטבח'], ['קרוטונים', 'קרטונים'], ['שמן', 'שומן'], ['ספרייט', 'ספורט'], ['פרגית', 'פריגת'], ["ג'לטין", 'גלוטן'], ['ממתיק', 'ממתקים'], ['שמיר', 'שומר'], ['מלח', 'מלוח']]) assert.equal(same(stem(a), stem(b)), false, `${a}, ${b}`);
+  assert.equal(M.rank({ query: 'שומר' }, [green('שמיר')]).some((o) => o.sure), false);
   // מוצר ארוז: ייעוד שלא ביקשו, או מה שביקשו כתוב רק כייעוד
   for (const [want, q, name] of [[null, 'טונה', 'טונה לחתול'], [true, 'טונה', 'טונה בשמן זית'], [null, 'שמן', 'שמן גוף'], [null, 'מרק עוף', 'עוף למרק'], [null, 'שוקולד חלב', 'חלב שוקולד'], [true, 'שוקולד חלב', 'שוקולד פרה חלב'], [true, 'סבון', 'סבון ידיים'], [null, 'סבון', 'סבון כלים'], [true, 'סבון כלים', 'סבון כלים לימון'],
     [true, 'חטיף לכלב', 'חטיף לכלב'], [true, 'מגבונים', 'מגבונים לתינוק'], [true, 'גלידה', 'גלידת וניל']]) assert.equal(R.suits(q, p(name)), want, `${q}: ${name}`);

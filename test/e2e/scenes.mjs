@@ -222,6 +222,9 @@ export const SCENES = {
     await p.seed({ 'sal:picks:ramilevy': JSON.stringify(drink) }); await p.kill(); await p.start(); await h.list('קיווי'); assert.match(await h.row('קיווי'), /רמי לוידרושה בחירה/); await h.click('רמי לוי', { first: true }).catch(() => {}); await line(p, 'קיווי', 'רמי לוי'); await h.until('למה התכוונתם?');
     await p.ui(ROOT + "[...root.querySelectorAll('.list .chip')].find((b)=>b.textContent==='משקה קיווי').click()"); await h.until(async () => /שופרסל1 · 8\.90 ₪רמי לוי1 · 7\.90/.test(await h.row('קיווי')));
   },
+  async 'רשת שכותבת "פטרוזליה": נמצאת לבד, בלי שאלה, גם כשכתבו "פטרוזיליה"'(p, h) {
+    p.net.shelf = true; await h.list('פטרוזיליה'); const row = await h.row('פטרוז'); assert.match(row, /רמי לוי1 · 5\.80 ₪/); assert.doesNotMatch(row, /רמי לוילא נמצאה|רמי לוידרושה/);
+  },
   // ---- מוצרים ארוזים (p.net.packed) ----
   async 'טונה רגילה אזלה ונשארה רק טונה לחתול: שואלים, ושום דבר לא נכנס לבד'(p, h) {
     p.net.packed = true; p.net.soldOut.add('טונה בשמן זית');

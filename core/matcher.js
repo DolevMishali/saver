@@ -127,6 +127,7 @@
   const ordinary = (query) => { const all = String(query).split(' '), left = all.filter((w) => !/^(?:רגיל|רגילה|רגילים|רגילות|פשוט|פשוטה|פשוטים|סטנדרטי|סטנדרטית)$/.test(w)); return left.length && left.length < all.length ? left.join(' ') : query; };
   const spelled = (t) => (Sal.ranges ? Sal.ranges.norm(t) : t);   // JAVEL, ז'אוול וג'אבל הם אותה מילה (core/ranges.js)
   function score(item, p, rank, remembered, wish) {
+    const same = p.produce && fresh(item.query) ? (a, b) => Sal.text.same(a, b) || Sal.text.respelled(a, b, 4) : Sal.text.same;   // על מדף הירקות גם מילה קצרה בכתיב אחר היא אותו ירק
     const qRaw = words(cleanPercent(spelled(item.query))), pName = spelled(p.name), pBrand = spelled(p.brand), implied = Sal.ranges?.implied(item.query, `${pName} ${pBrand}`) ?? [];
     const negated = new Set(); qRaw.forEach((w, i) => { if (['לא', 'בלי', 'ללא'].includes(w) && qRaw[i + 1]) negated.add(stem(qRaw[i + 1])); });
     const q = qRaw.filter((w, i) => !['לא', 'בלי', 'ללא'].includes(w) && !['לא', 'בלי', 'ללא'].includes(qRaw[i - 1])).map(stem);   // המילה שנשללה אינה חלק מהבקשה

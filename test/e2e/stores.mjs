@@ -34,7 +34,9 @@ const LIST = [
   ['פתיבר', 'אסם', '500 גרם', [9.9, 8.9, 9.5], { ks: [] }], ['טחינה גולמית', 'אחוה', '500 גרם', [12.29, 9.9, 12], { ks: [] }], ['לחם אחיד', 'מאפייה', '750 גרם', [6.8, 5.8, 6.5], { ks: [], own: true }],
   ['חזה עוף', '', '', [39.9, 44.9, null], { ks: ['kg', 'pack'] }], ['פילה סלמון', '', '', [99, 89, null], { ks: ['pack', 'pack'], us: ['כ- 500 גרם', ''] }], ['גבינה צהובה', '', '', [55, 60, null], { ks: ['pack', 'pack'] }], ['פסטרמה', '', '', [70, 62, null], { ks: ['pack', 'kg'], us: ['כ- 200 גרם', ''] }],
   // packed: נראים רק כש-s.packed דלוק. מוצר ארוז, ולידו מוצר אחר ששמו מתחיל באותה מילה
-  ['טונה לחתול', 'לה קט', '85 גרם', [4.5, 4.4, null], { packed: true }], ['טונה בשמן זית', 'סטארקיסט', '160 גרם', [7.9, 7.5, null], { packed: true }]
+  ['טונה לחתול', 'לה קט', '85 גרם', [4.5, 4.4, null], { packed: true }], ['טונה בשמן זית', 'סטארקיסט', '160 גרם', [7.9, 7.5, null], { packed: true }],
+  // כל רשת כותבת אחרת. tags: רמי לוי מוצאת את הירק גם בכתיב השני, כמו באתר
+  ['פטרוזיליה', '', '', [4.9, null, null], { shelf: true }], ['פטרוזליה מהדרין', '', '', [null, 5.8, null], { shelf: true, tags: 'פטרוזיליה', green: true }]
 ].map(([name, brand, unit, price, more = {}], i) => ({ n: i + 1, name, brand, unit, price, barcode: more.kg || more.ks?.some(Boolean) ? null : code13(i + 1), ...more, ...(more.ks && { scale: true }) }));
 export const barcode = (name) => LIST.find((p) => p.name === name)?.barcode;
 const codeOf = (shop, p) => (shop === 'shufersal' ? (p.scale && !p.barcode ? `P_${p.n}` : p.kg ? 'P_46' : `P_${barOf(p, 0)}`) : String((shop === 'ramilevy' ? 1000 : 5000) + p.n));
@@ -69,7 +71,7 @@ export function stores() {
       return page('שופרסל לבדיקה', '');
     },
     ramilevy(m, path, q, body) {
-      if (path === '/api/catalog') { const b = JSON.parse(body), list = /^\d{13}$/.test(b.q) ? byBar('ramilevy', b.q) : find('ramilevy', b.q); return js({ data: list.map((p) => ({ id: +codeOf('ramilevy', p), name: p.name, barcode: p.bar ? +p.bar : 26804, gs: { BrandName: p.brand, Net_Content: { text: p.unit } }, price: { price: p.cost }, prop: p.pack ? { by_kilo: 1, by_kilo_content: 1 } : p.kg ? { by_kilo: 1 } : {}, multiplication: p.kg ? (p.name === 'פסטרמה' ? .1 : .5) : 1, group: p.kg && !(p.scale && !/קיווי|אגס/.test(p.name)) ? { name: 'ירקות' } : p.shelf ? { name: 'משקאות' } : dept(p) ? { name: dept(p)[1] } : {}, available_in: s.soldOut.has(p.name) ? [] : [s.branch] })) }); }
+      if (path === '/api/catalog') { const b = JSON.parse(body), list = /^\d{13}$/.test(b.q) ? byBar('ramilevy', b.q) : find('ramilevy', b.q); return js({ data: list.map((p) => ({ id: +codeOf('ramilevy', p), name: p.name, barcode: p.bar ? +p.bar : 26804, gs: { BrandName: p.brand, Net_Content: { text: p.unit } }, price: { price: p.cost }, prop: p.pack ? { by_kilo: 1, by_kilo_content: 1 } : p.kg ? { by_kilo: 1 } : {}, multiplication: p.kg ? (p.name === 'פסטרמה' ? .1 : .5) : 1, group: p.kg && !(p.scale && !/קיווי|אגס/.test(p.name)) ? { name: 'ירקות' } : p.green ? { name: 'ירקות' } : p.shelf ? { name: 'משקאות' } : dept(p) ? { name: dept(p)[1] } : {}, available_in: s.soldOut.has(p.name) ? [] : [s.branch] })) }); }
       if (path === '/api/v2/cart') { const b = JSON.parse(body); if (!s.drop.has(String(b.id))) s.carts.ramilevy.set(String(b.id), b.amount); return js({ ok: true }); }
       if (path === '/api/v2/cart/items') return js([...s.carts.ramilevy].map(([id, n]) => { const p = LIST.find((x) => codeOf('ramilevy', x) === id); return [id, n, p?.name ?? 'מוצר ישן', s.raised[p?.name] ?? p?.price[1] ?? 10, p?.kg || p?.ks?.[1] ? 1 : 0]; }));
       if (path === '/api/v2/cart/fee') return js({ fee: s.fee, odd: s.oddTotal });
