@@ -1035,8 +1035,8 @@
     const parts = ids.map((id) => [id, stale(id).filter((x) => !x.told)]).filter(([, l]) => l.length);
     for (const id of ids) { const k = loading(id) ? '' : G.left(books[id], wanted(id), true).map((x) => x.code).join('|'); if (!k || checked[id] === k || filling.has(id) || !chain(id).cart) continue; checked[id] = k; (async () => { if (chain(id).needsLogin && app && !(await chain(id).loggedIn().catch(() => false))) { G.unread(books[id]); paint(); return; } await readCart(id, true); paint(); })(); }
     const sig = JSON.stringify(parts); if (sig === ui.staySig) return; ui.staySig = sig; ui.stay.hidden = !parts.length;
-    ui.stay.replaceChildren(...parts.map(([id, l]) => h('p', {}, l.every((x) => x.known) ? `עדיין בסל באתר ${chain(id).name}, ולא ברשימה: ${named(l)}.` : `הכנסתי לסל באתר ${chain(id).name}, וכבר לא ברשימה: ${named(l)}. כדאי לבדוק שם.`)),
-      parts.length > 0 && h('button', { className: 'link small', onclick: () => { for (const [id, l] of parts) { for (const x of l) books[id][x.code].told = true; noted(id); } paint(); } }, 'הבנתי'));
+    ui.stay.replaceChildren(...[...parts.map(([id, l]) => h('p', {}, l.every((x) => x.known) ? `עדיין בסל באתר ${chain(id).name}, ולא ברשימה: ${named(l)}.` : `הכנסתי לסל באתר ${chain(id).name}, וכבר לא ברשימה: ${named(l)}. כדאי לבדוק שם.`)),
+      parts.length > 0 && h('button', { className: 'link small', onclick: () => { for (const [id, l] of parts) { for (const x of l) books[id][x.code].told = true; noted(id); } paint(); } }, 'הבנתי')].filter(Boolean));
   }
   async function fill(id) {
     if (filling.has(id)) return; filling.add(id);   // מילוי מקביל לאותה רשת היה מוסיף פעמיים

@@ -172,8 +172,8 @@ export const SCENES = {
     await h.list('קיווי'); const t = await h.row('קיווי'); assert.match(t, /שופרסל1 ק"ג · 12\.90/); assert.match(t, /רמי לוי1 ק"ג · 9\.90/); assert.doesNotMatch(t, /משקה|נעלי|דרושה בחירה/);
   },
   async 'בחירה שלי במפורש נשארת: מי שבחר משקה קיווי מקבל אותו גם בפעם הבאה ובשתי הרשתות'(p, h) {
-    p.net.shelf = true; await h.list('משקה קיווי'); const drink = { [KIWI]: { name: 'משקה קיווי', brand: 'פריגת', unit: '1.5 ליטר', method: 'BY_UNIT', price: 7.9, barcode: barcode('משקה קיווי'), code: idOf('ramilevy', 'משקה קיווי'), query: 'קיווי', own: true } };
-    await p.seed({ 'sal:picks:ramilevy': JSON.stringify(drink), 'sal:items': '[]' }); await p.kill(); await p.seed({ 'sal:items': '[]' }); await p.start(); await h.list('קיווי');
+    p.net.shelf = true; const drink = { [KIWI]: { name: 'משקה קיווי', brand: 'פריגת', unit: '1.5 ליטר', method: 'BY_UNIT', price: 7.9, barcode: barcode('משקה קיווי'), code: idOf('ramilevy', 'משקה קיווי'), query: 'קיווי', own: true } };
+    await p.seed({ 'sal:picks:ramilevy': JSON.stringify(drink) }); await p.kill(); await p.start(); await h.list('קיווי');
     await h.until(async () => /שופרסל1 · 8\.90/.test(await h.row('קיווי'))); assert.match(await h.row('קיווי'), /רמי לוי1 · 7\.90/);
   },
   async 'רבים שהאתר לא מבין: "אגסים" נמצאים כאגס, ו"בננות אורגניות" שואלות במקום לבחור מעדן'(p, h) {
@@ -185,7 +185,7 @@ export const SCENES = {
   async 'בחירה ישנה שלא ברור אם היא שגויה: שואלים פעם אחת, והתשובה נשמרת'(p, h) {
     p.net.shelf = true; await p.seed({ 'sal:chains': '["shufersal"]', 'sal:picks:shufersal': JSON.stringify({ [PITAYA]: { name: 'פיטאיה מסוכרת', unit: '200 גרם', method: 'BY_UNIT', price: 19.9, code: 'P_1', query: 'פיטאיה' } }) }); await p.kill(); await p.start();
     await h.type('פיטאיה'); await h.until('למה התכוונתם?'); await p.ui(ROOT + "[...root.querySelectorAll('.chip')].find((b)=>b.textContent==='פיטאיה').click()"); await h.until(async () => /29\.90/.test(await h.row('פיטאיה')) && !/דרושה בחירה/.test(await h.row('פיטאיה')));
-    const kept = JSON.parse((await p.storage())['sal:picks:shufersal'])[PITAYA]; assert.equal(kept.own, true); assert.equal(kept.name, 'פיטאיה');
+    const kept = (await p.ui("return JSON.parse(localStorage.getItem('sal:picks:shufersal'))"))[PITAYA]; assert.equal(kept.own, true); assert.equal(kept.name, 'פיטאיה');
   },
   async 'שדרוג מ-0.9.2: הרשימה, הבחירה הזכורה, גודל הכתב והרשתות נשארים'(p, h) {
     if (!p.upgrade) { const { OLD } = await import('./old-0.9.2.mjs'); await p.seed(OLD); await p.kill(); await p.start(); } else await p.upgrade();
@@ -229,7 +229,7 @@ const SHOP = { shufersal: 'שופרסל', ramilevy: 'רמי לוי', carrefour: 
 const bag = (p, shop) => (shop === 'carrefour' ? [...p.net.carts.carrefour.values()].at(-1) : p.net.carts[shop]);
 async function only(p, h, shop) { p.net.signedIn = true; await p.seed({ 'sal:chains': JSON.stringify([shop]) }); await p.kill(); await p.start(); }
 // ממלא ומחכה למסך הסיום. exact: המילוי עצמו, בלי לאשר כרטיסיות
-async function refill(p, h, shop, ask = false) { await h.ready(); await p.ui(ROOT + "root.querySelector('.dock .go').click()"); await h.until(() => p.ui(ROOT + "return !!top.querySelector('.offer')")); await p.ui(ROOT + "[...top.querySelectorAll('.offer button')].find((b)=>/סל ב/.test(b.textContent)).click()"); if (ask) return; await cards(p, h); await h.until(async () => { await cards(p, h); return /הסל מוכן|הסל התמלא חלקית|הסל לא התמלא/.test(await h.text()); }, 60000); await sleep(250); }
+async function refill(p, h, shop, ask = false) { await h.until(async () => { if (await p.ui(ROOT + "return !!top.querySelector('.offer')")) return true; await h.ready(); await p.ui(ROOT + "if(!top.querySelector('.offer'))root.querySelector('.dock .go')?.click()"); await sleep(150); return false; }); await p.ui(ROOT + "[...top.querySelectorAll('.offer button')].find((b)=>/סל ב/.test(b.textContent)).click()"); if (ask) return; await cards(p, h); await h.until(async () => { await cards(p, h); return /הסל מוכן|הסל התמלא חלקית|הסל לא התמלא/.test(await h.text()); }, 60000); await sleep(250); }
 const again = async (h) => { await h.click('חזרה לרשימה'); await h.until('הרשימה שלי'); };
 const openRow = (p, q) => p.ui(ROOT + `const li=[...root.querySelectorAll('.list ul>li')].find((l)=>l.textContent.includes(${JSON.stringify(q)}));if(!li.querySelector('.more'))li.querySelector('[data-k=row]').click()`);
 async function rewrite(p, h, q, to) { await openRow(p, q); await h.click('עריכה'); await p.ui(ROOT + `root.querySelector('[data-k=edit]').value=${JSON.stringify(to)}`); await h.click('חיפוש'); await sleep(60); await h.ready(); }
