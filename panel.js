@@ -2,7 +2,7 @@
   const Sal = globalThis.Sal;
   if (document.getElementById('sal-auto')) return;
   const app = !!Sal.app;   // דף אפליקציה מלא, לעומת פאנל בתוך אתר הרשת
-  const { parse, asText } = Sal.parser, { quantity, step, portions, packPrice, packSize, key } = Sal.matcher;
+  const { asText } = Sal.parser, { step, portions, packPrice, packSize, key } = Sal.matcher;
   const { certain, isLoose, asks, reasons, approve, pending } = Sal.review;
   const { ask } = Sal.clarify, G = Sal.ledger;
 
@@ -57,7 +57,7 @@
 
   // ---- הרשימה: פריט אחד, ולכל רשת שורה משלו ----
   // entry: { n, item, rows: { [רשת]: row }, saved, open }.  row: { search, options, pick, sure, qty, method, chosen, learned, ... }
-  let items = [], ids = [], cur = null, cheapest = false, often = {}, last = null, seq = 0, name = '';
+  let items = [], ids = [], cur = null, cheapest = false, often = {}, last = null, name = '';
   let prefs = {}, policies = {}, reviewDraw = null;   // הגדרות, מדיניות תחליף לפי פריט, ומסך הכרטיסיות אם הוא פתוח
   const chain = (id) => Sal.chains[id], ready = () => Sal.registry.filter((c) => c.ready).map((c) => c.id), shopInfo = (id) => Sal.registry.find((c) => c.id === id) ?? {};
   const regular = () => ready().filter((id) => !shopInfo(id).trial);   // רשת בניסיון פועלת רק אחרי שהדליקו אותה בהגדרות
@@ -75,11 +75,14 @@
   };
   // מה קורה לשורה במסך כשמנוע מודיע עליה: נסגרת, נפתחת לשאלה, או מתחילה מההתחלה
   const ROW = { closed: { open: null }, asking: { open: true }, replaced: { open: null, editing: false, others: false, draft: null } };
+  const onRow = (e, what) => Object.assign(e, ROW[what]);
   const match = Sal.engines.match({
     chain, state, load: store.get, save: store.set, policyOf, say,
-    savePacks: (packs) => setPrefs({ packs }, false), changed: () => paint(), onRow: (e, what) => Object.assign(e, ROW[what])
+    savePacks: (packs) => setPrefs({ packs }, false), changed: () => paint(), onRow
   });
-  const { search, even, lookup, lane, settle, grow, choose, refine, pickSize, pickPack, answerSwap, level, sizesOf, sigOf, memory, learn } = match;
+  const list = Sal.engines.list({ state, match, onRow, fetchPage: (url) => Sal.fetchPage(url) });
+  const { search, lookup, lane, settle, choose, refine, pickSize, pickPack, answerSwap, level, sizesOf, sigOf, memory, learn } = match;
+  const { put, add, edit, snapshot, restore, again } = list;
 
   function packQuestion(e,r) {
     const plan = e.packPlan;
@@ -97,27 +100,11 @@
     return {title:question || 'שינוי האריזה בכל הרשתות',must:!!r.packIssue,chips:choices};
   }
 
-  // מוסיף לרשימה ומחזיר פעולת ביטול. rows: תוצאות חיפוש שכבר יש (ממתכון).
-  function put(list, rows = []) {
-    const undo = [], fresh = [];
-    list.forEach((item, i) => {
-      const matches = e => key(e.item.query) === key(item.query) && e.item.size?.unit === item.size?.unit && e.item.size?.value === item.size?.value;
-      const same = items.find(matches) ?? fresh.find(matches);
-      if (!same) { fresh.push({ n: ++seq, item, rows: rows[i] ?? {} }); return; }
-      const old = same.item; let grew = false;
-      for (const id of ids) { const r = same.rows[id]; if (!r?.pick) continue; const q = quantity(item, r.pick); if (q.method === r.method) { grow(r, q.qty); undo.push(() => grow(r, -q.qty)); grew = true; } }
-      if (!grew) { same.item = { ...old, count: (old.count ?? 1) + (item.count ?? 1) }; if (items.includes(same)) search(same); undo.push(() => { same.item = old; search(same); }); }
-    });
-    items = [...fresh, ...items]; if (fresh.length) Sal.log.step('list', { kind: 'added', count: fresh.length }); settle();
-    for (const e of fresh) { const need = ids.filter((id) => !e.rows[id]); if (need.length) search(e, need); else even(e); }
-    return () => { undo.forEach((f) => f()); items = items.filter((e) => !fresh.includes(e)); settle(); };
-  }
-  const add = (text) => { const list = parse(text); if (list.length) put(list); return list.length; };
   function drop(e) {
-    const at = items.indexOf(e), sent = ids.some((id) => G.mine(books[id], e.rows[id])), r = e.rows[cur];
-    items = items.filter((x) => x !== e); settle();
-    say(`${r?.on ? r.pick.name : e.item.query} ירד מהרשימה${sent ? ', אבל עדיין בסל באתר' : ''}`, () => { items.splice(at, 0, e); settle(); });
+    const sent = ids.some((id) => G.mine(books[id], e.rows[id])), r = e.rows[cur], undo = list.remove(e);
+    say(`${r?.on ? r.pick.name : e.item.query} ירד מהרשימה${sent ? ', אבל עדיין בסל באתר' : ''}`, undo);
   }
+  const change = (e, dir) => { if (!list.change(e, dir)) drop(e); };
 
   // ---- שורה: כמות, מחיר, שאלות ----
   const kg = (r) => r.method === 'BY_WEIGHT', weight = (q) => (q < 1 ? `${Math.round(q * 1000)} גרם` : `${q} ק"ג`), amount = (r) => (kg(r) ? weight(r.qty) : String(r.qty));
@@ -167,27 +154,6 @@
   }
   const isOpen = (e) => { const r = e.rows[cur]; return e.open ?? !!(r && !r.busy && (r.pick ? !r.skip && (r.packIssue || !r.chosen && !r.learned && question(e, r)?.must) : !r.error && ids.every((id) => e.rows[id] && !e.rows[id].pick))); };
 
-  // עריכת הטקסט: מחפשים מחדש בכל הרשתות, וזוכרים את התיקון לפעם הבאה
-  async function edit(e, text) {
-    const [item, ...more] = parse(text); if (!item) return;
-    const was = e.item, lost = ids.filter((id) => e.rows[id] && !e.rows[id].pick);
-    item.group ??= was.group; Object.assign(e, { item, packToken:null, packPlan:null, refinement:null, loose:false, swap:null, rows: {}, saved: null, open: null, draft: null, editing: false, others: false }); settle();
-    if (more.length) put(more);
-    await search(e);
-    for (const id of lost) if (e.item === item && e.rows[id]?.on) learn(id, was.query, e.rows[id]);
-  }
-  // הכמות משתנה בכל הרשתות: ביחידות צעד אחד בכל רשת, ובמשקל לאותו משקל
-  function change(e, dir) {
-    const a = e.rows[cur]; if (!a?.pick) return drop(e); a.skip = null;
-    const steps = (r) => step(r.pick, r.method) * (r.times > 1 && !kg(r) ? r.times : 1);   // 2 של 500 גרם מול קילו: מוסיפים עוד 2
-    const next = +(a.qty + dir * steps(a)).toFixed(3); if (next <= 1e-6) return drop(e);
-    for (const id of ids) {
-      const r = e.rows[id]; if (!r?.pick) continue; const s = steps(r);
-      if (r === a) r.qty = next; else if (kg(r) && kg(a)) r.qty = +(Math.max(1, Math.ceil(next / s - 1e-6)) * s).toFixed(3); else r.qty = +Math.max(s, r.qty + dir * s).toFixed(3);
-      r.touched = true;
-    }
-    settle();
-  }
 
   function priceIssue(r) {
     if (!r || r.busy) return 'בודקים מחיר…';
@@ -270,9 +236,6 @@
   // ---- מסך הבית ----
   const DEFAULTS = ['אבוקדו', 'קפה', 'בננות', 'חמאה', 'לחם', 'ביצים'];
   let ui = null, timer = null, saveTimer = null, toast = null;
-  const keep = (e) => Object.fromEntries(Object.keys(Sal.chains).map((id) => { const r = e.rows[id]; return [id, r?.pick ? { code: r.pick.code, barcode: r.pick.barcode ?? undefined, name: r.pick.name, search: r.search, chosen: r.chosen, kept: r.kept || undefined, method: r.method, qty: r.qty, touched: !!r.touched, sent: r.sent, sentAt: r.sentAt } : e.saved?.[id]]; }).filter(([, v]) => v));
-  const snapshot = () => items.map((e) => ({ item: e.item, packToken:e.packToken, refinement:e.refinement, loose:e.loose || undefined, q: keep(e) }));
-  function load(list) { toast?.el.remove(); items = list.map((x, i) => ({ n: seq + list.length - i, item: x.item, packToken:x.packToken, refinement:x.refinement, loose:x.loose, saved: x.q, rows: {} })); seq += list.length; settle(); items.forEach((e) => search(e)); }
   function paint() { timer ??= setTimeout(() => { timer = null; render(); }, 16); saveTimer ??= setTimeout(() => { saveTimer = null; store.set('items', snapshot()); }, 300); }
   function say(text, undo, label = 'ביטול') {
     clearTimeout(toast?.t); toast?.el.remove();
@@ -284,22 +247,22 @@
   let afterSearch = null;
   const liveActions = Sal.live({
     add({item,quantity=1}) {
-      const parsed = parse(item);
+      const parsed = list.fromText(item);
       if (parsed.length !== 1) return false;
       const undo = put([{...parsed[0],count:quantity}]);
       say('נוסף לרשימה',undo);
     },
     remove({item}) {
-      const e = items.find(x=>key(x.item.query)===key(item));
+      const e = list.byName(item);
       if (!e) return false;
       drop(e);
     },
     quantity({item,quantity}) {
-      const e = items.find(x=>key(x.item.query)===key(item));
+      const e = list.byName(item);
       if (!e || !ids.every(id=>e.rows[id]?.pick?.method==='BY_UNIT' && !e.rows[id].busy)) return false;
       const before = snapshot();
       for (const id of ids) Object.assign(e.rows[id],{qty:quantity,touched:true});
-      settle(); say('הכמות עודכנה',()=>load(before));
+      settle(); say('הכמות עודכנה',()=>{ toast?.el.remove(); restore(before); });
     },
     compare() { afterSearch=showCompare; paint(); },
     prepareShare() { afterSearch=()=>shareList(); paint(); }
@@ -336,7 +299,7 @@
       if (!add(text)) return;
       input.value = ''; input.blur(); input.style.height = '48px'; slot(); ui.list.scrollTop = 0;
     }
-    ui = { rows: new Map(), quick: h('div', { className: 'quick' }), ul: h('ul'), none: h('div', { className: 'none' }), foot: h('footer'), tail: h('div', { className: 'tail' }, h('button', { className: 'link small', onclick: () => { const old = items; items = []; settle(); say('הרשימה נוקתה', () => { items = old; settle(); }); } }, 'ניקוי הרשימה')) };
+    ui = { rows: new Map(), quick: h('div', { className: 'quick' }), ul: h('ul'), none: h('div', { className: 'none' }), foot: h('footer'), tail: h('div', { className: 'tail' }, h('button', { className: 'link small', onclick: () => say('הרשימה נוקתה', list.clear()) }, 'ניקוי הרשימה')) };
     ui.stay = h('div', { className: 'stay', role: 'status', hidden: true }); ui.dock = h('div', { className: 'dock' }, ui.stay, ui.foot); ui.list = h('main', { className: 'list roll' }, ui.none, ui.ul, ui.tail);
     ui.network = h('button',{className:'network',onclick:storesSheet});
     ui.share = h('button',{className:'shareList',onclick:()=>shareList()},icon('M8 11l9-6M8 13l9 6M8 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0',1.8),'שיתוף');
@@ -400,7 +363,7 @@
     if (!has) {
       ui.none.replaceChildren(...[h('h3',{},'הוספה מהירה'),ui.quick,
         h('p',{className:'small'},Sal.demo?'זוהי הדגמה עם מחירים מומצאים.':'שמות המוצרים יישלחו לחיפוש ברשתות שבחרתם.'),
-        last?.length && h('button',{onclick:()=>load(last)},'להתחיל מהקנייה הקודמת')].filter(Boolean));
+        last?.length && h('button',{onclick:()=>{ toast?.el.remove(); restore(last); }},'להתחיל מהקנייה הקודמת')].filter(Boolean));
       return;
     }
     const pendingCount = items.filter(e=>ids.some(id=>priceIssue(e.rows[id]))).length;
@@ -429,11 +392,6 @@
     if (r.packIssue || e.swap === id) return;
     if (!r.twin && r.pick?.inStock) { r.chosen = true; r.answered = true; }
     approve(r, list); if (r.chosen) learn(id, e.item.query, r); settle();
-  }
-  // בחירה מחדש לפי ההגדרות. מה שהמשתמש בחר ביד נשאר, וכמויות נשמרות כשהמוצר לא מתחלף.
-  function again() {
-    for (const e of items) { if (ids.some((id) => e.rows[id]?.chosen)) continue; e.saved = keep(e); e.rows = {}; search(e); }
-    settle();
   }
   function setCheap(on) { cheapest = on; store.set('cheap', on); again(); }
   function help() {
@@ -520,7 +478,6 @@
     const put = (list, rule) => { match.setMemories(ready(), list); policies = rule; store.set('policy', policies); for (const e of items) for (const id of ids) if (e.rows[id]) e.rows[id].chosen = false; again(); };
     put({}, {}); return () => { setPrefs({packs:rememberedPacks},false); put(old, rules); };
   }
-  function clearList() { const old = items; items = []; settle(); return () => { items = old; settle(); }; }
   async function wipe() {
     items = []; clearTimeout(saveTimer); saveTimer = null; await Sal.log.clear().gone;
     await Promise.all(['items', 'list', 'last', 'often', 'policy', 'prefs', 'name', 'chains', 'ordered', 'cur', 'cheap', 'size', 'welcomed', 'heard', 'mine', 'log:site', ...Sal.registry.flatMap((c) => ['picks:' + c.id, 'cart:' + c.id])].map((k) => store.del(k)));
@@ -536,9 +493,9 @@
     addItems(list) { const undo = put(list); if (ui) ui.list.scrollTop = 0; say(list.length === 1 ? 'מוצר אחד נוסף לרשימה' : `${list.length} מוצרים נוספו לרשימה`, undo); },
     write() { ui?.input.focus(); }, usual: () => [...Object.keys(often), ...items.map((e) => e.item.query), ...(last ?? []).map((x) => x.item.query)],
     view, sheet, home, fill: (id) => fill(id), say, app, paint, start, check, shareList, level, sigOf, priceIssue, openIn, loading, rowsOf, weight, about,
-    books, book, noted, lane, lookup, put, policyOf, learn, settle, chain, ready, shopInfo, choose, change, edit, search, accept, otherList, policyChips, question, waits, toCheck, costText, amount, status, asText, perUnit: Sal.basket.perUnit, kg,
+    books, book, noted, lane, lookup, put, list, policyOf, learn, settle, chain, ready, shopInfo, choose, change, edit, search, accept, otherList, policyChips, question, waits, toCheck, costText, amount, status, asText, perUnit: Sal.basket.perUnit, kg,
     rule: (e) => policyOf(e.item.query),
-    setStores, setCheap, setPrefs, countMemory, forget, clearList, wipe, root, store, info,
+    setStores, setCheap, setPrefs, countMemory, forget, clearList: list.clear, wipe, root, store, info,
     setCurrent(id) { cur = id; store.set('cur', id); }, toTop() { ui.list.scrollTop = 0; }, loginSheet: (id, how) => loginSheet(id, how), quotes: () => quotes(),
     beforeFill: (id, options) => beforeFill(id, options), showNews: (id, news) => showNews(id, news), forgetChecks: (id) => forgetChecks(id),
     // הסל התמלא: הרשימה הזו היא "הקנייה הקודמת", והמוצרים שלה עולים בהוספה המהירה
@@ -585,9 +542,9 @@
     // אורח קודם: בפתיחה הראשונה נכנסים ישר לרשימה עם כל הרשתות הפעילות, בלי שאלות ובלי כניסה
     ids = ((await store.get('chains')) ?? []).filter((id) => ready().includes(id)); if (!ids.length) ids = regular();
     pendingLink = takeLink();
-    const saved = (await store.get('items')) ?? parse((await store.get('list')) ?? '').map((item) => ({ item }));   // גרסאות קודמות שמרו טקסט
+    const saved = (await store.get('items')) ?? list.fromText((await store.get('list')) ?? '').map((item) => ({ item }));   // גרסאות קודמות שמרו טקסט
     if (await store.get('ordered') && !saved.length) cur = ids[0];   // רשת ברירת המחדל, אלא אם באמצע קנייה
-    await open(); if (saved.length) load(saved);
+    await open(); if (saved.length) restore(saved);
     if (app) {
       window.addEventListener('hashchange', routeInfo);
       routeInfo();

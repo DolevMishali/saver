@@ -3,11 +3,10 @@
   const Sal = globalThis.Sal;
   Sal.parts ??= {};
   const { h, icon, thumb, heading, TICK } = Sal.ui,
-    { parse } = Sal.parser,
     { key } = Sal.matcher,
     { certain } = Sal.review;
   Sal.parts.recipe = (desk) => {
-    const { chain, sheet, report, lane, lookup, put, say, costText } = desk;
+    const { chain, sheet, report, list, say, costText } = desk;
 
     function recipe(text = '', auto = true) {
       sheet('מוצרים ממתכון', '', (close) => {
@@ -42,18 +41,10 @@
           const site = url ? new URL(url).hostname : null;
           Sal.log.step('recipe', { kind: 'start', fromLink: !!url });
           try {
-            const found = url
-                ? Sal.recipe.fromHtml(await Sal.fetchPage(url))
-                : { name: 'המרכיבים שלך', lines: value.split(/\n+/) },
-              list = found ? Sal.recipe.ingredients(found.lines) : [];
-            if (!list.length)
-              throw Sal.site.fail('לא מצאתי כאן רשימת מרכיבים. אפשר להעתיק אותה מהאתר ולהדביק כאן.', {
-                kind: 'unread',
-                lines: found?.lines.length ?? 0
-              });
+            const found = await list.fromRecipe(value);
             if (src.isConnected) {
               close();
-              ingredients(found.name, list);
+              ingredients(found.name, found.list);
             }
             return;
           } catch (e) {
@@ -76,31 +67,19 @@
         ];
       });
     }
-    function ingredients(title, list) {
-      const parsed = list.map((g) => ({
-          ...(parse(g.line)[0] ?? { query: g.query, count: null, size: null, group: null }),
-          units: true
-        })),
-        rows = list.map((g, i) => ({
-          g,
-          item: parsed[i],
-          on: false,
-          res: null,
-          el: h('button', { className: 'ing', role: 'checkbox' })
-        }));
+    function ingredients(title, items) {
+      // res: מה יש ברשתות (engines/list.js, probe)
+      const rows = items.map(({ g, item }) => ({ g, item, on: false, res: null, el: h('button', { className: 'ing', role: 'checkbox' }) }));
       const info = h('p', { role: 'status' }, 'בודק מה יש בסופר…'),
         go = h('button', { className: 'go', disabled: true }, 'בודק…');
       let left = rows.length;
-      const found = (x) => x.res && desk.ids.some((id) => certain(x.res[id]) && x.res[id].pick.inStock);
-      // נמצאו רק מוצרים שלא בטוח שהם המתאימים: אפשר להוסיף, והבחירה עצמה נעשית ברשימה
-      const maybe = (x) => !found(x) && desk.ids.some((id) => x.res?.[id]?.options.some((o) => o.inStock));
       const show = (x) => {
-        const r = x.res?.[desk.cur],
-          sure = found(x),
-          hit = sure || maybe(x),
+        const r = x.res?.rows[desk.cur],
+          sure = x.res?.sure.length > 0,
+          hit = sure || x.res?.maybe,
           ok = r && certain(r) && r.pick.inStock,
           listed = desk.items.some((e) => key(e.item.query) === key(x.item.query)),
-          away = sure ? desk.ids.filter((id) => !certain(x.res[id]) || !x.res[id].pick.inStock).map((id) => chain(id).name) : [];
+          away = sure ? desk.ids.filter((id) => !x.res.sure.includes(id)).map((id) => chain(id).name) : [];
         const need = x.g.raw && x.g.raw !== x.g.query ? `במתכון: ${x.g.raw}` : '';
         x.el.disabled = !hit;
         x.el.setAttribute('aria-checked', String(x.on));
@@ -157,18 +136,17 @@
       go.onclick = () => {
         const pick = rows.filter((x) => x.on);
         close();
-        const undo = put(
+        const undo = list.put(
           pick.map((x) => x.item),
-          pick.map((x) => x.res)
+          pick.map((x) => x.res.rows)
         );
         desk.toTop();
         say(pick.length === 1 ? 'מוצר אחד נוסף לרשימה' : `${pick.length} מוצרים נוספו לרשימה`, undo);
       };
       rows.forEach(async (x) => {
         show(x);
-        const res = await Promise.all(desk.ids.map((id) => lane(id, () => lookup(id, x.item))));
-        x.res = Object.fromEntries(desk.ids.map((id, i) => [id, res[i]]));
-        x.on = !x.g.home && (found(x) || maybe(x));
+        x.res = await list.probe(x.item);
+        x.on = !x.g.home && (x.res.sure.length > 0 || x.res.maybe);
         left--;
         info.textContent = left ? `בודק מה יש בסופר… נשארו ${left}` : 'מורידים את הסימון ממה שכבר יש בבית.';
         show(x);

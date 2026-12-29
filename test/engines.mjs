@@ -5,8 +5,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const file = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 globalThis.Sal = {};
-// הקבצים לפי הסדר שבו התוסף טוען אותם, בלי הממשק ובלי המתאמים האמיתיים
-for (const f of JSON.parse(file('manifest.json')).content_scripts[0].js.filter((x) => /^(core|engines)\/|^chains\/page/.test(x))) (0, eval)(file(f));
+// הקבצים לפי הסדר שבו האפליקציה טוענת אותם, בלי הממשק ובלי המתאמים האמיתיים
+const files = file('android/build-assets.mjs').match(/\['core\/text\.js'[^\]]*\]/)[0].match(/[a-z]+\/[a-z]+\.js|panel\.js/g);
+for (const f of files.filter((x) => /^(core|engines)\/|^chains\/page/.test(x))) (0, eval)(file(f));
 const { Sal } = globalThis, { parse } = Sal.parser;
 
 const product = (code, name, more = {}) => ({ code, name, brand: '', description: '', unit: '', price: 10, method: 'BY_UNIT', sellBy: ['BY_UNIT'], qtyStep: null, inStock: true, barcode: null, ppu: null, ppuBase: null, image: null, produce: false, inCart: null, ...more });
@@ -28,6 +29,8 @@ function world(shelves, { prefs = {}, saved = {} } = {}) {
     policyOf: () => null, savePacks: (packs) => { w.state.prefs = { ...w.state.prefs, packs }; },
     changed: () => { w.changes++; }, say: (text, undo) => w.said.push({ text, undo }), onRow: (e, what) => w.rows.push(what)
   });
+  w.list = Sal.engines.list({ state: w.state, match: w.match, fetchPage: async () => w.page, onRow: (e, what) => w.rows.push(what) });
+  w.ready = () => Promise.all(w.state.ids.map((id) => w.match.memory(id)));
   w.add = async (text) => {
     const list = parse(text).map((item, i) => ({ n: w.state.items.length + i + 1, item, rows: {} }));
     w.state.items = [...list, ...w.state.items];
@@ -122,4 +125,121 @@ test('התאמה: לא יותר משלושה חיפושים במקביל ברש�
   const w = world({ א: async (q) => { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 2)); now--; return [product(q, q)]; } });
   await w.add('מלח, סוכר, קמח, אורז, פסטה, טחינה');
   assert.equal(most, 3);
+});
+
+// ממתינים עד שכל השורות נבדקו
+const calm = async (w) => {
+  for (let i = 0; i < 200; i++) {
+    await new Promise((r) => setTimeout(r, 1));
+    if (w.state.items.every((e) => !e.aligning && w.state.ids.every((id) => e.rows[id] && !e.rows[id].busy))) return;
+  }
+  assert.fail('החיפוש לא הסתיים');
+};
+const basics = () => [product('1', 'מלח שולחן', { unit: '1 ק"ג' }), product('2', 'אורז פרסי', { unit: '1 ק"ג' }), product('3', 'קוטג תנובה 5%', { unit: '250 גרם' })];
+const queries = (w) => w.state.items.map((e) => e.item.query);
+
+test('רשימה: הוספה, איחוד עם מה שכבר יש, וביטול', async () => {
+  const w = world({ א: basics() });
+  await w.ready();
+  assert.equal(w.list.add('מלח, 2 אורז'), 2);
+  await calm(w);
+  assert.deepEqual(queries(w), ['מלח', 'אורז']);
+  const undo = w.list.put(w.list.fromText('3 אורז, קוטג'));
+  await calm(w);
+  const rice = () => w.list.byName('אורז').rows.א.qty;
+  assert.equal(rice(), 5);
+  assert.deepEqual(queries(w), ['קוטג', 'מלח', 'אורז']);
+  undo();
+  assert.equal(rice(), 2);
+  assert.deepEqual(queries(w), ['מלח', 'אורז']);
+});
+
+test('רשימה: הסרה וניקוי חוזרים בדיוק למקום', async () => {
+  const w = world({ א: basics() });
+  await w.ready();
+  w.list.add('מלח, אורז, קוטג');
+  await calm(w);
+  const back = w.list.remove(w.list.byName('אורז'));
+  assert.deepEqual(queries(w), ['מלח', 'קוטג']);
+  back();
+  assert.deepEqual(queries(w), ['מלח', 'אורז', 'קוטג']);
+  const undo = w.list.clear();
+  assert.deepEqual(queries(w), []);
+  undo();
+  assert.equal(queries(w).length, 3);
+});
+
+test('רשימה: שינוי כמות חל על כל הרשתות, ומתחת לאחת השורה יורדת', async () => {
+  const w = world({ א: basics(), ב: basics() });
+  await w.ready();
+  w.list.add('מלח');
+  await calm(w);
+  const [e] = w.state.items;
+  assert.equal(w.list.change(e, 1), true);
+  assert.deepEqual([e.rows.א.qty, e.rows.ב.qty], [2, 2]);
+  assert.equal(w.list.change(e, -1), true);
+  assert.equal(w.list.change(e, -1), false);
+});
+
+test('רשימה: עריכה מחפשת מחדש, ומה שנוסף אחרי פסיק הוא שורה חדשה', async () => {
+  const w = world({ א: basics() });
+  await w.ready();
+  w.list.add('מלחח');
+  await calm(w);
+  await w.list.edit(w.state.items[0], 'מלח, קוטג');
+  await calm(w);
+  assert.ok(w.rows.includes('replaced'));
+  assert.deepEqual(queries(w).sort(), ['מלח', 'קוטג']);
+  assert.ok(w.state.items.every((e) => e.rows.א.on));
+});
+
+test('רשימה: מה שנשמר נטען חזרה עם הבחירה והכמות', async () => {
+  const w = world({ א: basics() });
+  Sal.chains = { א: {} };
+  await w.ready();
+  w.list.add('4 מלח');
+  await calm(w);
+  w.match.choose(w.state.items[0], w.state.items[0].rows.א, w.state.items[0].rows.א.pick);
+  const kept = structuredClone(w.list.snapshot()), next = world({ א: basics() });
+  await next.ready();
+  next.list.restore(kept);
+  await calm(next);
+  const r = next.state.items[0].rows.א;
+  assert.deepEqual([r.pick.code, r.qty, r.on], ['1', 4, true]);
+});
+
+test('רשימה: מתכון, מהדבקה ומדף', async () => {
+  const w = world({ א: basics() });
+  const typed = await w.list.fromRecipe('כוס אורז\nכפית מלח');
+  assert.deepEqual(typed.list.map((x) => x.item.query), ['אורז', 'מלח']);
+  assert.ok(typed.list.every((x) => x.item.units));
+  // קריאת ה-HTML צריכה דפדפן, ולכן היא נבדקת במסלולים (test/e2e). כאן: מה קורה עם מה שנקרא
+  const { fromHtml } = Sal.recipe;
+  Sal.recipe.fromHtml = (page) => page;
+  try {
+    w.page = { name: 'אורז לבן', lines: ['2 כוסות אורז'] };
+    const page = await w.list.fromRecipe('https://example.com/rice');
+    assert.deepEqual([page.name, page.list[0].item.query], ['אורז לבן', 'אורז']);
+    w.page = null;
+    await assert.rejects(w.list.fromRecipe('https://example.com/none'), /לא מצאתי כאן רשימת מרכיבים/);
+  } finally { Sal.recipe.fromHtml = fromHtml; }
+  const there = await w.list.probe(typed.list[0].item);
+  assert.deepEqual([there.sure, there.maybe, w.state.items.length], [['א'], false, 0]);   // בודק מה יש, ולא נוגע ברשימה
+});
+
+test('רשימה: הקלטה, מה נכנס ומה מוצע בצד', () => {
+  const w = world({ א: [] }), hear = (text) => Sal.speech.extend([], { text, seg: 1 }, {});
+  const plain = w.list.fromSpeech(hear('שתי חבילות פסטה ומלח'));
+  assert.deepEqual(plain.items.map((x) => [x.query, x.count]), [['פסטה', 2], ['מלח', null]]);
+  assert.equal(plain.clear, true);
+  const odd = w.list.fromSpeech(hear('פלוניקס'));
+  assert.deepEqual([odd.items.length, odd.offers.length, odd.clear], [0, 1, false]);
+});
+
+test('רשימה: תמונה, רק מה שבטוח מסומן מראש', () => {
+  const word = (t, x, y, h = 0.06, c = 0.95) => ({ t, c, x, y, w: 0.3, h });
+  const seen = { turn: 0, items: [{ k: 26, s: 0.9, b: [0.05, 0.1, 0.45, 0.9] }, { k: 26, s: 0.9, b: [0.55, 0.1, 0.95, 0.9] }], texts: [word('פסטה', 0.25, 0.4, 0.12), word('פנה', 0.25, 0.55, 0.08), word('500 גרם', 0.25, 0.8), word('תה', 0.75, 0.4, 0.05, 0.62)] };
+  const found = world({ א: [] }).list.fromPhoto(seen);
+  assert.equal(found[0].item.query, 'פסטה פנה');
+  assert.deepEqual(found.map((f) => f.on), [true, false]);
 });
