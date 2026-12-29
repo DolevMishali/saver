@@ -3,7 +3,7 @@
 // מוצרים (items) ומה שנשמע בהקלטה (heard) נשמרים בנפרד מהשאר, כדי שהדיווח יוכל להשמיט אותם.
 (() => {
   const Sal = (globalThis.Sal ??= {});
-  const HOUR = 36e5, MAX = { faults: 60, steps: 40, heard: 3 }, AGE = { faults: 336 * HOUR, steps: 48 * HOUR, heard: 48 * HOUR }, BYTES = 60000, TRAIL = 8, SAME = 6e5, NAMES = 12;
+  const HOUR = 36e5, MAX = { faults: 60, steps: 40, heard: 3, marks: 2 }, AGE = { faults: 336 * HOUR, steps: 48 * HOUR, heard: 48 * HOUR, marks: 48 * HOUR }, BYTES = 60000, TRAIL = 8, SAME = 6e5, NAMES = 12;
 
   // ---- ניקוי ----
   const GONE = '[הוסר]';
@@ -47,13 +47,13 @@
   }
 
   // ---- שמירה ----
-  let faults = [], steps = [], heard = [], seq = 0, disk = null, where = 'log', timer = null, now = Date.now;
+  let faults = [], steps = [], heard = [], marks = [], seq = 0, disk = null, where = 'log', timer = null, now = Date.now;
   function trim() {
     const t = now(), young = (list, k) => list.filter((x) => t - x.t < AGE[k] && x.t - t < HOUR).slice(-MAX[k]);
-    faults = young(faults, 'faults'); steps = young(steps, 'steps'); heard = young(heard, 'heard');
+    faults = young(faults, 'faults'); steps = young(steps, 'steps'); heard = young(heard, 'heard'); marks = young(marks, 'marks');
     while (faults.length > 1 && JSON.stringify(faults).length > BYTES) faults.shift();
   }
-  const shape = () => ({ v: 1, faults, steps, heard });
+  const shape = () => ({ v: 1, faults, steps, heard, marks });
   function flush() { clearTimeout(timer); timer = null; if (!disk) return; trim(); try { Promise.resolve(disk.set(where, shape())).catch(() => {}); } catch { /* היומן לא מפיל את האפליקציה */ } }
   const save = () => { if (disk) timer ??= setTimeout(flush, 300); };
   const safe = (fn) => (...a) => { try { return fn(...a); } catch { return null; } };   // תקלה ביומן עצמו לא עוצרת את מי שכתב
@@ -73,13 +73,16 @@
   // מה נשמע ואיך פורק. נשמר בנפרד, ומצורף לדיווח רק כשמסמנים.
   const hear = safe(({ said, rows }) => { const text = (l, n) => (l ?? []).map((x) => scrub(x, 200, true)).filter(Boolean).slice(-n); const s = text(said, 30); if (s.length) { heard.push({ t: now(), said: s, rows: text(rows, 60) }); heard = heard.slice(-MAX.heard); save(); } });
 
+  // ההשוואה האחרונה והמילוי האחרון, בשורות של core/trace.js. נשמר אחד מכל סוג, בנפרד, ומצורף לדיווח רק כשמסמנים.
+  const mark = safe((what, lines) => { const l = (lines ?? []).map((x) => String(x).slice(0, 400)); if (!l.length) return; marks = [...marks.filter((m) => m.what !== what), { t: now(), what, lines: l }].slice(-MAX.marks); save(); });
+
   // מחברים לאחסון. מה שנרשם לפני כן נשמר אחרי מה שכבר היה שם.
   async function open(store, key = 'log') {
     where = key; const old = await Promise.resolve(store.get(key)).catch(() => null), list = (k) => (Array.isArray(old?.[k]) ? old[k].filter((x) => x && Number.isFinite(x.t)) : []);
-    faults = [...list('faults'), ...faults]; steps = [...list('steps'), ...steps]; heard = [...list('heard'), ...heard]; disk = store; trim();
+    faults = [...list('faults'), ...faults]; steps = [...list('steps'), ...steps]; heard = [...list('heard'), ...heard]; marks = [...list('marks').filter((m) => Array.isArray(m.lines) && !marks.some((x) => x.what === m.what)), ...marks]; disk = store; trim();
     return list('steps').at(-1)?.t ?? null;
   }
-  function clear() { const old = [faults, steps, heard]; faults = []; steps = []; heard = []; clearTimeout(timer); timer = null; const gone = disk?.del ? Promise.resolve(disk.del(where)).catch(() => {}) : null; return { gone, undo: () => { [faults, steps, heard] = [[...old[0], ...faults], [...old[1], ...steps], [...old[2], ...heard]]; flush(); } }; }
+  function clear() { const old = [faults, steps, heard, marks]; faults = []; steps = []; heard = []; marks = []; clearTimeout(timer); timer = null; const gone = disk?.del ? Promise.resolve(disk.del(where)).catch(() => {}) : null; return { gone, undo: () => { [faults, steps, heard, marks] = [[...old[0], ...faults], [...old[1], ...steps], [...old[2], ...heard], [...old[3].filter((m) => !marks.some((x) => x.what === m.what)), ...marks]]; flush(); } }; }
 
   // שגיאות JavaScript במסך שלנו בלבד, לא בדפים של הרשתות
   let watched = false;
@@ -112,11 +115,13 @@
   const names = (f) => { const l = (f.items ?? []).map((i) => (i.name && i.name !== i.q ? `${[i.q, i.name].filter(Boolean).join(' → ')}` : i.q ?? i.name) + (i.code ? ` (${i.code})` : '')); return l.length && l.join(' | ') + (f.more ? ` ועוד ${f.more}` : ''); };
 
   // הטקסט שמשתפים. מה שמוחזר כאן הוא מה שמוצג על המסך לפני השיתוף, מילה במילה.
-  function report({ text = '', about = null, items = true, list = null, speech = false, info = {} } = {}) {
+  // focus: השורות של מה שמדווחים עליו (core/trace.js). הן קודם לכול, וכשאין מקום מקצרים את השאר ואומרים מה קוצר.
+  function report({ text = '', about = null, focus = null, items = true, list = null, speech = false, info = {} } = {}) {
     trim(); const dev = Sal.device ?? {}, plain = (v) => String(v ?? '').replace(/[^\p{L}\p{N} .,()_+-]/gu, '').slice(0, 60), first = faults.find((f) => f.id === about), rest = [...faults].reverse().filter((f) => f !== first);
     const head = ['דיווח על תקלה ב-Saver', `${date(now())}, ${clock(now())}`, '', `מה קרה: ${text.trim().slice(0, 2000) || '(לא נכתב)'}`, '', `גרסה: ${Sal.version}${dev.build ? ` (${plain(dev.build)})` : ''}`,
       dev.model && `טלפון: ${plain(dev.maker)} ${plain(dev.model)}, אנדרואיד ${plain(dev.android)} (API ${plain(dev.sdk)})`, (dev.webview || dev.browser) && `דפדפן: ${plain(dev.webview || dev.browser)}`,
       ...Object.entries(info).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`)].filter((x) => x != null && x !== false && x !== undefined);
+    if (focus?.length) head.push('', ...focus);
     const path = (f) => (f?.trail ?? []).map(line).join(' > ');
     const one = (f, i, l) => [`${i + 1}. ${when(f.t)} ${title(f)}: ${cause(f)}${f.n > 1 ? ` (${f.n} פעמים)` : ''}${f.quiet ? ' (נפתר לבד)' : ''}`,
       f.items?.length && (items ? `   מוצרים: ${names(f)}` : `   מוצרים: ${f.items.length + (f.more ?? 0)}, השמות לא צורפו`), extra(f) && `   פרטים: ${extra(f)}`, f.v && f.v !== Sal.version && `   בגרסה ${f.v}`, i < 3 && path(f) && (i && path(f) === path(l[i - 1]) ? '   לפני כן: אותם צעדים' : `   לפני כן: ${path(f)}`)].filter(Boolean).join('\n');
@@ -124,9 +129,9 @@
     const chosen = [first, ...rest].filter(Boolean);
     for (let n = Math.min(chosen.length, 15); ; n--) {
       const body = [...head, '', chosen.length ? `תקלות ביומן: ${chosen.length}${n < chosen.length ? `, מוצגות ${n}` : ''}` : 'תקלות ביומן: אין', ...chosen.slice(0, n).map(one), ...(steps.length ? ['', 'הצעדים האחרונים:', ...steps.slice(-12).map(line)] : []), ...tail].join('\n');
-      if (body.length < 9000) return body; if (n <= 1) return body.slice(0, 9000);
+      if (body.length < 9000) return body; if (n <= 1) { const cut = '\n(נחתך כאן: הדיווח ארוך מדי)'; return body.slice(0, 9000 - cut.length - 1) + cut; }
     }
   }
 
-  Sal.log = { step, fault, hear, open, clear, flush, watch, scrub, report, title, cause, extra, names, when, line, get faults() { trim(); return [...faults].reverse(); }, get steps() { return steps; }, get heard() { trim(); return heard; }, get count() { trim(); return faults.filter((f) => !f.quiet).length; }, set clock(f) { now = f; } };
+  Sal.log = { step, fault, hear, mark, last: (what) => { trim(); return marks.find((m) => m.what === what) ?? null; }, get marks() { trim(); return [...marks].reverse(); }, open, clear, flush, watch, scrub, report, title, cause, extra, names, when, line, get faults() { trim(); return [...faults].reverse(); }, get steps() { return steps; }, get heard() { trim(); return heard; }, get count() { trim(); return faults.filter((f) => !f.quiet).length; }, set clock(f) { now = f; } };
 })();

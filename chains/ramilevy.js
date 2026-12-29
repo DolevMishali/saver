@@ -24,7 +24,7 @@
       ppu: method === 'BY_UNIT' && n > 0 && mul && price ? +(price / n * mul).toFixed(2) : 0, ppuBase: base,
       image: p.images?.small ? 'https://img.rami-levy.co.il' + p.images.small : '',
       inStock: !Array.isArray(p.available_in) || p.available_in.some((id) => String(id) === String(storeId)),
-      produce, shelved: !!shelf, aisle: shelf ? [shelf] : [], branch: String(storeId), stockKnown: Array.isArray(p.available_in),
+      produce, shelved: !!shelf, aisle: shelf ? [shelf] : [], ...(kilo && { clues: Object.fromEntries(Object.entries({ ...p.prop, multiplication: p.multiplication }).filter(([, v]) => ['number', 'string'].includes(typeof v) && v !== '' && String(v).length <= 40)) }), branch: String(storeId), stockKnown: Array.isArray(p.available_in),
       inCart: inCart(s, String(p.id))?.amount ?? null
     };
   }

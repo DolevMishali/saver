@@ -115,6 +115,15 @@ export const SCENES = {
     assert.match(t, /שופרסלכ-99\.69 ₪ כולל משלוחרמי לוי83\.30 ₪ כולל משלוח/); assert.match(t, /קיווי: נשקל בחנות, ולכן הסכום משוער\./); assert.doesNotMatch(t, /79\.79|43\.89|לא נכלל בסכומים|אי אפשר לקבוע/);
     await h.click('השוואה לפי מוצר'); await h.until('רמי לוי זול בכ-16.39 ₪'); assert.match(await h.text(), /כ-19\.90/); await p.shot('42-scale-matrix');
   },
+  async 'דיווח ממסך ההשוואה: מהטקסט לבדו רואים מה כל רשת החזירה, איך כל מוצר נמכר ומה היה בסכום'(p, h) {
+    p.net.scale = true; await h.list('קיווי, גבינה צהובה, לחם אחיד'); await h.click('השוואת מחירים'); await h.until('השוואה לפי מוצר'); await h.click('משהו לא נכון? דיווח'); await h.until('זה בדיוק מה שישותף'); const text = () => p.ui(ROOT + "return root.querySelector('.preview').textContent"), r = await text(); await p.shot('47-report-compare');
+    assert.match(r, /גבינה צהובה: לא בסכום המושווה, המשקל לא ידוע בכל הרשתות/); assert.match(r, /קיווי: בסכום המושווה/); assert.match(r, /שופרסל: "קיווי ארוז", קטיף, כ 10 יחידות, 19\.9 לק"ג, חבילה שנשקלת בחנות.*סכום כ-19\.9 \(משוער לפי 1000 גרם\)/); assert.match(r, /"קיווי" \d+ תוצאות/); assert.match(r, /by_kilo_content=1/); assert.ok(r.indexOf('ההשוואה:') < r.indexOf('תקלות ביומן')); assert.ok(r.length < 9000);
+    await h.click('פירוט ההשוואה'); assert.doesNotMatch(await text(), /קיווי ארוז|19\.9/); if (p.kind === 'fast') { await h.click('לשתף'); assert.equal(p.out.shared.at(-1), await text()); }
+  },
+  async 'דיווח אחרי מילוי ומשורה אחת: מה חישבנו מול מה שבסל באתר, ולמה נבחר המוצר'(p, h) {
+    p.net.carts.ramilevy.set(idOf('ramilevy', 'פסטה פנה'), 2); await h.list("קוטג' 5%, לחם אחיד"); await p.ui(ROOT + "[...root.querySelectorAll('.list ul>li')].find((l)=>l.textContent.includes('לחם')).querySelector('[data-k=row]').click()"); await h.click('משהו לא נכון?'); await h.until('פירוט השורה'); const text = () => p.ui(ROOT + "return root.querySelector('.preview').textContent"); assert.match(await text(), /לחם אחיד: בסכום המושווה/); assert.match(await text(), /נבחר כי: /); assert.doesNotMatch(await text(), /קוטג/); await p.back();
+    p.net.raised["קוטג' 5%"] = 6.8; await fill(p, h, 'רמי לוי'); await cards(p, h); await h.until('סך הכול לתשלום בסל באתר'); await h.click('משהו לא נכון? דיווח'); await h.until('זה בדיוק מה שישותף'); const r = await text(); await p.shot('48-report-fill'); assert.match(r, /המילוי ברמי לוי: נכנסו 2/); assert.match(r, /חישבנו: מוצרים 13, משלוח 35\.9/); assert.match(r, /רק באתר: "פסטה פנה", כמות 2/); assert.match(r, /קוטג' 5%".*באתר: כמות 1, מחיר 6\.8/);
+  },
   async 'בכיוון ההפוך: החבילה שנשקלת היא ברמי לוי, והקילו בשופרסל'(p, h) {
     p.net.scale = true; await h.list('קילו חזה עוף, לחם אחיד'); assert.match(await h.row('חזה עוף'), /שופרסל1 ק"ג · 39\.90 ₪רמי לוי1 · כ-44\.90 ₪ · 44\.90 ₪ לק"ג/); await h.click('השוואת מחירים'); await h.until('שופרסל זול בכ-4.00 ₪, כולל משלוח'); assert.match(await h.text(), /שופרסל82\.60 ₪ כולל משלוחרמי לויכ-86\.60 ₪ כולל משלוח/);
   },

@@ -20,6 +20,7 @@
     ppuBase: `${p.valueForComparison ?? ''} ${p.unitForComparison ?? ''}`.trim(),
     image: p.baseProductImageSmall ?? '',
     inStock: p.stock?.stockLevelStatus?.code !== 'outOfStock',
+    ...(['BY_WEIGHT', 'BY_PACKAGE'].includes(p.sellingMethod?.code) && { clues: Object.fromEntries(Object.entries(p).filter(([k, v]) => /weight|unit|kilo|content|increment|minorder|maxorder/i.test(k) && (typeof v === 'number' || (typeof v === 'string' && v && v.length <= 40)))) }),   // לדיווח: מה הרשת מוסרת על המשקל
     produce: (p.allCategoryCodes ?? []).includes('A04'), shelved: !!p.allCategoryCodes?.length, aisle: (p.allCategoryCodes ?? []).filter((c) => String(c).length >= 3),   // shelved: הרשת אמרה באיזה מדף המוצר
     inCart: p.cartStatus?.inCart ? p.cartStatus.qty : null
   });
