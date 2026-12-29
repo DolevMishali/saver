@@ -4,10 +4,8 @@
   const Sal = globalThis.Sal;
   Sal.parts ??= {};
   const { h, money, icon, heading, TICK } = Sal.ui,
-    L = Sal.like,
-    R = Sal.request;
-  const { mine } = Sal.align,
-    { verdict } = Sal.barcode,
+    L = Sal.like;
+  const { verdict } = Sal.barcode,
     { uneven, split, variants } = Sal.basket;
   Sal.parts.compare = (desk) => {
     const {
@@ -35,15 +33,7 @@
       sigOf
     } = desk;
 
-    // כמה השורה הזו ברת השוואה עכשיו. מי שבחר חברה מסוימת ברשת אחת לא מושווה לחברה אחרת שנבחרה לבד ברשת השנייה.
-    function levelOf(e) {
-      const rows = desk.ids.map((id) => e.rows[id]),
-        l = L.level(rows, e.item.query),
-        own = rows.filter((r) => r && mine(r)).length;
-      return l.level === 'size' && own && own < rows.length && !(l.weighed && R.fresh(e.item.query))
-        ? { ...l, level: 'brandless' }
-        : l; // לפרי ולירק במשקל אין חברה
-    }
+    const levelOf = (e) => L.judge(desk.ids.map((id) => e.rows[id]), e.item.query);
     // כמה עולה השורה בכל רשת, לפי סדר הרשתות. הכלל: core/basket.js, amount
     const costsOf = (e) => {
       const rows = desk.ids.map((id) => e.rows[id]),
@@ -741,6 +731,6 @@
       return close;
     }
 
-    return { levelOf, costsOf, near, byStore, likeText, quotes, traced, showCompare, redraw: () => redraw?.() };
+    return { costsOf, near, byStore, likeText, quotes, traced, showCompare, redraw: () => redraw?.() };
   };
 })();

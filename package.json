@@ -5,7 +5,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node test/run.mjs && node --test test/checkout.mjs test/audit.mjs",
+    "test": "node test/run.mjs && node --test test/checkout.mjs test/audit.mjs test/engines.mjs",
     "e2e": "npm --prefix test/e2e install --no-audit --no-fund --silent && node test/e2e/run.mjs",
     "lint": "eslint .",
     "types": "tsc -p tsconfig.json",

@@ -11,5 +11,5 @@
     "types": [],
     "skipLibCheck": true
   },
-  "include": ["types.d.ts", "core/*.js", "chains/*.js"]
+  "include": ["types.d.ts", "core/*.js", "chains/*.js", "engines/*.js"]
 }
